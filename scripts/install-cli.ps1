@@ -17,8 +17,15 @@ try {
     Invoke-WebRequest -UseBasicParsing "$Base/SHA256SUMS" -OutFile "$Temp\SHA256SUMS"
     Invoke-WebRequest -UseBasicParsing "$Base/$Name.zip" -OutFile "$Temp\package.zip"
     $Line = @(Get-Content "$Temp\SHA256SUMS" | Where-Object { $_ -match ('^[a-f0-9]{64}  ' + [regex]::Escape("$Name.zip") + '$') })
-    if ($Line.Count -ne 1 -or (Get-FileHash "$Temp\package.zip" -Algorithm SHA256).Hash.ToLowerInvariant() -ne $Line[0].Substring(0,64)) { throw 'Package checksum mismatch' }
-    Expand-Archive "$Temp\package.zip" "$Temp\package"
+    # Use framework APIs so PowerShell 5.1 launched from PowerShell 7 does not
+    # depend on the parent's incompatible module search path.
+    $Hasher = [Security.Cryptography.SHA256]::Create()
+    $Stream = [IO.File]::OpenRead("$Temp\package.zip")
+    try { $Digest = [BitConverter]::ToString($Hasher.ComputeHash($Stream)).Replace('-', '').ToLowerInvariant() }
+    finally { $Stream.Dispose(); $Hasher.Dispose() }
+    if ($Line.Count -ne 1 -or $Digest -ne $Line[0].Substring(0,64)) { throw 'Package checksum mismatch' }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory("$Temp\package.zip", "$Temp\package")
     $Package = "$Temp\package\$Name"
     foreach ($Skill in @('yingce-canvas','yingce-drama')) {
         if (!(Test-Path "$Package\skills\$Skill\SKILL.md")) { throw "Missing Skill: $Skill" }

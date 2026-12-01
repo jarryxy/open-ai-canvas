@@ -409,7 +409,7 @@ func TestDefaultVolcengineArkSeedance25CapabilityUsesOfficialLimits(t *testing.T
 	if profile.Video.References.MaxImages != 30 || profile.Video.References.MaxVideos != 10 || profile.Video.References.MaxAudios != 10 {
 		t.Fatalf("reference limits = %#v", profile.Video.References)
 	}
-	if profile.Video.Duration.Min != 4 || profile.Video.Duration.Max != 30 || profile.Video.DefaultRatio != "adaptive" || len(profile.Video.Resolutions) != 3 {
+	if profile.Video.Duration.Min != 4 || profile.Video.Duration.Max != 30 || profile.Video.DefaultRatio != "adaptive" || len(profile.Video.Resolutions) != 4 || !containsCapabilityString(profile.Video.Resolutions, "4k") {
 		t.Fatalf("output defaults = %#v", profile.Video)
 	}
 	if !profile.Video.GenerateAudio.Supported || !profile.Video.Watermark.Supported {

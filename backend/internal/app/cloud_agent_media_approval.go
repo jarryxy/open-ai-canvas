@@ -371,6 +371,10 @@ func validateCloudAgentResolvedMediaOptions(requested, resolvedInput map[string]
 		if resolved == "" {
 			resolved = stringValue(resolvedConfig[key])
 		}
+		// 单张图片模型不声明数量选项，准入会省略默认的 count=1；这不改变审批数量。
+		if key == "count" && requestedValue == "1" && resolved == "" && stringValue(resolvedInput["mode"]) == "image" {
+			continue
+		}
 		if requestedValue != "" && !strings.EqualFold(requestedValue, resolved) {
 			return cloudAgentMediaSpecMismatch(key, requestedValue, resolved, "")
 		}

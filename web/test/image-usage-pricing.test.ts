@@ -9,17 +9,17 @@ import { changeChannelModelCapability, initialChannelModelValues } from "../src/
 import type { ModelProtocolDefinition } from "../src/lib/model-protocols";
 
 describe("image usage pricing", () => {
-    test("official plugin scopes the new controls to 5.5 and preserves older model sizes", async () => {
+    test("official plugin scopes the new controls to Seedream 5.x and preserves older model sizes", async () => {
         const manifest = await Bun.file(new URL("../../plugin-packages/volcengine-ark-seedream/manifest.json", import.meta.url)).json();
         const provider = manifest.contributes.providers[0];
         const protocols = [{ value: "volcengine-ark-image", capability: "image", enabled: true, imageParameters: provider.imageParameters, create: "/api/v3/images/generations" }] as ModelProtocolDefinition[];
-        for (const model of ["doubao-seedream-5-5-261028", "doubao-seedream-5-0-pro-260628"]) {
+        for (const model of ["doubao-seedream-5-5-261028", "doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-flash-260915", "doubao-seedream-4-0-250828"]) {
             const values = changeChannelModelCapability({ ...initialChannelModelValues(null, protocols), capability: "image", protocol: "volcengine-ark-image", modelKey: model, providerModelKey: model }, protocols);
             const image = values.capabilityConfig!.image!;
-            if (model.includes("5-5")) {
+            if (model.includes("seedream-5-")) {
                 expect(image.size.parameter).toBe("size");
                 expect(image.resolution.values).toEqual(["1k", "1.5k", "2k"]);
-                expect(image.size.presets).toHaveLength(24);
+                expect(image.size.presets).toHaveLength(model.includes("5-5") ? 24 : 18);
                 expect(image.parameters?.some((field) => field.name === "layerDecomposition")).toBe(true);
             } else {
                 expect(image.size.parameter).not.toBe("none");

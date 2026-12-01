@@ -9,8 +9,15 @@
 - [Docker 部署](content/docs/overview/docker.mdx)：默认服务器方案、Compose 选择与已有部署核对。
 - [在线更新与安全回退](content/docs/backend/system-update.mdx)：受管部署条件、安装、备份、迁移和回退。
 - [本地开发](content/docs/backend/local-development.mdx)：宿主机与热更新开发环境。
+- [外部创作 CLI](content/docs/backend/external-cli.mdx)：安装与 Skill、浏览器授权、上传/生成、任务恢复、短剧草稿和当前功能边界。
 
 ## 设计沉淀
+
+- [影策外部 CLI 与创作 Skill 详细设计](design/external-cli-detailed-design.md)：保留完整目标设计，记录当前个人空间 CLI、授权、语义操作、短剧草稿与同步的实施状态及未完成阶段。
+
+- [外部 CLI 本机隔离验证](design/external-cli-local-verification.md)：隔离启动、网页授权、CLI 示例、基础 46 步、三媒体 28 步、工作流 23 步、浏览器播放与实时同步、跨重启恢复及安装证据；明确未覆盖的生产环境和真实付费模型。
+
+- [外部创作 CLI：即梦功能分析与影策对标方案](design/external-cli-jimeng-benchmark.md)：两个官方 CLI 的安装验证、功能与发布包分析及影策对标依据；实际实施状态以详细设计第 0 节为准。
 
 - [短剧拆镜与段间连续性调研](design/short-drama-shot-continuity-research.md)：对照制作台、同类产品和公开 Skill，区分同镜续拍、同场换镜与换场，附真实样片回查方法（调研建议，未实施）。
 

@@ -63,6 +63,7 @@ const UsersPage = lazyAdminPage(() => import("@/pages/admin/users/users-page"));
 const UserGroupsPage = lazyAdminPage(() => import("@/pages/admin/user-groups/user-groups-page"));
 const AssetsPage = workspaceRoutePages.assets;
 const LoginPage = preloadableLazy(() => import("@/pages/auth/login"));
+const DeviceAuthorizationPage = preloadableLazy(() => import("@/pages/auth/device-authorization"));
 const RegisterPage = preloadableLazy(() => import("@/pages/auth/register"));
 const ForgotPasswordPage = preloadableLazy(() => import("@/pages/auth/forgot-password"));
 const CanvasPage = workspaceRoutePages.canvas;
@@ -237,6 +238,7 @@ const routes: RouteObject[] = [
                 element: <RequireAuth>{null}</RequireAuth>,
             },
             { path: "/settings", element: <RequireAuth>{deferred(<SettingsPage />)}</RequireAuth> },
+            { path: "/auth/device", element: <RequireAuth>{deferred(<DeviceAuthorizationPage />)}</RequireAuth> },
             { path: "/referral", element: <RequireAuth>{deferred(<ReferralPage />)}</RequireAuth> },
             {
                 path: "/projects",

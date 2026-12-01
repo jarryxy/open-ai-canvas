@@ -19,6 +19,7 @@ const RunningHubSettingsPane = lazy(() => import("./runninghub-settings-pane").t
 import { RUNNINGHUB_PLUGIN_ID } from "@/lib/plugins/builtin/workflows";
 import { usePluginStore } from "@/stores/use-plugin-store";
 import { ProfilePane } from "./profile-pane";
+import { AuthorizedClientsPane } from "./authorized-clients";
 import { FeedbackInboxPane } from "./feedback-inbox-pane";
 import { ArkAssetsPane } from "./ark-assets-pane";
 import { PreferencesPane } from "./preferences-pane";
@@ -134,6 +135,7 @@ export default function SettingsPage() {
         profile: (
             <SettingsPane>
                 <ProfilePane key={userId} />
+                <AuthorizedClientsPane key={`clients-${userId}`} />
             </SettingsPane>
         ),
         channels: (

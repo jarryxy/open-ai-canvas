@@ -76,6 +76,12 @@ func storageReadOnlyExempt(method, fullPath string) bool {
 // 未登录请求直接放行，由具体 handler 返回 401。
 func StorageReadOnlyGuard(svc *service.Service) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		// External handlers apply the same storage policy after Bearer validation;
+		// a browser Cookie must neither authorize nor select their storage owner.
+		if strings.HasPrefix(c.FullPath(), "/api/external/") {
+			c.Next()
+			return
+		}
 		if storageReadOnlyExempt(c.Request.Method, c.FullPath()) {
 			c.Next()
 			return

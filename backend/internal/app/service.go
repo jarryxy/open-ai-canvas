@@ -209,6 +209,7 @@ func (s *Service) StartWorker() {
 		return
 	}
 	s.taskWorker().start(ctx)
+	s.startExternalGenerationReconciler()
 	s.startResourceDeletionWorker(ctx)
 	s.startResourceOffloadWorker()
 	s.startResourceThumbnailWorker()

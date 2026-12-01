@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 119
+const CurrentSchemaVersion int64 = 121
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -446,6 +446,14 @@ var schemaMigrations = []migration{
 		return nil
 	}},
 	{version: 119, name: "creative_mcp_market_templates", checksum: "sha256:creative-mcp-market-templates-v119", apply: seedCreativeMCPMarketTemplates},
+	{version: 120, name: "external_authoring", checksum: "sha256:external-authoring-v120", apply: migrateExternalAuthoring},
+	{version: 121, name: "external_authoring_workflows", checksum: "sha256:external-authoring-workflows-v121", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.AuthoringWorkflow{}, &model.AuthoringWorkflowItem{}, &model.ExternalUploadSession{})
+	}},
+}
+
+func migrateExternalAuthoring(tx *gorm.DB) error {
+	return tx.AutoMigrate(&model.ExternalAuthChallenge{}, &model.ExternalClientGrant{}, &model.ExternalClientToken{}, &model.ExternalAuthExchange{}, &model.AuthoringOperation{}, &model.CanvasObjectKey{}, &model.ExternalUploadSession{}, &model.ExternalUploadChunk{}, &model.AuthoringQuote{}, &model.AuthoringGeneration{})
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {

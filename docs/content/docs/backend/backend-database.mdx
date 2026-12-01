@@ -5,6 +5,31 @@ description: 影策后端核心持久化表与状态边界
 
 # 后端数据库
 
+## 外部创作 CLI（Schema 120–121）
+
+版本 120 `external_authoring` 为独立 Bearer 授权、画布语义命令、上传恢复与生成准入增加以下表；版本 121 `external_authoring_workflows` 另加工作流两张表，并补上传临时文件清理时间。SQLite 与 PostgreSQL 使用同一模型清单。常规网页登录会话继续使用 `auth_sessions`，不与外部客户端 Token 混用。
+
+| 表 | 身份与约束 | 保存内容 |
+| --- | --- | --- |
+| `external_auth_challenges` | `id` 主键，`device_hash`、`user_code` 各自唯一 | 请求应用、设备名、权限、个人空间对象选择、状态、兑换 ID、轮询时间和到期时间；不保存原始 deviceCode |
+| `external_client_grants` | `id` 主键，按 `user_id` 查询 | 用户、应用、权限、对象范围、最近使用、绝对到期、撤销时间；授权不是计费额度 |
+| `external_client_tokens` | Token SHA-256 摘要为主键，`grant_id` 索引 | access/refresh 类型、使用该 refresh 的 request ID 和到期时间；不保存原始 Token |
+| `external_auth_exchanges` | request 身份摘要为主键，`grant_id` 索引 | 两分钟有效的加密兑换/刷新响应，使用部署现有设置密钥；过期不可读取，新 challenge 创建时清理过期回执 |
+| `authoring_operations` | `(user_id,id)` 复合主键 | grant、客户端、画布、操作类型、请求 hash、提交状态和回执；同 ID 异内容返回冲突 |
+| `canvas_object_keys` | `(user_id,canvas_id,key)` 复合主键 | 对象 ID、类型、绑定版本、删除墓碑；删除节点后不复用原 key |
+| `external_upload_sessions` | `id` 主键，`(user_id,operation_id)` 唯一 | 文件名称、类型、声明大小/SHA-256、画布、分片规格、资源 ID、到期与临时文件清理时间 |
+| `external_upload_chunks` | `(upload_id,index)` 复合主键 | 已确认分片 hash、大小与时间；临时文件位于部署数据目录，重启后按持久清单续传 |
+| `authoring_quotes` | `id` 主键，按账号和画布索引 | 无凭据任务参数、来源 hash、价格 hash、整数微积分、冻结有效期与受理 taskId |
+| `authoring_generations` | `id` 主键，`quote_id`、`task_id` 各自唯一 | 操作、quote、画布、节点、任务绑定与独立 writeback 状态；同 quote 只能受理一个任务 |
+| `authoring_workflows` | 工作流主键及所有者关联 | 已冻结报价的依赖计划、预算边界、状态与调度恢复信息；具体字段以 model/external_workflow.go 为准 |
+| `authoring_workflow_items` | 工作流与 itemKey 的唯一身份 | 依赖、原 quote、原 operation、任务及单项状态；恢复继续查询原任务 |
+
+生成准入在一个事务内保存操作身份、消费 quote、创建账单/任务、生成绑定和节点任务身份；模型请求仅在事务提交之后执行。操作 `completed` 表示这次命令已持久化，与任务完成不同。产物成功但画布绑定失效时保留资源并报告 detached，不重跑模型。
+
+短剧草稿命令复用 `projects`、`project_units`、`drama_productions`、`drama_episodes`、`drama_casts`；回执与业务写入一同提交，不新建第二套作品正文表。本地三方同步基线保存在 CLI 私有状态目录，当前没有服务端 `authoring_sync_plans` 表。
+
+升级前备份数据库、上传目录与 `.settings-key`，执行新版 `migrate-schema up` 和 `migrate-schema verify`。保留设置密钥才能读取两分钟窗口内的兑换回执。回退到旧程序时恢复对应数据库备份；外部授权不应迁移成网页登录 Cookie。
+
 ## 兑换码单账号限兑与能力池（Schema 111）
 
 版本 111 `redeem_batch_limits_and_capability_pools` 为 `redeem_batches` 增加非空布尔列 `one_per_user`（默认 `false`）和 `allowed_capability`（默认 `''` 无限制，可选 `'image'` / `'video'`），为 `redeem_codes` 增加复合索引 `idx_redeem_codes_batch_status_user`（`batch_id`、`status`、`redeemed_by`）。开启单账号限兑后同一用户在同一批次下仅能成功核销 1 个兑换码；历史批次默认保持不限次数。

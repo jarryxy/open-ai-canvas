@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const WEB = path.join(ROOT, "web");
 const BACKEND = path.join(ROOT, "backend");
+const CLI = path.join(ROOT, "cli");
 const PI_RUNTIME = path.join(BACKEND, "agent-runtime", "pi");
 const LOG_DIR = path.join(ROOT, ".local", "cache", "verify");
 const TASK_TIMEOUT_MS = 25 * 60 * 1000;
@@ -94,6 +95,7 @@ const changed = [...new Set([...lines(git(["diff", "--name-only", base])), ...li
 const workflowChanged = changed.some((file) => file.startsWith(".github/workflows/") || file.startsWith("scripts/verify-before-push"));
 const wantWeb = options.only ? options.only === "web" : options.all || workflowChanged || changed.some((file) => file.startsWith("web/"));
 const wantBackend = options.only ? options.only === "backend" : options.all || workflowChanged || changed.some((file) => file.startsWith("backend/") || file.startsWith(".github/scripts/"));
+const wantCLI = !options.only && (options.all || workflowChanged || changed.some((file) => file.startsWith("cli/") || file.startsWith("skills/yingce-") || file.startsWith("scripts/build-cli") || file.startsWith("scripts/install-cli")));
 const formatHead = dirty.length ? snapshotCommit() : git(["rev-parse", "HEAD"]);
 
 console.log(`基准 ${options.base} @ ${base.slice(0, 8)}，相对基准改动 ${changed.length} 个文件${dirty.length ? `（含 ${dirty.length} 个未提交改动）` : ""}`);
@@ -104,6 +106,14 @@ if (dirty.length) console.log("⚠ 工作区有未提交改动：本次结果包
 const tasks = [];
 const skipped = [];
 const notCovered = ["Payment plugin artifacts（需要 Docker 双架构构建，由 CI 检查）"];
+
+if (wantCLI) {
+    tasks.push(
+        { name: "cli:format", cwd: CLI, cmd: "gofmt", args: ["-l", "."], weight: 5, check: (output) => (output.trim() ? `CLI 文件需要 gofmt：\n${output.trim()}` : "") },
+        { name: "cli:test", cwd: CLI, cmd: "go", args: ["test", "-race", "./..."], weight: 60 },
+        { name: "cli:cross-build", cwd: ROOT, cmd: "bash", args: ["scripts/build-cli.sh"], weight: 80 },
+    );
+} else skipped.push("CLI 检查（没有 CLI 改动或 --only 限定其他范围）");
 
 if ((!options.only || options.only === "web") && (options.all || workflowChanged || changed.some((file) => file === "Dockerfile" || file.startsWith("docker/") || file.includes("inspiration-content")))) {
     tasks.push({ name: "web:inspiration-release", cwd: ROOT, cmd: "go", args: ["test", "-count=1", "./docker/inspiration-release"], env: { GO111MODULE: "off" }, weight: 10 });

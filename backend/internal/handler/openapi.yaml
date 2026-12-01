@@ -17,6 +17,8 @@ servers:
 security:
   - sessionCookie: []
 tags:
+  - name: external
+    description: 外部 CLI 创作接口。仅此路由组接受独立 Bearer 凭据；个人空间、范围与费用分别校验。
   - name: meta
   - name: auth
   - name: projects
@@ -47,6 +49,671 @@ tags:
   - name: pose-library
     description: 站点姿势库：浏览、选用，管理员导入与图片同步
 paths:
+  /external/canvases/{id}/connections:
+    get:
+      tags: [external]
+      summary: 分页读取画布连线
+      description: cursor、limit；返回 id、sourceNodeId、targetNodeId 与 hash。
+      security:
+        - externalBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/workflows/plans:
+    post:
+      tags: [external]
+      summary: 保存已报价任务的依赖计划
+      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      security:
+        - externalBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalWorkflowPlan" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/workflows/{id}:
+    get:
+      tags: [external]
+      summary: 读取工作流和逐项状态
+      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      security:
+        - externalBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/workflows/{id}/run:
+    post:
+      tags: [external]
+      summary: 在总费用上限内启动工作流
+      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      security:
+        - externalBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalWorkflowAction" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/workflows/{id}/resume:
+    post:
+      tags: [external]
+      summary: 恢复原工作流及任务身份
+      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      security:
+        - externalBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalWorkflowAction" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/workflows/{id}/cancel:
+    post:
+      tags: [external]
+      summary: 请求取消工作流
+      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      security:
+        - externalBearer: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalWorkflowAction" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/auth/challenges:
+    post:
+      tags: [external]
+      summary: 创建设备授权挑战
+      description: 10 分钟有效，返回 deviceCode、userCode、同源 verificationUrl 和五秒轮询间隔。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalChallengeRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/auth/exchange:
+    post:
+      tags: [external]
+      summary: 兑换设备授权
+      description: pending 不创建凭据；批准后返回 token。原 exchangeId 在两分钟内恢复同一加密回执。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalExchangeRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/auth/refresh:
+    post:
+      tags: [external]
+      summary: 轮换客户端凭据
+      description: 原 refreshId 在两分钟内可重放，其他 ID 重用旧 refresh token 撤销授权。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalRefreshRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/auth/revoke:
+    post:
+      tags: [external]
+      summary: 撤销当前客户端授权
+      description: 不取消已受理任务。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/auth/grants:
+    get:
+      tags: [external]
+      summary: 读取当前客户端授权
+      description: 只返回当前 grant；其他授权在网页设置中管理。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/auth/grants/{id}:
+    delete:
+      tags: [external]
+      summary: 撤销客户端自身授权
+      description: id 必须等于当前 grantId。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/me:
+    get:
+      tags: [external]
+      summary: 读取外部身份与授权范围
+      description: 不回退到 Cookie 登录态。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/device-challenges/{userCode}:
+    get:
+      tags: [external]
+      summary: 读取设备授权待办
+      description: 返回绑定当前登录会话及 userCode 的 csrfToken。
+      security:
+        - sessionCookie: []
+      parameters:
+        - {"name":"userCode","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /auth/device-challenges/{userCode}/decision:
+    post:
+      tags: [external]
+      summary: 批准或拒绝设备授权
+      description: scopes 只能从请求中缩减，网页默认不选 generation.submit。
+      security:
+        - sessionCookie: []
+      parameters:
+        - {"name":"userCode","in":"path","required":true,"schema":{"type":"string"}}
+        - {"name":"X-Canvas-CSRF","in":"header","required":true,"schema":{"type":"string"}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalAuthDecision" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /profile/client-grants:
+    get:
+      tags: [external]
+      summary: 管理本人客户端授权
+      description: 返回 items 与撤销操作使用的 csrfToken。
+      security:
+        - sessionCookie: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /profile/client-grants/{id}:
+    delete:
+      tags: [external]
+      summary: 网页撤销本人客户端授权
+      description: 校验授权归属与 X-Canvas-CSRF。
+      security:
+        - sessionCookie: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+        - {"name":"X-Canvas-CSRF","in":"header","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/capabilities:
+    get:
+      tags: [external]
+      summary: 查询外部创作合同与限额
+      description: contractVersion 为 external-authoring/1；未实现功能明确禁用。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/models:
+    get:
+      tags: [external]
+      summary: 查询有效逻辑模型
+      description: mode 可选 text、image、video、audio；不返回渠道密钥。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/models/{id}:
+    get:
+      tags: [external]
+      summary: 读取逻辑模型能力
+      description: 按账号模型权限过滤。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/canvases:
+    get:
+      tags: [external]
+      summary: 分页读取授权画布
+      description: cursor 和 limit，最大 100 项。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [external]
+      summary: 幂等创建个人画布
+      description: 需要 canvas.write 和全部个人空间范围。
+      security:
+        - externalBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalCanvasCreate" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/canvases/{id}:
+    get:
+      tags: [external]
+      summary: 读取画布摘要
+      description: 返回 id、title、revision 和时间。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/canvases/{id}/nodes:
+    get:
+      tags: [external]
+      summary: 分页读取语义节点
+      description: cursor、limit、types、keys；返回可编辑字段、稳定 key 与 hash。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/canvases/{id}/nodes/{nodeId}:
+    get:
+      tags: [external]
+      summary: 读取语义节点
+      description: 可用 key 查询；nodeId 与 key 同时提供时必须指向同一节点。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+        - {"name":"nodeId","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/canvases/{id}/commands:
+    post:
+      tags: [external]
+      summary: 原子执行画布语义命令
+      description: 每批最多 20 条；operationId 同体重放，异体冲突；复用节点租约及字段 CAS。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalCanvasCommands" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/canvases/{id}/edit-leases:
+    post:
+      tags: [external]
+      summary: 取得续约或释放节点编辑租约
+      description: 使用现有 CanvasEditLeaseRequest（action、nodeId、sessionId、token）。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalObjectInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/canvases/{id}/imports:
+    post:
+      tags: [external]
+      summary: 幂等将已上传素材导入画布
+      description: 登记资源与导入节点分开恢复；导入失败不要求再次上传。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalImportRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/operations:
+    get:
+      tags: [external]
+      summary: 分页读取当前客户端操作回执
+      description: cursor、limit；命令 completed 仅表示业务写入已提交。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/operations/{id}:
+    get:
+      tags: [external]
+      summary: 恢复原操作回执
+      description: 结果未知时查询原 operationId，不生成新身份重提。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/uploads:
+    post:
+      tags: [external]
+      summary: 创建可恢复分片上传
+      description: 声明整体 SHA-256 与字节数；返回 uploadId、chunkSize、chunkCount、confirmedChunks。
+      security:
+        - externalBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalUploadRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/uploads/{id}:
+    get:
+      tags: [external]
+      summary: 查询已确认分片
+      description: 客户端只重传未确认分片。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/uploads/{id}/chunks/{index}:
+    put:
+      tags: [external]
+      summary: 幂等上传单个分片
+      description: 请求头 X-Content-SHA256 校验实际字节；同分片异体冲突。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+        - {"name":"index","in":"path","required":true,"schema":{"type":"string"}}
+        - {"name":"X-Content-SHA256","in":"header","required":true,"schema":{"type":"string","pattern":"^[a-f0-9]{64}$"}}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/uploads/{id}/complete:
+    post:
+      tags: [external]
+      summary: 校验完整文件并登记素材
+      description: 校验整体 SHA-256 与实际媒体类型；重复完成返回同 resource。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/resources:
+    get:
+      tags: [external]
+      summary: 分页读取素材
+      description: 仅返回授权范围内的素材；cursor、limit、kind。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/resources/{id}:
+    get:
+      tags: [external]
+      summary: 读取素材元数据
+      description: 返回 kind、mimeType、size、宽高时长和 ETag。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/resources/{id}/file:
+    get:
+      tags: [external]
+      summary: 下载素材原始字节
+      description: 逐请求校验权限，支持 Range。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200":
+          description: 已鉴权的媒体内容
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "206":
+          description: Range 部分内容
+        default: { $ref: "#/components/responses/Error" }
+    head:
+      tags: [external]
+      summary: 读取素材下载头
+      description: 与 GET 使用同一权限及 Range 合同。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200":
+          description: 已鉴权的媒体内容
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "206":
+          description: Range 部分内容
+        default: { $ref: "#/components/responses/Error" }
+  /external/generation/quotes:
+    post:
+      tags: [external]
+      summary: 冻结输入参考和报价
+      description: 只接受画布内托管逻辑模型草稿；返回 quoteId、有效期和整数微积分字符串。
+      security:
+        - externalBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalQuoteRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/generations:
+    post:
+      tags: [external]
+      summary: 在费用上限内幂等受理任务
+      description: operation、quote、任务、账单及节点绑定在准入事务中落库；同 quote 只生成一个任务。
+      security:
+        - externalBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalSubmitRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/tasks/{id}:
+    get:
+      tags: [external]
+      summary: 读取任务与回写状态
+      description: 运行中可继续等待；生成状态与 writebackState 分离。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/tasks/{id}/cancel:
+    post:
+      tags: [external]
+      summary: 请求取消原任务
+      description: 不提前宣称已停止或退款；通过任务状态核对。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalOperationInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/dramas:
+    get:
+      tags: [external]
+      summary: 分页读取短剧作品
+      description: page、pageSize、q、status；仅支持全部个人空间授权。
+      security:
+        - externalBearer: []
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      tags: [external]
+      summary: 幂等创建短剧草稿
+      description: input.start 必须为 false，不启动模型；保存原文及制作设置。
+      security:
+        - externalBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalDramaCreate" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/dramas/{id}:
+    get:
+      tags: [external]
+      summary: 读取短剧制作状态
+      description: id 为现有短剧 projectId；结果含作品、制作状态、集与作业计数。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/dramas/{id}/objects:
+    get:
+      tags: [external]
+      summary: 分页读取短剧草稿对象
+      description: kind=chapter|episode|cast|shot；shot 必须指定 episodeId；返回 id、kind、hash、data。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/dramas/{id}/commands:
+    post:
+      tags: [external]
+      summary: 带 CAS 的短剧草稿编辑
+      description: cast.create/update、episode.update、chapter.update、pause；编辑要求草稿或暂停且无活动作业，已批准集需修订。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalDramaCommand" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/dramas/{id}/pause:
+    post:
+      tags: [external]
+      summary: 暂停后续短剧调度
+      description: 超容量只读时仍可暂停；已运行作业不会被假报取消。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ExternalOperationInput" }
+      responses:
+        "200": { $ref: "#/components/responses/Envelope" }
+        default: { $ref: "#/components/responses/Error" }
+  /external/dramas/{id}/export:
+    get:
+      tags: [external]
+      summary: 导出剪映草稿或资产包
+      description: format=assets|jianying；后者要求 episodeId；资源逐个校验归属。
+      security:
+        - externalBearer: []
+      parameters:
+        - {"name":"id","in":"path","required":true,"schema":{"type":"string"}}
+      responses:
+        "200":
+          description: 已鉴权的ZIP内容
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        default: { $ref: "#/components/responses/Error" }
   /teams:
     get:
       tags: [teams]
@@ -5396,11 +6063,72 @@ components:
       schema:
         type: string
   securitySchemes:
+    externalBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
     sessionCookie:
       type: apiKey
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    ExternalWorkflowPlan:
+      type: object
+      additionalProperties: false
+      required: [operationId, items]
+      properties:
+        operationId: { type: string }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, quoteId, dependsOn]
+            properties:
+              key: { type: string }
+              quoteId: { type: string }
+              dependsOn: { type: array, items: { type: string } }
+    ExternalWorkflowAction:
+      type: object
+      additionalProperties: false
+      required: [operationId]
+      properties:
+        operationId: { type: string }
+        maxChargeMicrocredits: { type: string, pattern: '^[0-9]+$' }
+    ExternalObjectInput:
+      {"type":"object","additionalProperties":true}
+    ExternalOperationInput:
+      {"type":"object","additionalProperties":false,"required":["operationId"],"properties":{"operationId":{"type":"string","minLength":1,"maxLength":160}}}
+    ExternalSelector:
+      {"type":"object","additionalProperties":false,"required":["mode"],"properties":{"mode":{"type":"string","enum":["all_in_space","selected"]},"canvasIds":{"type":"array","maxItems":100,"items":{"type":"string"}}}}
+    ExternalChallengeRequest:
+      {"type":"object","required":["clientId","deviceLabel","space","scopes","resourceSelector"],"properties":{"clientId":{"type":"string","enum":["yingce-cli"]},"deviceLabel":{"type":"string","maxLength":160},"space":{"type":"object","required":["type"],"properties":{"type":{"type":"string","enum":["personal"]}}},"scopes":{"type":"array","minItems":1,"items":{"type":"string","enum":["canvas.read","canvas.write","resource.read","resource.write","generation.submit","drama.read","drama.write"]}},"resourceSelector":{"$ref":"#/components/schemas/ExternalSelector"}}}
+    ExternalAuthDecision:
+      {"type":"object","required":["approve"],"properties":{"approve":{"type":"boolean"},"scopes":{"type":"array","minItems":1,"items":{"type":"string","enum":["canvas.read","canvas.write","resource.read","resource.write","generation.submit","drama.read","drama.write"]}}}}
+    ExternalExchangeRequest:
+      {"type":"object","required":["deviceCode","exchangeId"],"properties":{"deviceCode":{"type":"string","writeOnly":true},"exchangeId":{"type":"string","minLength":8,"maxLength":80}}}
+    ExternalRefreshRequest:
+      {"type":"object","required":["refreshToken","refreshId"],"properties":{"refreshToken":{"type":"string","writeOnly":true},"refreshId":{"type":"string","minLength":8,"maxLength":80}}}
+    ExternalCanvasCreate:
+      {"type":"object","additionalProperties":false,"required":["operationId","title"],"properties":{"operationId":{"type":"string"},"title":{"type":"string","minLength":1,"maxLength":240},"projectId":{"type":"string"}}}
+    ExternalCanvasCommands:
+      {"type":"object","additionalProperties":false,"required":["operationId","commands"],"properties":{"operationId":{"type":"string"},"baseRevision":{"type":"integer","format":"int64"},"commands":{"type":"array","minItems":1,"maxItems":20,"items":{"$ref":"#/components/schemas/ExternalNodeCommand"}}}}
+    ExternalNodeCommand:
+      {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"type":"string","enum":["node.create","node.update","node.delete","node.connect","node.disconnect","node.arrange"]},"key":{"type":"string"},"nodeId":{"type":"string"},"nodeType":{"type":"string"},"title":{"type":"string"},"content":{"type":"string"},"position":{"type":"object","required":["x","y"],"properties":{"x":{"type":"number"},"y":{"type":"number"}}},"generationSpec":{"type":"object","additionalProperties":true},"patch":{"type":"object","additionalProperties":true},"expectedFields":{"type":"object","additionalProperties":true},"expectedHash":{"type":"string"},"sourceNodeId":{"type":"string"},"targetNodeId":{"type":"string"},"connectionId":{"type":"string"}}}
+    ExternalImportRequest:
+      {"type":"object","additionalProperties":false,"required":["operationId","resourceId","key"],"properties":{"operationId":{"type":"string"},"resourceId":{"type":"string"},"key":{"type":"string"},"title":{"type":"string"},"position":{"type":"object","additionalProperties":true}}}
+    ExternalUploadRequest:
+      {"type":"object","additionalProperties":false,"required":["operationId","fileName","kind","size","sha256"],"properties":{"operationId":{"type":"string"},"canvasId":{"type":"string"},"fileName":{"type":"string"},"kind":{"type":"string","enum":["image","video","audio"]},"size":{"type":"integer","format":"int64","minimum":1},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}}
+    ExternalQuoteRequest:
+      {"type":"object","additionalProperties":false,"required":["canvasId"],"properties":{"operationId":{"type":"string"},"canvasId":{"type":"string"},"nodeId":{"type":"string"},"key":{"type":"string"}}}
+    ExternalSubmitRequest:
+      {"type":"object","additionalProperties":false,"required":["operationId","quoteId","maxChargeMicrocredits"],"properties":{"operationId":{"type":"string"},"quoteId":{"type":"string"},"maxChargeMicrocredits":{"type":"string","pattern":"^[0-9]+$","description":"整数微积分十进制字符串；不能使用 JSON 浮点数。"}}}
+    ExternalDramaCreate:
+      {"type":"object","additionalProperties":false,"required":["operationId","input"],"properties":{"operationId":{"type":"string"},"input":{"type":"object","required":["name","chapters"],"properties":{"name":{"type":"string"},"start":{"type":"boolean","enum":[false]},"sourceFormat":{"type":"string","enum":["novel","script","storyboard"]},"chapters":{"type":"array","minItems":1,"items":{"type":"object","required":["text"],"properties":{"title":{"type":"string"},"text":{"type":"string"}}}},"settings":{"type":"object","additionalProperties":true},"budgetMicrocredits":{"type":"integer","format":"int64","minimum":0},"episodeMode":{"type":"string"},"selectedChapters":{"type":"array","items":{"type":"integer"}},"draft":{"type":"object","additionalProperties":true}}}}}
+    ExternalDramaCommand:
+      {"type":"object","additionalProperties":false,"required":["operationId","kind"],"properties":{"operationId":{"type":"string"},"kind":{"type":"string","enum":["cast.create","cast.update","episode.update","chapter.update","pause"]},"id":{"type":"string"},"expectedHash":{"type":"string"},"input":{"type":"object","additionalProperties":true}}}
     EcommerceAgentRequest:
       type: object
       properties:

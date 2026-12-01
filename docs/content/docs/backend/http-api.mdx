@@ -5,6 +5,29 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 外部 CLI 创作接口
+
+`/api/external` 使用独立随机 Bearer Token，其他业务路由继续使用 Cookie。当前合同为 `external-authoring/1`，仅支持个人空间。全部请求继续遵循 `{code,data,msg,reason}`，客户端不能将 HTTP 200 单独当作业务成功。安装、登录和完整示例见 [外部创作 CLI](./external-cli)。
+
+| 接口组 | 已实现合同 |
+| --- | --- |
+| 设备授权 | `POST /external/auth/challenges`，`/exchange`，`/refresh`，`/revoke`；GET `/external/me`。challenge 只接收 `yingce-cli` 与 `space.type=personal`。access 15 分钟，refresh 滑动 30 天、授权最长 90 天；原 exchangeId/refreshId 可在两分钟内恢复丢失的响应。 |
+| 网页授权 | `GET /auth/device-challenges/:userCode` 返回会话绑定 csrfToken；`POST .../decision` 必须带 `X-Canvas-CSRF`。`GET/DELETE /profile/client-grants[/:id]` 只管理本人授权。CLI 的 `/external/auth/grants` 只列出/撤销其自身 grant，不能管理其他客户端。 |
+| 发现 | `GET /external/capabilities` 返回合同、实际能力及限额；`GET /external/models[/:id]` 只投影账号可用逻辑模型。渠道密钥、上游 URL 和内部 Agent approval 不属于外部合同。 |
+| 画布 | `GET/POST /external/canvases`；`GET /:id`、`GET /:id/nodes[/:nodeId]`；`POST /:id/commands` 每批最多 20 个 typed commands，整体事务提交。`POST /:id/edit-leases` 复用既有节点租约。 |
+| 上传 | `POST /external/uploads` 声明 operationId、文件大小、SHA-256；GET `/:id` 查询 confirmedChunks；PUT `/:id/chunks/:index` 发送字节及 `X-Content-SHA256`；POST `/:id/complete` 只完成资源登记；POST `/external/canvases/:id/imports` 再以 key 登记节点。 |
+| 素材 | `GET /external/resources[/:id]`；GET/HEAD `/:id/file` 支持 Range，按当前 grant、账号归属和画布范围校验。 |
+| 生成 | `POST /external/generation/quotes` 读取已保存节点草稿并冻结参考/价格；POST `/external/generations` 接收 `operationId`、`quoteId`、`maxChargeMicrocredits`，金额必须为整数十进制字符串。改稿/参考变化/超额/过期报价拒绝受理。 |
+| 恢复 | `GET /external/tasks/:id` 区分任务状态和 writebackState；POST `/:id/cancel` 只请求取消；`GET /external/operations[/:id]` 查询原操作，重放同 ID 同内容不会重复受理。 |
+| 短剧 | `GET/POST /external/dramas`、GET `/:id`；GET `/:id/objects?kind=chapter|episode|cast|shot` 返回可比较 hash；POST `/:id/commands` 支持草稿 cast.create/update、episode.update、chapter.update；POST `/:id/pause` 暂停调度；GET `/:id/export?format=assets|jianying` 输出真实 ZIP。创建 `input.start` 必须为 false。 |
+| 工作流 | `POST /external/workflows/plans` 保存最多 100 项的 `{key,quoteId,dependsOn}` DAG；GET `/:id` 查状态；POST `/:id/run`、`resume`、`cancel` 使用 operationId 和十进制字符串费用上限。只支持已存在的冻结报价，不支持未生成产物绑定。 |
+
+更新节点可给 `expectedHash` 或具体字段的 `expectedFields`；同一字段冲突返回 409，未修改字段允许按现有画布合同合并。稳定 key 限 240 UTF-8 字节，NFC 规范化，节点删除后保留墓碑。业务对象和操作回执不使用显示标题作为身份。
+
+授权 scope 与资源范围分开检查；selected 空范围不解释为全部。`StorageReadOnlyGuard` 对外部路由不读取 Cookie，由 `RequireExternalPrincipal` 在 Bearer 身份确认后执行同一 `RequireStorageWritable`。读、下载、撤销、报价、租约、任务取消及独立短剧暂停入口仍可使用；内容写入返回真实 `403 storage_read_only`。
+
+短剧外部编辑要求作品为草稿或已暂停，且没有 queued/running 作业；update 必须提交对象 ID 与 `expectedHash`，已批准/已放行集要求走制作台修订流程。当前不开放外部 `start/release` 等收费流水线入口，不把普通草稿更新隐式转换为计费许可。具体请求 schema 和路由见 `/api/openapi.yaml`。
+
 ## 团队空间
 
 以下接口均在 `/api` 下，使用登录 Cookie。`teamId`、`membershipId`、素材 ID 只用于定位；操作权限由服务端根据当前账号及其有效成员关系决定。成员不能访问其他团队或冒用所有者，待处理邀请不授予读取权限。

@@ -16,6 +16,9 @@ import (
 // Models 是应用持久化表的唯一清单，服务启动和跨数据库迁移必须共用它。
 func Models() []any {
 	return append(teamModels(), []any{
+		&model.ExternalAuthChallenge{}, &model.ExternalClientGrant{}, &model.ExternalClientToken{}, &model.ExternalAuthExchange{},
+		&model.AuthoringOperation{}, &model.CanvasObjectKey{}, &model.ExternalUploadSession{}, &model.ExternalUploadChunk{}, &model.AuthoringQuote{}, &model.AuthoringGeneration{},
+		&model.AuthoringWorkflow{}, &model.AuthoringWorkflowItem{},
 		&model.ChannelWebsite{},
 		&model.ChannelCatalogSnapshot{},
 		&model.ChannelProtocolSelection{},

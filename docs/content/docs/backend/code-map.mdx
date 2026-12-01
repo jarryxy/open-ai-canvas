@@ -5,6 +5,14 @@ description: 从产品功能快速定位主要代码入口
 
 # 代码功能地图
 
+## 外部 CLI 与创作 Skill
+
+- `cli/` 是独立 Go module；`cmd/yingce` 只负责进程入口，`internal/command` 将明确命令映射到外部 API，`client` 检查 HTTP/业务信封与重定向，`auth` 使用系统凭据 helper 或显式私有文件，`state` 保存 profile、原子 journal 与跨进程锁，`sync` 实现三方内容比较。
+- `backend/internal/handler/external_auth.go` 隔离 Bearer 与 Cookie 路由，并按 Bearer 账号施加只读存储保护；`internal/clientaccess` 实现挑战、批准、Token 摘要、轮换回执、scope 和撤销。Web 入口为 `pages/auth/device-authorization` 与个人设置 `authorized-clients`，写入要求会话绑定 CSRF。
+- `internal/authoring` 将 typed 节点命令转换为原画布 operations；`app/external_canvas.go`、`external_assets.go` 组合画布、租约、素材与回执事务；`app/external_generation*.go` 复用生成准备、账单和 Worker，将旧结果与当前节点绑定分开处理。
+- `app/external_drama.go` 使用既有短剧创建准备和草稿 leaf service；外部命令只开放明确的无计费写入及导出，禁止隐式开工。`app/external_workflow.go` 为已冻结 quote 提供有限依赖排序与持久恢复。
+- `model/external_*.go`、`repository/external_*.go` 保存外部协议状态；数据库迁移 120–121 位于 `database/migrations.go`，`database/schema.go` 为唯一模型清单。两个自有创作 Skill 在 `skills/yingce-canvas`、`skills/yingce-drama`；打包与原子安装入口为 `scripts/build-cli.sh`、`scripts/install-cli.py`。
+
 ## 团队空间
 
 - `web/src/router.tsx` 为个人和团队挂载相同的 `pages/canvas`、`pages/create`、`pages/assets`；`lib/workspace-routes.ts` 选择 API 前缀，`lib/user-scope.ts` 隔离本地缓存。`pages/teams` 只负责空间、成员、邀请和钱包。

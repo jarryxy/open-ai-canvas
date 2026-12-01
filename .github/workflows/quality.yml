@@ -14,6 +14,23 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  cli:
+    name: External CLI checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Check CLI formatting
+        run: test -z "$(gofmt -l cli)"
+      - name: Test CLI contracts and recovery
+        run: go -C cli test -race ./...
+      - name: Build CLI release packages
+        run: bash scripts/build-cli.sh
+
   agent-lint:
     name: Agent architecture and static checks
     runs-on: ubuntu-latest

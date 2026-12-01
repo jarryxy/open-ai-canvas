@@ -1,0 +1,118 @@
+---
+title: 外部创作 CLI
+description: 安装、浏览器授权、画布生成和任务恢复
+---
+
+# 外部创作 CLI
+
+`yingce` 让 Codex 等外部 Agent 使用影策的画布、素材和任务服务。CLI 不调用另一套 LLM；Agent 编写内容，服务器校验权限、报价、持久化与生成。当前服务合同为 `external-authoring/1`，支持个人空间。团队授权、短剧收费放行、制作台正文双向同步和世界引擎导出尚未开放。
+
+## 安装与可用性检查
+
+源码仓库提供 Go 1.25 的独立 `cli` module。发布构建脚本输出 macOS arm64/amd64、Linux arm64/amd64 和 Windows amd64 包，以及同版本的两个 Skill 与 SHA256SUMS。发布包尚需由维护者发布到实际下载渠道；不要使用未公布的下载 URL。
+
+```bash
+bash scripts/build-cli.sh
+# 解压当前系统对应的包，然后在包目录执行：
+python3 install-cli.py --package .
+yingce version --json
+yingce schema --json
+```
+
+安装器默认使用用户的 `.local/bin` 和 `.agents/skills`，可通过 `--bin-dir`、`--skills-dir` 指定位置。它校验包内 SHA-256，拒绝覆盖没有管理标记的同名 Skill，失败时恢复上一版本。将二进制目录加入 PATH，再在 Agent 中启用 `yingce-canvas` 或 `yingce-drama`。
+
+凭据默认使用当前系统的 `docker-credential-osxkeychain`、`docker-credential-secretservice` 或 `docker-credential-wincred` helper。helper 不存在时明确失败；可显式选择 `--credential-store file`，凭据以私有权限存入用户状态目录，不放入作品目录或 Git。
+
+## 浏览器登录与授权
+
+```bash
+yingce auth login --server https://studio.example.com \
+  --scopes canvas.read,canvas.write,resource.read,resource.write,generation.submit,drama.read,drama.write
+yingce auth status --json
+yingce doctor --json
+yingce capabilities --json
+```
+
+CLI 显示授权码并打开 `/auth/device`。在网页完成原有账号登录，输入并核对终端授权码，检查设备、个人空间与权限后确认。付费生成权限默认不勾选；需要生成时由用户明确勾选。终端的 deviceCode 不进入浏览器 URL。没有桌面浏览器时使用 `--no-browser --no-wait`，在另一台设备完成网页确认后运行 `yingce auth wait`。
+
+本机联调必须明确允许 localhost HTTP，例如 `--server http://127.0.0.1:3001 --allow-local-http`。生产使用 HTTPS。不同 profile 和站点分别保存凭据；当前工作目录已有绑定时不能静默换站写入。
+
+access Token 有效 15 分钟，CLI 自动轮换 refresh Token；refresh 最长闲置 30 天、授权绝对最长 90 天。刷新响应丢失时保留原 refreshId 恢复，不能生成新 ID 连续重试旧 Token。个人设置中的“已授权客户端”可查看最近使用并撤销。`auth logout` 先确认服务端撤销再清本地；`--local-only` 只清本地，不能宣称远端已撤销。
+
+## 画布与素材
+
+```bash
+yingce canvas create --title '短片样片' --json
+yingce workspace bind --canvas CANVAS_ID
+yingce asset upload ./character.png --key cast/hero.base --json
+yingce node create --input-file ./image-node.json --json
+yingce node list --json
+```
+
+`image-node.json` 使用明确节点类型和逻辑模型：
+
+```json
+{
+  "key": "shots/01/image",
+  "nodeType": "image",
+  "title": "第一镜",
+  "generationSpec": {
+    "version": 1,
+    "mode": "image",
+    "prompt": "雨夜街头，人物撑伞回望",
+    "modelSelection": { "kind": "logical", "logicalModelId": "MODEL_ID" },
+    "textInputMode": "prompt-only",
+    "referenceBindings": []
+  }
+}
+```
+
+先用 `model list --mode image` 和 `model describe MODEL_ID` 确认真实选项。上传素材返回 resourceId 与节点；把素材写入 generationSpec.referenceBindings 后才会成为生成参考，上传本身不自动改变其他节点的参考关系。`node update` 使用原 hash 或字段值防止覆盖网页改稿；`node connect/disconnect/arrange` 只操作明确对象。删除后不能复用同一稳定 key，改用新 key 创建新版。
+
+## 报价、提交与恢复
+
+```bash
+yingce generation quote --key shots/01/image --json
+yingce generation submit --quote-id QUOTE_ID --max-cost 12.50 --json
+yingce task wait TASK_ID --timeout 180s --json
+yingce task show TASK_ID --json
+yingce asset download RESOURCE_ID --output ./out/image.png
+```
+
+`--max-cost` 为积分，最多六位小数；传给服务器的是整数微积分字符串。报价冻结模型、草稿、参考和价格。提交前发生变化、报价过期或上限不足时返回错误，不自动提高预算。submit 成功仅代表任务受理，任务完成与画布回写还需查询。
+
+| 现象 | 操作 |
+| --- | --- |
+| 提交响应中断、结果未知 | `operation show OPERATION_ID` 或 `operation resume OPERATION_ID`，保留原请求身份 |
+| 等待超时或终端被关闭 | 重新 `task wait TASK_ID`，不重跑生成 |
+| 上传中断 | 原文件、原 `--operation-id` 重新执行 `asset upload`，按已确认分片续传 |
+| 资源上传完成但导入失败 | 重用既有 resourceId 和原导入操作；不再次上传 |
+| 下载中断 | 原 `asset download` 目标续传 `.part`，校验长度与 ETag/hash 后完成 |
+| 任务生成成功但节点已经改动 | 检查 writebackState；旧结果保留为资源，不覆盖当前节点 |
+| 需要终止任务 | `task cancel TASK_ID` 后继续查状态，取消请求不等于已退款 |
+
+JSON 输出为 `{schemaVersion,ok,data,error,meta}`，进度写 stderr。退出码：0 当前命令成功，2 参数/合同，3 登录，4 权限，5 冲突，6 费用重新授权，7 服务明确失败，8 结果未知，20 等待超时，130 本地中断。`state prune --older-than 720h` 仅清理已完成的本地旧 journal，不删除服务端去重身份。
+
+## 短剧草稿与同步
+
+`drama init --input-file drama.json` 只建档，不启动模型。文件包含 name、chapters、sourceFormat 与 settings；`start=true` 不属于外部创建合同。`drama list/status` 读取真实制作台状态，`drama cast/episode/chapter/shot list|show` 获取业务 ID、data 与 hash。
+
+```bash
+yingce drama status --drama PROJECT_ID --json
+yingce drama cast list --drama PROJECT_ID --json
+yingce drama cast update CAST_ID --drama PROJECT_ID \
+  --expected-hash ORIGINAL_HASH --input-file ./cast-change.json --json
+yingce drama pause --drama PROJECT_ID --json
+yingce drama export --drama PROJECT_ID --episode EPISODE_ID \
+  --format jianying --output ./out/episode.zip
+```
+
+只开放 cast.create/update、episode.update、chapter.update。写入要求作品处于草稿或暂停且无活动作业；已批准集需回到制作台修订。`dramaId` 在当前制作台接口对应实际项目 ID，不能与自由画布 canvasId 混用。暂停不会把已运行模型作业假报取消。
+
+`drama diff/pull/push` 当前提供 **画布文本模式**：在 `.yingce/project.json` 明确设置 `syncMode=canvas` 和 entries，关联稳定 key 与显式文本文件。同步基线保存在私有状态目录；本地/远端同时修改不同内容会生成冲突，文件缺失不删除远端，远端删除不自动复活。制作台对象 `syncMode=drama` 仍未开放，使用上面的明确业务命令编辑。
+
+## 本地媒体与有界工作流
+
+`media tools` 先检查本机 ffmpeg/ffprobe 是否真正可执行；`media probe/frames/compose` 只使用明确的本地文件和受约束参数，不接受远程任意命令。本地 compose 只支持编码兼容输入的流复制合并，不能代替世界引擎渲染。
+
+工作流只支持已冻结 quote 的依赖排序，最多 100 项。resume 继续使用原 operation 和 task，价格/草稿变化进入待重新批准。尚未生成的上游产物不能在计划中伪装成已有下游参考；当前不支持自动把未知产物绑定进下游报价。完整阶段边界以 capabilities 和详细设计的实施状态为准。

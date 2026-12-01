@@ -1,4 +1,22 @@
 # syntax=docker/dockerfile:1.7
+ARG CLI_DISTRIBUTION=cli-build
+
+# Source builds remain self-contained; CI selects cli-prebuilt to reuse one artifact.
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS cli-build
+RUN apk add --no-cache bash python3
+WORKDIR /src
+COPY cli ./cli
+COPY skills/yingce-canvas ./skills/yingce-canvas
+COPY skills/yingce-drama ./skills/yingce-drama
+COPY scripts/build-cli.sh scripts/install-cli.py scripts/install-cli.sh scripts/install-cli.ps1 scripts/install-cli.bat ./scripts/
+COPY VERSION ./VERSION
+ARG BUILD_VERSION
+RUN --mount=type=cache,target=/root/.cache/go-build YINGCE_CLI_VERSION=${BUILD_VERSION:-$(cat VERSION)} bash scripts/build-cli.sh /out
+
+FROM scratch AS cli-prebuilt
+COPY dist/cli /out
+
+FROM ${CLI_DISTRIBUTION} AS cli-distribution
 
 FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS inspiration-installer
 ARG TARGETOS
@@ -41,6 +59,7 @@ FROM nginx:1.27-alpine
 ARG INSPIRATION_CONTENT_REPOSITORY=jarryxy/open-ai-canvas
 RUN printf '%s\n' "$INSPIRATION_CONTENT_REPOSITORY" > /opt/canvas-inspiration-repository
 COPY --from=web-build /app/web/dist /opt/canvas-release
+COPY --from=cli-distribution /out /opt/canvas-cli
 COPY --from=web-build /opt/canvas-inspiration-content /opt/canvas-inspiration-content
 COPY --from=inspiration-installer /out/canvas-inspiration-store /usr/local/bin/canvas-inspiration-store
 COPY --chmod=755 docker/canvas-web-entrypoint.sh /usr/local/bin/canvas-web-entrypoint

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { CliEntryButton } from "@/components/layout/cli-entry-button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Dropdown } from "antd";
 import { ArrowLeft, Brush, CheckCheck, Clapperboard, FileDown, FileUp, Film, Inbox, LayoutDashboard, Package, Pause, Pencil, Play, RotateCcw, ScrollText, Settings, UsersRound } from "lucide-react";
@@ -672,6 +673,7 @@ export default function DramaStudioPage() {
                         </button>
                     </nav>
                     <div className="drama-topbar-controls">
+                        <CliEntryButton />
                         <div className="drama-topbar-actions" role="group" aria-label="制作操作">
                             {!isFinal && (
                                 <button

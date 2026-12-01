@@ -64,6 +64,7 @@ const UserGroupsPage = lazyAdminPage(() => import("@/pages/admin/user-groups/use
 const AssetsPage = workspaceRoutePages.assets;
 const LoginPage = preloadableLazy(() => import("@/pages/auth/login"));
 const DeviceAuthorizationPage = preloadableLazy(() => import("@/pages/auth/device-authorization"));
+const CliPage = preloadableLazy(() => import("@/pages/cli"));
 const RegisterPage = preloadableLazy(() => import("@/pages/auth/register"));
 const ForgotPasswordPage = preloadableLazy(() => import("@/pages/auth/forgot-password"));
 const CanvasPage = workspaceRoutePages.canvas;
@@ -162,6 +163,7 @@ const routes: RouteObject[] = [
         errorElement: <RouteErrorPage />,
         children: [
             { path: "/", element: deferred(<CreatePage />) },
+            { path: "/cli", element: deferred(<CliPage />) },
             { path: "/create", element: deferred(<CreatePage />) },
             { path: "/ecommerce", element: <RequireAuth>{deferred(<EcommercePage />)}</RequireAuth> },
             {

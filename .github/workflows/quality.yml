@@ -30,6 +30,28 @@ jobs:
         run: go -C cli test -race ./...
       - name: Build CLI release packages
         run: bash scripts/build-cli.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-install-test-packages
+          path: .local/cache/cli-release
+          if-no-files-found: error
+
+  cli-install:
+    name: Native CLI install (${{ matrix.os }})
+    needs: cli
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-14, windows-2022]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-install-test-packages
+          path: dist/cli
+      - name: Install, upgrade and reject corrupt packages
+        run: python scripts/test-cli-install.py dist/cli
 
   agent-lint:
     name: Agent architecture and static checks

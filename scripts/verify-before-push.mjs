@@ -95,7 +95,7 @@ const changed = [...new Set([...lines(git(["diff", "--name-only", base])), ...li
 const workflowChanged = changed.some((file) => file.startsWith(".github/workflows/") || file.startsWith("scripts/verify-before-push"));
 const wantWeb = options.only ? options.only === "web" : options.all || workflowChanged || changed.some((file) => file.startsWith("web/"));
 const wantBackend = options.only ? options.only === "backend" : options.all || workflowChanged || changed.some((file) => file.startsWith("backend/") || file.startsWith(".github/scripts/"));
-const wantCLI = !options.only && (options.all || workflowChanged || changed.some((file) => file.startsWith("cli/") || file.startsWith("skills/yingce-") || file.startsWith("scripts/build-cli") || file.startsWith("scripts/install-cli")));
+const wantCLI = !options.only && (options.all || workflowChanged || changed.some((file) => file.startsWith("cli/") || file.startsWith("skills/yingce-") || /^scripts\/(build|install|test|verify)-cli/.test(file)));
 const formatHead = dirty.length ? snapshotCommit() : git(["rev-parse", "HEAD"]);
 
 console.log(`基准 ${options.base} @ ${base.slice(0, 8)}，相对基准改动 ${changed.length} 个文件${dirty.length ? `（含 ${dirty.length} 个未提交改动）` : ""}`);
@@ -112,6 +112,7 @@ if (wantCLI) {
         { name: "cli:format", cwd: CLI, cmd: "gofmt", args: ["-l", "."], weight: 5, check: (output) => (output.trim() ? `CLI 文件需要 gofmt：\n${output.trim()}` : "") },
         { name: "cli:test", cwd: CLI, cmd: "go", args: ["test", "-race", "./..."], weight: 60 },
         { name: "cli:cross-build", cwd: ROOT, cmd: "bash", args: ["scripts/build-cli.sh"], weight: 80 },
+        { name: "cli:install", cwd: ROOT, cmd: "python3", args: ["scripts/test-cli-install.py", ".local/cache/cli-release"], after: "cli:cross-build", weight: 10 },
     );
 } else skipped.push("CLI 检查（没有 CLI 改动或 --only 限定其他范围）");
 

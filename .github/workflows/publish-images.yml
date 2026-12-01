@@ -74,12 +74,32 @@ jobs:
           echo "build_time=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
           echo "owner=${REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
 
+  cli-distribution:
+    name: Build CLI distribution once
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache: false
+      - name: Build versioned CLI and Skills
+        env:
+          YINGCE_CLI_VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash scripts/build-cli.sh dist/cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-distribution
+          path: dist/cli
+          if-no-files-found: error
+
   # 镜像构建与质量检查并行：构建只推送不可变的 sha-<commit> 标签，不会被部署使用；
   # 可变标签（latest / 版本号）的推广在 publish 中进行，并且必须等待 checks 通过。
   # 这样发布总耗时约为 max(检查, 构建) 而不是两者相加。
   build:
     name: Build ${{ matrix.image }} (${{ matrix.arch }})
-    needs: [prepare]
+    needs: [prepare, cli-distribution]
     permissions:
       contents: read
       packages: write
@@ -114,6 +134,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
+      - uses: actions/download-artifact@v4
+        if: matrix.image == 'open-ai-canvas-web'
+        with:
+          name: cli-distribution
+          path: dist/cli
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -139,6 +164,7 @@ jobs:
             BUILD_VERSION=${{ needs.prepare.outputs.version }}
             BUILD_COMMIT=${{ github.sha }}
             BUILD_TIME=${{ needs.prepare.outputs.build_time }}
+            CLI_DISTRIBUTION=cli-prebuilt
           tags: ${{ env.IMAGE }}:sha-${{ github.sha }}-${{ matrix.arch }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -146,9 +172,21 @@ jobs:
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
           cache-from: type=gha,scope=${{ matrix.image }}-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}-${{ matrix.arch }}
+      - name: Verify Web image CLI distribution
+        if: matrix.image == 'open-ai-canvas-web'
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}:sha-${{ github.sha }}-${{ matrix.arch }}
+        run: |
+          docker run -d --name cli-distribution-smoke --add-host backend:127.0.0.1 -p 127.0.0.1:18090:3000 "$IMAGE_REF"
+          trap 'docker logs cli-distribution-smoke; docker rm -f cli-distribution-smoke' EXIT
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:18090/cli >/dev/null; then break; fi
+            sleep 2
+          done
+          python3 scripts/verify-cli-distribution.py http://127.0.0.1:18090
       - name: Record image digest
         env:
-          DIGEST: ${{ steps.existing.outputs.digest || steps.build.outputs.digest }}
+          DIGEST: ${{ steps.build.outputs.digest || steps.existing.outputs.digest }}
         shell: bash
         run: |
           [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Invalid image digest" >&2; exit 1; }
@@ -205,13 +243,17 @@ jobs:
     name: Publish release assets
     # 上游 checks 可能被跳过，默认的 success() 会因此连带跳过本任务，所以显式只看 publish 结果。
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.publish.result == 'success' }}
-    needs: publish
+    needs: [publish, prepare, cli-distribution]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: cli-distribution
+          path: dist/cli
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
@@ -227,6 +269,18 @@ jobs:
           done
           cd ../dist
           sha256sum open-ai-canvas-host-updater-linux-* > SHA256SUMS
+      - name: Collect matching CLI release assets
+        env:
+          CLI_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          cp dist/cli/releases/"$CLI_VERSION"/yingce-* dist/
+          cat dist/cli/releases/"$CLI_VERSION"/SHA256SUMS >> dist/SHA256SUMS
+          cp dist/cli/releases/manifest.json dist/yingce-cli-manifest.json
+          cp dist/cli/install.sh dist/install-cli.sh
+          cp dist/cli/install.ps1 dist/install-cli.ps1
+          cp dist/cli/install.bat dist/install-cli.bat
+          cd dist
+          sha256sum install-cli.sh install-cli.ps1 install-cli.bat yingce-cli-manifest.json >> SHA256SUMS
       - name: Prepare release notes
         shell: bash
         run: |
@@ -255,6 +309,12 @@ jobs:
             dist/open-ai-canvas-host-updater-linux-arm64
             dist/SHA256SUMS
             docker-compose.deploy.yml
+            dist/yingce-*.tar.gz
+            dist/yingce-*.zip
+            dist/yingce-cli-manifest.json
+            dist/install-cli.sh
+            dist/install-cli.ps1
+            dist/install-cli.bat
           )
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber

@@ -9,17 +9,38 @@ description: 安装、浏览器授权、画布生成和任务恢复
 
 ## 安装与可用性检查
 
-源码仓库提供 Go 1.25 的独立 `cli` module。发布构建脚本输出 macOS arm64/amd64、Linux arm64/amd64 和 Windows amd64 包，以及同版本的两个 Skill 与 SHA256SUMS。发布包尚需由维护者发布到实际下载渠道；不要使用未公布的下载 URL。
+点击工作台、画布或短剧制作台右上角的 **CLI**，进入本站 `/cli`。介绍页提供两种创作入口和「复制命令给 Agent」；共用一个 `yingce` 命令，同时安装 `yingce-canvas` 与 `yingce-drama`。介绍页和下载无需登录，实际操作仍需浏览器授权。复制内容只带当前站点地址，不带账号、Cookie、Token 或作品绑定。
+
+生产站点的安装示例（替换为自己的站点）：
+
+```bash
+curl -fsSL https://studio.example.com/cli/install.sh | bash -s -- --server https://studio.example.com
+```
+
+Windows PowerShell 使用介绍页提供的 `install.ps1` 调用，CMD 使用 `install.bat` 转交 PowerShell。安装器不要求 Python、不使用管理员权限，不修改用户 shell 配置；安装后按提示把 `.local/bin` 加入 PATH。Bash 可通过 `YINGCE_BIN_DIR`、`YINGCE_SKILLS_DIR` 指定目录；PowerShell 使用 `-BinDir`、`-SkillsDir`。下载后校验 SHA-256，拒绝覆盖无管理标记的 Skill，替换失败恢复原文件。安装不会启动登录、自动降级已有客户端或提交任务；重新运行安装命令是显式安装本站所带版本。
+
+源码仓库提供 Go 1.25 的独立 `cli` module。发布构建脚本输出 macOS arm64/amd64、Linux arm64/amd64 的 tar.gz 和 Windows amd64 的 zip，以及同版本的两个 Skill 与 SHA256SUMS：
 
 ```bash
 bash scripts/build-cli.sh
+# 输出 .local/cache/cli-release，包位于 releases/<VERSION>/。
 # 解压当前系统对应的包，然后在包目录执行：
 python3 install-cli.py --package .
 yingce version --json
 yingce schema --json
 ```
 
-安装器默认使用用户的 `.local/bin` 和 `.agents/skills`，可通过 `--bin-dir`、`--skills-dir` 指定位置。它校验包内 SHA-256，拒绝覆盖没有管理标记的同名 Skill，失败时恢复上一版本。将二进制目录加入 PATH，再在 Agent 中启用 `yingce-canvas` 或 `yingce-drama`。
+解压包保留 Python 离线安装器，支持 `--bin-dir`、`--skills-dir`；它校验包内 SHA-256 并保护非托管 Skill。将二进制目录加入 PATH，再在 Agent 中启用相应 Skill。
+
+## 下载分发与发布
+
+- Web React 路由 `/cli`、`/cli/` 负责介绍与指令，不在 Go 中拼 HTML。
+- `/cli/install.sh`、`install.ps1`、`install.bat` 是当前镜像配套安装脚本。
+- `/cli/releases/manifest.json` 描述版本、合同、平台、包地址、长度与 SHA-256；版本目录保留同一份清单及 `SHA256SUMS`。
+- `/cli/releases/<VERSION>/<包名>` 由 Nginx 从镜像 `/opt/canvas-cli` 提供，独立于保留旧前端资源的卷。不存在的文件返回 404，不回退 SPA；响应不缓存，避免同版本开发镜像留下旧包。
+- 发布流水线先按 `VERSION` 构建五平台包，Web 双架构镜像与 GitHub Release 复用同一份构建产物。Release 的 `SHA256SUMS` 同时包含 Host Updater 和 CLI 包；不改变服务器在线更新编排。
+- 源码 Docker 构建默认自行生成分发包；CI 选择 `CLI_DISTRIBUTION=cli-prebuilt`，从 `dist/cli` 复制已生成包。不要把二进制提交到 `web/public`。
+- Web 镜像发布前运行真实 HTTP 分发校验；Quality checks 在 macOS、Linux、Windows 原生执行安装、升级、非托管保护和损坏包拒绝。回滚镜像同时回滚下载版本，但不会主动修改用户机器上的 CLI。
 
 凭据默认使用当前系统的 `docker-credential-osxkeychain`、`docker-credential-secretservice` 或 `docker-credential-wincred` helper。helper 不存在时明确失败；可显式选择 `--credential-store file`，凭据以私有权限存入用户状态目录，不放入作品目录或 Git。
 

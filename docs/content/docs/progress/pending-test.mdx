@@ -15,6 +15,9 @@ description: 当前项目已实现功能的手工验证清单与未确认边界
 
 ## 外部创作 CLI
 
+- [ ] 用户验收 Web `/cli` 介绍页、三个右上角入口、两套 Agent 指令、各系统命令展开与授权管理跳转；实际生产 Release 发布后验证公网下载及 Windows 原生安装。页面和分发随镜像发布，本地测试不代表已上线。
+- CLI 分发已完成本机隔离 Web 镜像、五平台包 HTTP 摘要与 404 校验、macOS arm64 / Linux arm64 安装升级及失败回滚、浏览器明暗主题与手机布局、下载版 CLI 授权和创建画布/短剧草稿。完整边界见仓库 `docs/design/cli-distribution-local-verification.md`；Windows 原生与正式流水线仍待 CI 验证。
+
 - [ ] 验收 `jarryxy/open-ai-canvas` 的 Release 安装、Host Updater 在线升级及镜像拉取；现有部署需检查显式设置的仓库与镜像来源。灵感内容的内置包保留原始基线，后续独立更新从本仓库读取发布包。
 - [ ] SQLite 转 PostgreSQL 的迁移清单已补齐外部授权、上传、画布对象键及创作任务/工作流的 12 张表；仍需使用真实 PostgreSQL 验收全量复制与数据核对。
 - 已在本机独立数据目录、SQLite 后端和生产前端构建中完成网页登录与设备批准。生成权限默认不勾选；CLI 使用私有文件存储测试凭据，未验收系统 credential helper 的真实存取。

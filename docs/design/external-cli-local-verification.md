@@ -160,7 +160,7 @@ go -C cli test -race ./...
 bash scripts/build-cli.sh
 ```
 
-包输出位于 `.local/cache/cli-release/`。选择当前系统对应的已解压目录后，可用 `python3 scripts/install-cli.py --package "$PACKAGE_DIR" --bin-dir .local/cache/cli-install/bin --skills-dir .local/cache/cli-install/skills` 验证隔离安装；设置 `PACKAGE_DIR` 时应使用实际生成的包目录。安装器校验包内 SHA256SUMS，篡改文件必须导致安装失败，目标目录保持未写入。不要将交叉构建成功写成五个平台都已安装运行。
+包输出位于 `.local/cache/cli-release/releases/<VERSION>/`。先解压当前平台归档，再用 `python3 scripts/install-cli.py --package "$PACKAGE_DIR" --bin-dir .local/tmp/cli-install/bin --skills-dir .local/tmp/cli-install/skills` 验证离线安装；`PACKAGE_DIR` 为实际解压目录。安装器校验包内 SHA256SUMS，篡改文件必须导致安装失败，目标目录保持未写入。后续增加的原生安装器、Web 镜像分发和 Linux 容器验收见 [CLI 分发隔离验收](cli-distribution-local-verification.md)。不要将交叉构建成功写成五个平台都已安装运行。
 
 | 验证对象 | 本轮证据 | 结论 |
 | --- | --- | --- |

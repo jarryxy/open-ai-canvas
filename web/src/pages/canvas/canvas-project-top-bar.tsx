@@ -15,6 +15,7 @@ import { canvasThemes, type CanvasTheme } from "@/lib/canvas-theme";
 import { useCanvasThemeStore } from "@/stores/canvas/use-canvas-theme-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { CanvasShortcutsModal } from "./canvas-shortcuts-modal";
+import { CliEntryButton } from "@/components/layout/cli-entry-button";
 
 export type CanvasProjectView = "canvas" | "assets";
 
@@ -201,6 +202,7 @@ export function CanvasTopBar({ projectHeading, view, onViewChange, onOpenSearch,
                 <CanvasViewSwitch view={view} onChange={onViewChange} dockStyle={dockStyle} theme={theme} />
 
                 <div className="canvas-topbar-cluster canvas-topbar-tools-cluster pointer-events-auto col-start-3 row-start-1 flex items-center gap-2 justify-self-end" style={dockStyle}>
+                    <CliEntryButton style={{ color: theme.node.text }} />
                     {/* <CanvasTopBarTooltip label="搜索画布节点">
                         <Button
                             type="text"

@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | M0-1/2：合同、身份、回执与事务边界 | 独立 `cli/`、外部 Principal、typed 命令、操作回执、费用定点字符串；保留 Web 原有 `http` 调用面 | CLI/后端协议测试已建立；`schema` 提供实际参数示例，尚未建成覆盖所有命令的共享 JSON Schema/fixture 库 |
 | M1-1：授权 | device challenge、网页批准、opaque token、刷新及撤销、授权客户端管理页面 | 本机真实网页批准后，CLI exchange 与身份读取成功；刷新并发/响应恢复等由专项测试覆盖。默认系统安全存储的实际读写尚未验收，本机测试显式使用私有文件凭据 |
-| M1-2：CLI 与安装 | 机器输出、退出码、profile/目录绑定、journal、合同握手、doctor、打包/安装及 CI 检查 | `go test -race ./...` 通过；五平台交叉构建通过；macOS arm64 隔离安装、升级及篡改包拒绝通过。Linux/Windows 未在真实系统安装运行 |
+| M1-2：CLI 与安装 | 机器输出、退出码、profile/目录绑定、journal、合同握手、doctor；Web `/cli`、三处入口、原生安装器、镜像分发及 Release 流水线 | CLI 专项与五平台交叉构建通过；macOS arm64、Linux arm64 容器安装、升级、失败回滚与篡改拒绝通过，真实 HTTP 下载与网页授权链路通过。Windows 原生、其他架构实机及正式发布待验收，见 [分发验收](cli-distribution-local-verification.md) |
 | M1-3：语义画布操作 | 画布/节点读写、稳定 key、tombstone、字段 CAS、连线发现/连接/断开、布局、操作回执 | 本机 CLI 真实创建、更新、同字段冲突、布局、删除与 key 不可静默复用通过；浏览器未刷新时即时看到 CLI 改名。多用户租约完整验收仍待补充 |
 | M1-4：资源 | 持久上传会话/分片、资源登记、独立原子导入、Range 下载 | 上传重放不重复、源文件与下载 SHA-256 一致通过；原上传 operation 跨后端重启后恢复完成。多实例共享存储/生产 OSS 链路仍待验收 |
 | M1-5：报价与生成 | quote、受预算约束的 generation 准入、task/generation 绑定及独立回写状态 | 本机零费用协议服务的三媒体链路 28 次命令通过，含幂等提交、视频等待超时后续等、真实 Worker 存储、Asset 回写、下载摘要及普通编辑；浏览器图片预览、视频与音频播放通过。真实付费模型效果和账务仍待验收 |

@@ -367,6 +367,18 @@ func verifyMigrationCoverage(db *gorm.DB) error {
 
 func migrations() []tableMigration {
 	return []tableMigration{
+		migrateTable[model.ExternalAuthChallenge]("external_auth_challenges"),
+		migrateTable[model.ExternalClientGrant]("external_client_grants"),
+		migrateTable[model.ExternalClientToken]("external_client_tokens"),
+		migrateTable[model.ExternalAuthExchange]("external_auth_exchanges"),
+		migrateTable[model.AuthoringOperation]("authoring_operations"),
+		migrateTable[model.CanvasObjectKey]("canvas_object_keys"),
+		migrateTable[model.ExternalUploadSession]("external_upload_sessions"),
+		migrateTable[model.ExternalUploadChunk]("external_upload_chunks"),
+		migrateTable[model.AuthoringQuote]("authoring_quotes"),
+		migrateTable[model.AuthoringGeneration]("authoring_generations"),
+		migrateTable[model.AuthoringWorkflow]("authoring_workflows"),
+		migrateTable[model.AuthoringWorkflowItem]("authoring_workflow_items"),
 		migrateTable[model.Tool]("tools"),
 		migrateTable[model.ToolFavorite]("tool_favorites"),
 		migrateTable[model.User]("users"),

@@ -13,7 +13,7 @@ import { dirname, join, resolve } from "node:path";
 import { localizeInspirationEntries } from "./inspiration-localization.mjs";
 
 const WEB_DIR = resolve(import.meta.dir, "..");
-const UA = "Mozilla/5.0 (compatible; yingce-inspiration-import/1.0; +https://github.com/ddcat-ai/open-ai-canvas)";
+const UA = "Mozilla/5.0 (compatible; yingce-inspiration-import/1.0; +https://github.com/jarryxy/open-ai-canvas)";
 
 const SEEDANCE_REPO = "LearnPrompt/awesome-seedance";
 const HAOHAOXUE_PAGE = "https://www.haohaoxue.com/prompts/";

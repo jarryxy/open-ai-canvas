@@ -33,7 +33,7 @@ test("the source bootstrap installs offline and repacks byte-for-byte with a ful
     const lock = {
         schemaVersion: 1,
         version: "2026.10.13",
-        repository: "ddcat-ai/open-ai-canvas",
+        repository: "jarryxy/open-ai-canvas",
         file: packageName,
         sha256: createHash("sha256").update(bytes).digest("hex"),
         sizeBytes: bytes.length,

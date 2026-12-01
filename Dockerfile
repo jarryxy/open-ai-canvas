@@ -38,7 +38,7 @@ RUN bun scripts/inspiration-content.mjs prepare --package /opt/canvas-inspiratio
 # 运行镜像：nginx 托管静态前端，并在 Compose 中把 /api 转发到后端服务。
 FROM nginx:1.27-alpine
 
-ARG INSPIRATION_CONTENT_REPOSITORY=ddcat-ai/open-ai-canvas
+ARG INSPIRATION_CONTENT_REPOSITORY=jarryxy/open-ai-canvas
 RUN printf '%s\n' "$INSPIRATION_CONTENT_REPOSITORY" > /opt/canvas-inspiration-repository
 COPY --from=web-build /app/web/dist /opt/canvas-release
 COPY --from=web-build /opt/canvas-inspiration-content /opt/canvas-inspiration-content

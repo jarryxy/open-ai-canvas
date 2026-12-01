@@ -58,12 +58,14 @@ type ProviderCatalogModel struct {
 
 // ProviderCatalogPriceTier 的成本已按 1 元 = 1 积分换算为 microcredits。
 type ProviderCatalogPriceTier struct {
-	Selector               map[string]string `json:"selector,omitempty"`
-	BillingMode            string            `json:"billingMode"`
-	CostUnitMicrocredits   int64             `json:"costUnitMicrocredits"`
-	CostInputMicrocredits  int64             `json:"costInputMicrocredits"`
-	CostOutputMicrocredits int64             `json:"costOutputMicrocredits"`
-	CostCachedMicrocredits int64             `json:"costCachedMicrocredits"`
+	CostImagePricing                     *model.ImagePricing `json:"costImagePricing,omitempty"`
+	CostReferenceVideoOutputMicrocredits int64               `json:"costReferenceVideoOutputMicrocredits,omitempty"`
+	Selector                             map[string]string   `json:"selector,omitempty"`
+	BillingMode                          string              `json:"billingMode"`
+	CostUnitMicrocredits                 int64               `json:"costUnitMicrocredits"`
+	CostInputMicrocredits                int64               `json:"costInputMicrocredits"`
+	CostOutputMicrocredits               int64               `json:"costOutputMicrocredits"`
+	CostCachedMicrocredits               int64               `json:"costCachedMicrocredits"`
 }
 
 type ProviderCatalogVerifyRequest struct {
@@ -164,6 +166,7 @@ func (s *Service) providerCatalogItem(provider providercatalog.Provider, install
 		for _, tier := range entry.PriceTiers {
 			price := providercatalog.PriceFor(entry.Capability, tier, 0)
 			view.PriceTiers = append(view.PriceTiers, ProviderCatalogPriceTier{
+				CostImagePricing: price.CostImage, CostReferenceVideoOutputMicrocredits: price.CostReferenceVideoOutput,
 				Selector: tier.Selector, BillingMode: tier.BillingMode,
 				CostUnitMicrocredits: price.CostUnit, CostInputMicrocredits: price.CostInput,
 				CostOutputMicrocredits: price.CostOutput, CostCachedMicrocredits: price.CostCached,
@@ -338,8 +341,9 @@ func (s *Service) buildCatalogChannelModel(channel *model.ModelChannel, entry pr
 		price := providercatalog.PriceFor(entry.Capability, tier, markup)
 		enabled := true
 		req.PriceTiers = append(req.PriceTiers, ChannelModelPriceTierRequest{
-			CostPricing: model.CreditCostPricing{Configured: true, UnitPriceMicrocredits: price.CostUnit, InputTokenPriceMicrocredits: price.CostInput, OutputTokenPriceMicrocredits: price.CostOutput, CachedTokenPriceMicrocredits: price.CostCached},
-			Selector:    tier.Selector, ProviderModelKey: tier.ProviderModelKey, BillingMode: tier.BillingMode,
+			CostPricing:  model.CreditCostPricing{Configured: true, ImagePricing: price.CostImage, ReferenceVideoOutputTokenPriceMicrocredits: price.CostReferenceVideoOutput, UnitPriceMicrocredits: price.CostUnit, InputTokenPriceMicrocredits: price.CostInput, OutputTokenPriceMicrocredits: price.CostOutput, CachedTokenPriceMicrocredits: price.CostCached},
+			ImagePricing: price.SaleImage, ReferenceVideoOutputTokenPriceMicrocredits: price.SaleReferenceVideoOutput,
+			Selector: tier.Selector, ProviderModelKey: tier.ProviderModelKey, BillingMode: tier.BillingMode,
 			UnitPriceMicrocredits: price.SaleUnit, InputTokenPriceMicrocredits: price.SaleInput, OutputTokenPriceMicrocredits: price.SaleOutput, CachedTokenPriceMicrocredits: price.SaleCached,
 			PriceConfigured: true, Enabled: &enabled,
 		})
@@ -376,7 +380,8 @@ func (s *Service) buildCatalogChannelModel(channel *model.ModelChannel, entry pr
 		return model.ChannelModel{}, nil, BadAuthRequest("渠道展示名不能超过 80 字")
 	}
 	item := model.ChannelModel{
-		ID: modelID, ChannelID: channel.ID, ModelKey: entry.ModelKey, ProviderModelKey: entry.ProviderModelKey,
+		ReferenceVideoBilling: entry.ReferenceVideoBilling,
+		ID:                    modelID, ChannelID: channel.ID, ModelKey: entry.ModelKey, ProviderModelKey: entry.ProviderModelKey,
 		DisplayName: entry.DisplayName, ChannelLabel: entry.ChannelLabel, Tags: tags, Description: entry.Description, Icon: entry.Icon,
 		SortOrder: sortOrder, Capability: entry.Capability, Protocol: protocolType, ProtocolRelease: release.SHA256, Enabled: true, PriceVersion: 1,
 		CapabilityConfigJSON: capabilityJSON, CatalogModelKey: entry.ModelKey,

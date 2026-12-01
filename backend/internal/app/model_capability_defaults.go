@@ -112,7 +112,7 @@ func DefaultImageCapabilityConfig(protocol string, modelName string) *ImageCapab
 		image.TransparentBackground.Supported = false
 		image.ResponseFormat.Supported = false
 		image.OutputFormat.Supported = false
-		if modelName == seedream55Model {
+		if modelName == seedream55Model || modelName == "doubao-seedream-5-0-pro-260628" || modelName == "doubao-seedream-5-0-flash-260915" {
 			image.References.MaxImages = 10
 			presets := seedream55ImagePresets()
 			var values []string

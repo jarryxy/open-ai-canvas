@@ -48,7 +48,7 @@
 | `create.body.seed` | `{"$omitEmpty":{"$ref":"request.providerOptions.volcengine-ark-image.seed"}}` |
 | `create.body.response_format` | `{"$coalesce":[{"$ref":"request.providerOptions.volcengine-ark-image.response_format"},"b64_json"]}` |
 | `create.body.layer_decomposition` | `{"$omitEmpty":{"$ref":"request.providerOptions.volcengine-ark-image.layer_decomposition"}}` |
-| `create.body.layer_decomposition_options` | `{"$omitEmpty":{"$if":{"condition":{"$eq":[{"$ref":"request.providerOptions.volcengine-ark-image.layer_decomposition"},true]},"then":{"max_images":{"$coalesce":[{"$ref":"request.providerOptions.volcengine-ark-image.max_images"},30]},"text_recognition":{"$coalesce":[{"$ref":"request.providerOptions.volcengine-ark-image.text_recognition"},false]}},"else":null}}}` |
+| `create.body.layer_decomposition_options` | `{"$omitEmpty":{"$if":{"condition":{"$and":[{"$eq":[{"$ref":"request.model"},"doubao-seedream-5-5-261028"]},{"$eq":[{"$ref":"request.providerOptions.volcengine-ark-image.layer_decomposition"},true]}]},"then":{"max_images":{"$coalesce":[{"$ref":"request.providerOptions.volcengine-ark-image.max_images"},30]},"text_recognition":{"$coalesce":[{"$ref":"request.providerOptions.volcengine-ark-image.text_recognition"},false]}},"else":null}}}` |
 | `create.body.background` | `{"$omitEmpty":{"$if":{"condition":{"$eq":[{"$ref":"request.providerOptions.volcengine-ark-image.layer_decomposition"},true]},"then":null,"else":{"$ref":"request.providerOptions.volcengine-ark-image.background"}}}}` |
 | `create.body.output_format` | `{"$omitEmpty":{"$ref":"request.providerOptions.volcengine-ark-image.output_format"}}` |
 
@@ -96,7 +96,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "volcengine-ark-seedream",
   "name": "火山方舟 Seedream 官方图片生成",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "author": "Volcengine / 影策",
   "description": "火山方舟官方 Seedream 图片生成接口，使用普通 /api/v3 推理 API Key；支持图片生成和参考图编辑。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -144,7 +144,9 @@
             "binding": "aspectRatio",
             "encoding": "pixels",
             "models": [
-              "doubao-seedream-5-5-261028"
+              "doubao-seedream-5-5-261028",
+              "doubao-seedream-5-0-pro-260628",
+              "doubao-seedream-5-0-flash-260915"
             ]
           },
           {
@@ -160,7 +162,9 @@
             "pricing": true,
             "binding": "resolution",
             "models": [
-              "doubao-seedream-5-5-261028"
+              "doubao-seedream-5-5-261028",
+              "doubao-seedream-5-0-pro-260628",
+              "doubao-seedream-5-0-flash-260915"
             ]
           },
           {
@@ -171,7 +175,9 @@
             "pricing": true,
             "binding": "providerOptions.volcengine-ark-image.layer_decomposition",
             "models": [
-              "doubao-seedream-5-5-261028"
+              "doubao-seedream-5-5-261028",
+              "doubao-seedream-5-0-pro-260628",
+              "doubao-seedream-5-0-flash-260915"
             ]
           },
           {
@@ -540,11 +546,23 @@
               "$omitEmpty": {
                 "$if": {
                   "condition": {
-                    "$eq": [
+                    "$and": [
                       {
-                        "$ref": "request.providerOptions.volcengine-ark-image.layer_decomposition"
+                        "$eq": [
+                          {
+                            "$ref": "request.model"
+                          },
+                          "doubao-seedream-5-5-261028"
+                        ]
                       },
-                      true
+                      {
+                        "$eq": [
+                          {
+                            "$ref": "request.providerOptions.volcengine-ark-image.layer_decomposition"
+                          },
+                          true
+                        ]
+                      }
                     ]
                   },
                   "then": {

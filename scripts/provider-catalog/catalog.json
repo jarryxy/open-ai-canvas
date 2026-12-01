@@ -1,11 +1,16 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-10-16T12:21:44+08:00",
+  "updatedAt": "2026-12-02T00:00:00+08:00",
   "tags": [
     {
       "id": "video",
       "label": "视频",
       "tone": "blue"
+    },
+    {
+      "id": "image",
+      "label": "图片",
+      "tone": "violet"
     }
   ],
   "providers": [
@@ -128,6 +133,295 @@
               },
               "billingMode": "per_second",
               "cost": 0.18
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "volcengine-ark",
+      "name": "火山方舟",
+      "tags": [
+        "image",
+        "video"
+      ],
+      "summary": "Seedream 图片与 Seedance 视频官方推理 API",
+      "website": "https://ark.volcengine.com",
+      "rank": 20,
+      "startsAt": "2026-12-02T00:00:00+08:00",
+      "permanent": true,
+      "connection": {
+        "baseUrl": "https://ark.cn-beijing.volces.com/api/v3"
+      },
+      "keyGuide": {
+        "url": "https://ark.volcengine.com/region:cn-beijing/apiKey",
+        "steps": [
+          "登录火山方舟控制台，开通所需模型服务",
+          "在 API Key 管理中创建推理 API Key",
+          "复制 API Key 后粘贴到左侧；Agent Plan 密钥不适用于此渠道"
+        ]
+      },
+      "models": [
+        {
+          "modelKey": "doubao-seedream-5-5-261028",
+          "providerModelKey": "doubao-seedream-5-5-261028",
+          "displayName": "Doubao-Seedream-5.5",
+          "capability": "image",
+          "protocol": "volcengine-ark-image",
+          "priceTiers": [
+            {
+              "billingMode": "image_usage",
+              "imagePricing": {
+                "inputPriceMicrocredits": 50000,
+                "freeInputImages": 0,
+                "outputTiers": [
+                  {
+                    "maxPixels": 2610000,
+                    "unitPriceMicrocredits": 130000
+                  },
+                  {
+                    "maxPixels": 4630000,
+                    "unitPriceMicrocredits": 230000
+                  },
+                  {
+                    "maxPixels": 8300000,
+                    "unitPriceMicrocredits": 520000
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "modelKey": "doubao-seedream-5-0-flash-260915",
+          "providerModelKey": "doubao-seedream-5-0-flash-260915",
+          "displayName": "Doubao-Seedream-5.0-flash",
+          "capability": "image",
+          "protocol": "volcengine-ark-image",
+          "priceTiers": [
+            {
+              "billingMode": "image_usage",
+              "imagePricing": {
+                "inputPriceMicrocredits": 0,
+                "freeInputImages": 0,
+                "outputTiers": [
+                  {
+                    "maxPixels": 0,
+                    "unitPriceMicrocredits": 120000
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "modelKey": "doubao-seedream-5-0-pro-260628",
+          "providerModelKey": "doubao-seedream-5-0-pro-260628",
+          "displayName": "Doubao-Seedream-5.0-pro",
+          "capability": "image",
+          "protocol": "volcengine-ark-image",
+          "priceTiers": [
+            {
+              "billingMode": "image_usage",
+              "imagePricing": {
+                "inputPriceMicrocredits": 20000,
+                "freeInputImages": 1,
+                "outputTiers": [
+                  {
+                    "maxPixels": 2610000,
+                    "unitPriceMicrocredits": 300000
+                  },
+                  {
+                    "maxPixels": 0,
+                    "unitPriceMicrocredits": 600000
+                  }
+                ]
+              },
+              "selector": {
+                "layerDecomposition": "false"
+              }
+            },
+            {
+              "billingMode": "image_usage",
+              "imagePricing": {
+                "inputPriceMicrocredits": 20000,
+                "freeInputImages": 1,
+                "outputTiers": [
+                  {
+                    "maxPixels": 2610000,
+                    "unitPriceMicrocredits": 150000
+                  },
+                  {
+                    "maxPixels": 0,
+                    "unitPriceMicrocredits": 300000
+                  }
+                ]
+              },
+              "selector": {
+                "layerDecomposition": "true"
+              }
+            }
+          ]
+        },
+        {
+          "modelKey": "doubao-seedance-2-5-260628",
+          "providerModelKey": "doubao-seedance-2-5-260628",
+          "displayName": "Doubao-Seedance-2.5",
+          "capability": "video",
+          "protocol": "volcengine-ark-seedance-25",
+          "referenceVideoBilling": true,
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 70,
+              "referenceVideoOutputPerMillion": 42
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 70,
+              "referenceVideoOutputPerMillion": 42
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 77,
+              "referenceVideoOutputPerMillion": 46
+            },
+            {
+              "selector": {
+                "vquality": "4k"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 31,
+              "referenceVideoOutputPerMillion": 19
+            }
+          ]
+        },
+        {
+          "modelKey": "doubao-seedance-2-5-flash-261115",
+          "providerModelKey": "doubao-seedance-2-5-flash-261115",
+          "displayName": "Doubao-Seedance-2.5-flash",
+          "capability": "video",
+          "protocol": "volcengine-ark-seedance-25",
+          "referenceVideoBilling": true,
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 46,
+              "referenceVideoOutputPerMillion": 28
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 46,
+              "referenceVideoOutputPerMillion": 28
+            }
+          ]
+        },
+        {
+          "modelKey": "doubao-seedance-2-0-260128",
+          "providerModelKey": "doubao-seedance-2-0-260128",
+          "displayName": "Doubao-Seedance-2.0",
+          "capability": "video",
+          "protocol": "volcengine-ark-video",
+          "referenceVideoBilling": true,
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 46,
+              "referenceVideoOutputPerMillion": 28
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 46,
+              "referenceVideoOutputPerMillion": 28
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 51,
+              "referenceVideoOutputPerMillion": 31
+            },
+            {
+              "selector": {
+                "vquality": "4k"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 26,
+              "referenceVideoOutputPerMillion": 16
+            }
+          ]
+        },
+        {
+          "modelKey": "doubao-seedance-2-0-mini-260615",
+          "providerModelKey": "doubao-seedance-2-0-mini-260615",
+          "displayName": "Doubao-Seedance-2.0-mini",
+          "capability": "video",
+          "protocol": "volcengine-ark-video",
+          "referenceVideoBilling": true,
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 23,
+              "referenceVideoOutputPerMillion": 14
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 23,
+              "referenceVideoOutputPerMillion": 14
+            }
+          ]
+        },
+        {
+          "modelKey": "doubao-seedance-2-0-fast-260128",
+          "providerModelKey": "doubao-seedance-2-0-fast-260128",
+          "displayName": "Doubao-Seedance-2.0-fast",
+          "capability": "video",
+          "protocol": "volcengine-ark-video",
+          "referenceVideoBilling": true,
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 37,
+              "referenceVideoOutputPerMillion": 22
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 37,
+              "referenceVideoOutputPerMillion": 22
             }
           ]
         }

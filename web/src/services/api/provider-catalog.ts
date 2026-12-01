@@ -5,7 +5,9 @@ export type ProviderCatalogTag = { id: string; label: string; tone: string };
 
 export type ProviderCatalogPriceTier = {
     selector?: Record<string, string>;
-    billingMode: "fixed_request" | "per_second" | "token";
+    billingMode: "fixed_request" | "per_second" | "token" | "image_usage";
+    costImagePricing?: { inputPriceMicrocredits: number; freeInputImages: number; outputTiers: Array<{ maxPixels: number; unitPriceMicrocredits: number }> };
+    costReferenceVideoOutputMicrocredits?: number;
     costUnitMicrocredits: number;
     costInputMicrocredits: number;
     costOutputMicrocredits: number;

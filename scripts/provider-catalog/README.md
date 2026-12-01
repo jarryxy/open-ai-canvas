@@ -2,6 +2,12 @@
 
 `catalog.json` 是准备发布到 ai.yingce.tv 的真实目录；`catalog.example.json` 仅作格式示例。
 
+火山方舟条目长期展示，包含 Seedream 5.5、5.0-flash、5.0-pro 和 Seedance 2.5、2.5-flash、2.0、2.0-mini、2.0-fast；不接入 5.0-lite、4.5。Base URL 为 `https://ark.cn-beijing.volces.com/api/v3`，使用推理 API Key。`GET /models` 仅验证鉴权和模型可见性，不证明账号已开通实际调用权限。
+
+价格依据 [官方价格](https://ark.volcengine.com/region:cn-beijing/docs/model-pricing.md)，能力依据 [图片 API](https://ark.volcengine.com/region:cn-beijing/docs/image-generation-api.md) 和 [视频 API](https://ark.volcengine.com/region:cn-beijing/docs/create-video-generation-task-api.md)。视频 `referenceVideoBilling` 开启时，每档必须填写 `referenceVideoOutputPerMillion`（人民币元/百万输出 token）；图片使用 `image_usage` 和 `imagePricing`，该结构价格明确采用 microcredits（1 元 = 1000000），包括输入单价、免费输入张数、输出像素上限与单价。5.0-pro 通过 `layerDecomposition` 区分普通生成与拆层价格。加价只作用于金额，不改变免费张数及像素边界。
+
+发布顺序：先发布支持新增目录价格字段的后端与前端，并加载 Seedream 2.2.0 插件包，再发布静态目录。修改本文件和 JSON 不会自动更新线上目录，也不会修改已安装渠道的价格。
+
 当前添加秘塔，广告期从添加时起一年（具体时间见 JSON）。卡片按北京时间显示完整起止年份、明确到期日和剩余天数。
 
 长期推广配置：在服务商对象中设置 `"permanent": true`，保留 `startsAt`，可以省略 `endsAt`。此时到达开始时间后持续展示，卡片显示“长期推广 · 无到期日”。定期推广保持 `permanent` 不填或为 `false`，必须设置晚于开始时间的 `endsAt`。秘塔仍按已确认的一年展示，没有自动改为长期。平台 Logo 从 https://metaso.cn 官网左上角内联 SVG 采集，保存在 `logos/metaso.svg`；模型 Logo 使用产品现有的 `minimax` 标识。

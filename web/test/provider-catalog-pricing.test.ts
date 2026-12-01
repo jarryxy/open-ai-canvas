@@ -3,6 +3,28 @@ import { describe, expect, test } from "bun:test";
 import { applyMarkup, matchesProvider, tierPriceLines, tierSpecLabel, validMarkup } from "../src/pages/admin/channels/provider-catalog-pricing";
 
 describe("provider catalog pricing", () => {
+    test("shows image usage and reference-video prices with markup", () => {
+        const base = { costUnitMicrocredits: 0, costInputMicrocredits: 0, costOutputMicrocredits: 70_000_000, costCachedMicrocredits: 0 };
+        expect(tierPriceLines("video", { ...base, billingMode: "token", costReferenceVideoOutputMicrocredits: 42_000_000 }, 30).map((line) => line.sale)).toEqual([91_000_000, 54_600_000]);
+        const lines = tierPriceLines(
+            "image",
+            {
+                ...base,
+                billingMode: "image_usage",
+                costImagePricing: {
+                    inputPriceMicrocredits: 20_000,
+                    freeInputImages: 1,
+                    outputTiers: [
+                        { maxPixels: 2_610_000, unitPriceMicrocredits: 300_000 },
+                        { maxPixels: 0, unitPriceMicrocredits: 600_000 },
+                    ],
+                },
+            },
+            30,
+        );
+        expect(lines.map((line) => line.sale)).toEqual([26_000, 390_000, 780_000]);
+        expect(lines[0].label).toContain("前 1 张免费");
+    });
     test("applies markup with ceil like the backend", () => {
         expect(applyMarkup(1_200_000, 30)).toBe(1_560_000);
         expect(applyMarkup(1, 30)).toBe(2);

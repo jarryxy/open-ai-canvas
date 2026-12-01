@@ -15,6 +15,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"yingce/backend/internal/imagebilling"
+	"yingce/backend/internal/model"
 )
 
 const (
@@ -80,28 +83,31 @@ type ModelTag struct {
 }
 
 type Model struct {
-	ChannelLabel     string          `json:"channelLabel"`
-	Tags             []ModelTag      `json:"tags"`
-	ModelKey         string          `json:"modelKey"`
-	ProviderModelKey string          `json:"providerModelKey"`
-	DisplayName      string          `json:"displayName"`
-	Capability       string          `json:"capability"`
-	Protocol         string          `json:"protocol"`
-	Description      string          `json:"description"`
-	Icon             string          `json:"icon"`
-	CapabilityConfig json.RawMessage `json:"capabilityConfig,omitempty"`
-	PriceTiers       []PriceTier     `json:"priceTiers"`
+	ReferenceVideoBilling bool            `json:"referenceVideoBilling,omitempty"`
+	ChannelLabel          string          `json:"channelLabel"`
+	Tags                  []ModelTag      `json:"tags"`
+	ModelKey              string          `json:"modelKey"`
+	ProviderModelKey      string          `json:"providerModelKey"`
+	DisplayName           string          `json:"displayName"`
+	Capability            string          `json:"capability"`
+	Protocol              string          `json:"protocol"`
+	Description           string          `json:"description"`
+	Icon                  string          `json:"icon"`
+	CapabilityConfig      json.RawMessage `json:"capabilityConfig,omitempty"`
+	PriceTiers            []PriceTier     `json:"priceTiers"`
 }
 
-// PriceTier 的金额均为人民币元。按次/按秒用 Cost，token 用每百万 token 单价。
+// PriceTier 普通金额为人民币元；ImagePricing 复用图片价格合同，金额为 microcredits。
 type PriceTier struct {
-	Selector         map[string]string `json:"selector,omitempty"`
-	BillingMode      string            `json:"billingMode"`
-	ProviderModelKey string            `json:"providerModelKey,omitempty"`
-	Cost             float64           `json:"cost,omitempty"`
-	InputPerMillion  float64           `json:"inputPerMillion,omitempty"`
-	OutputPerMillion float64           `json:"outputPerMillion,omitempty"`
-	CachedPerMillion float64           `json:"cachedPerMillion,omitempty"`
+	ImagePricing                   *model.ImagePricing `json:"imagePricing,omitempty"`
+	ReferenceVideoOutputPerMillion float64             `json:"referenceVideoOutputPerMillion,omitempty"`
+	Selector                       map[string]string   `json:"selector,omitempty"`
+	BillingMode                    string              `json:"billingMode"`
+	ProviderModelKey               string              `json:"providerModelKey,omitempty"`
+	Cost                           float64             `json:"cost,omitempty"`
+	InputPerMillion                float64             `json:"inputPerMillion,omitempty"`
+	OutputPerMillion               float64             `json:"outputPerMillion,omitempty"`
+	CachedPerMillion               float64             `json:"cachedPerMillion,omitempty"`
 }
 
 // Parse 解码并校验目录。单个服务商或模型无效时丢弃该条并记入 warnings，
@@ -267,10 +273,23 @@ func normalizeModel(m Model) (Model, error) {
 		if tier.BillingMode == "" {
 			tier.BillingMode = "fixed_request"
 		}
-		if tier.BillingMode != "fixed_request" && tier.BillingMode != "per_second" && tier.BillingMode != "token" {
-			return m, errors.New("billingMode 只能是 fixed_request、per_second、token")
+		if tier.BillingMode != "fixed_request" && tier.BillingMode != "per_second" && tier.BillingMode != "token" && tier.BillingMode != imagebilling.Mode {
+			return m, errors.New("billingMode 只能是 fixed_request、per_second、token、image_usage")
 		}
-		for _, value := range []float64{tier.Cost, tier.InputPerMillion, tier.OutputPerMillion, tier.CachedPerMillion} {
+		if tier.BillingMode == imagebilling.Mode {
+			if m.Capability != "image" {
+				return m, errors.New("图片用量计费仅适用于图片模型")
+			}
+			if err := imagebilling.Validate(tier.ImagePricing); err != nil {
+				return m, err
+			}
+		} else if tier.ImagePricing != nil {
+			return m, errors.New("图片价格需要 image_usage 计费模式")
+		}
+		if m.ReferenceVideoBilling && (m.Capability != "video" || tier.BillingMode != "token" || tier.ReferenceVideoOutputPerMillion <= 0) {
+			return m, errors.New("参考视频计费需要明确的视频 token 价格")
+		}
+		for _, value := range []float64{tier.Cost, tier.InputPerMillion, tier.OutputPerMillion, tier.CachedPerMillion, tier.ReferenceVideoOutputPerMillion} {
 			if math.IsNaN(value) || math.IsInf(value, 0) || value < 0 || value > 1_000_000 {
 				return m, errors.New("价格必须在 0 到 1000000 元之间")
 			}

@@ -21,11 +21,24 @@ export type TierPriceLine = { label: string; cost: number; sale: number };
 
 // 列出一个规格档需要展示的价格项；视频 token 只有输出价。
 export function tierPriceLines(capability: ProviderCatalogModel["capability"], tier: ProviderCatalogPriceTier, markupPercent: number): TierPriceLine[] {
+    if (tier.billingMode === "image_usage" && tier.costImagePricing) {
+        const pricing = tier.costImagePricing;
+        const lines = [{ label: `输入 / 张（前 ${pricing.freeInputImages} 张免费）`, cost: pricing.inputPriceMicrocredits }];
+        pricing.outputTiers.forEach((item, index) => {
+            const lower = index ? pricing.outputTiers[index - 1].maxPixels : 0;
+            lines.push({ label: `输出 / 张（${lower} < 像素${item.maxPixels ? ` ≤ ${item.maxPixels}` : "，不限上限"}）`, cost: item.unitPriceMicrocredits });
+        });
+        return lines.map((line) => ({ ...line, sale: applyMarkup(line.cost, markupPercent) }));
+    }
     if (tier.billingMode !== "token") {
         const unit = tier.billingMode === "per_second" ? "每秒" : "每次";
         return [{ label: unit, cost: tier.costUnitMicrocredits, sale: applyMarkup(tier.costUnitMicrocredits, markupPercent) }];
     }
-    if (capability === "video") return [{ label: "每百万视频 Token", cost: tier.costOutputMicrocredits, sale: applyMarkup(tier.costOutputMicrocredits, markupPercent) }];
+    if (capability === "video") {
+        const lines = [{ label: "每百万视频 Token", cost: tier.costOutputMicrocredits }];
+        if (tier.costReferenceVideoOutputMicrocredits !== undefined) lines.push({ label: "带参考视频 / 百万 Token", cost: tier.costReferenceVideoOutputMicrocredits });
+        return lines.map((line) => ({ ...line, sale: applyMarkup(line.cost, markupPercent) }));
+    }
     const lines = [
         { label: "输入 / 百万 Token", cost: tier.costInputMicrocredits },
         { label: "输出 / 百万 Token", cost: tier.costOutputMicrocredits },
@@ -35,6 +48,7 @@ export function tierPriceLines(capability: ProviderCatalogModel["capability"], t
 }
 
 const selectorLabels: Record<string, (value: string) => string> = {
+    layerDecomposition: (value) => (value === "true" ? "图层拆分" : "普通生图"),
     operation: (value) => ({ text_to_video: "文生", image_to_video: "图生", text_to_image: "文生图", image_to_image: "图生图" })[value] || value,
     vquality: (value) => value,
     videoSeconds: (value) => `${value}s`,

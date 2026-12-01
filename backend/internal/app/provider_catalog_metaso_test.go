@@ -13,7 +13,7 @@ func TestMetasoCatalogBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	catalog, warnings, err := providercatalog.Parse(body, providercatalog.DefaultLogoBase)
-	if err != nil || len(warnings) > 0 || len(catalog.Providers) != 1 {
+	if err != nil || len(warnings) > 0 || len(catalog.Providers) != 2 {
 		t.Fatalf("parse: %v, %v", err, warnings)
 	}
 	svc, _ := newChannelModelTestService(t)

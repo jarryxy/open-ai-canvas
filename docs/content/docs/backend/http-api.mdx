@@ -5,6 +5,12 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 服务商目录价格
+
+管理员目录接口 `/admin/provider-catalog` 的 `priceTiers` 支持 `image_usage`：`costImagePricing` 包含 `inputPriceMicrocredits`、`freeInputImages` 和 `outputTiers[{maxPixels,unitPriceMicrocredits}]`，像素上限包含边界，最后一档 0 表示不限上限。视频 token 档可返回 `costReferenceVideoOutputMicrocredits`，表示输入含参考视频时每百万输出 token 成本。成本仅向管理员返回；安装时分别生成成本和加价后的售价，并保留图片免费张数及像素边界。
+
+火山方舟使用普通推理 API Key 和 `/api/v3` Base URL；验证请求为 `GET /api/v3/models`。验证成功仅证明鉴权及模型可见性，实际开通与生成权限以真实调用为准。渠道、模型和规格档仍在同一事务中安装。
+
 ## 外部 CLI 创作接口
 
 `/api/external` 使用独立随机 Bearer Token，其他业务路由继续使用 Cookie。当前合同为 `external-authoring/1`，仅支持个人空间。全部请求继续遵循 `{code,data,msg,reason}`，客户端不能将 HTTP 200 单独当作业务成功。安装、登录和完整示例见 [外部创作 CLI](./external-cli)。

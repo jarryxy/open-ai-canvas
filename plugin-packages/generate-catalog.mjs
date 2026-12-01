@@ -240,7 +240,7 @@ const arkSeedreamImageBody = (optionNamespace) => ({
 
 add({
   id: "volcengine-ark-seedream", providerId: "volcengine-ark-image", name: "火山方舟 Seedream 官方图片生成", vendor: "Volcengine", capability: "image",
-  version: "2.1.0",
+  version: "2.2.0",
   description: "火山方舟官方 Seedream 图片生成接口，使用普通 /api/v3 推理 API Key；支持图片生成和参考图编辑。",
   readmeIntro: "火山方舟官方声明式图片协议插件，面向普通 `/api/v3` Seedream 图片生成接口。使用方舟推理 API Key，可生成图片或通过参考图编辑。",
 
@@ -254,13 +254,13 @@ add({
     { name: "background", label: "图片背景", type: "string", values: ["auto", "opaque", "transparent"], default: "auto", binding: "providerOptions.volcengine-ark-image.background" },
     { name: "outputFormat", label: "输出格式", type: "string", values: ["png", "jpeg"], default: "png", binding: "providerOptions.volcengine-ark-image.output_format" },
     { name: "textRecognition", label: "拆层时识别文字", type: "boolean", default: false, binding: "providerOptions.volcengine-ark-image.text_recognition" }
-  ].map((parameter) => ({ ...parameter, models: ["doubao-seedream-5-5-261028"] })),
+  ].map((parameter) => ({ ...parameter, models: ["size", "imageResolution", "layerDecomposition"].includes(parameter.name) ? ["doubao-seedream-5-5-261028", "doubao-seedream-5-0-pro-260628", "doubao-seedream-5-0-flash-260915"] : ["doubao-seedream-5-5-261028"] })),
   notes: "官方 Ark 推理接入：Base URL 使用 /api/v3，API Key 来自方舟推理接入控制台，不可与 Agent Plan 专属 Key 混用。",
   create: jsonCreate("/api/v3/images/generations", {
     ...arkSeedreamImageBody("volcengine-ark-image"),
     size: conditional(eq(ref("request.providerOptions.volcengine-ark-image.layer_decomposition"), true), coalesce(ref("request.providerOptions.volcengine-ark-image.layer_size"), "auto"), arkSeedreamImageBody("volcengine-ark-image").size),
     layer_decomposition: omit(ref("request.providerOptions.volcengine-ark-image.layer_decomposition")),
-    layer_decomposition_options: omit(conditional(eq(ref("request.providerOptions.volcengine-ark-image.layer_decomposition"), true), {
+    layer_decomposition_options: omit(conditional(and(eq(ref("request.model"), "doubao-seedream-5-5-261028"), eq(ref("request.providerOptions.volcengine-ark-image.layer_decomposition"), true)), {
       max_images: coalesce(ref("request.providerOptions.volcengine-ark-image.max_images"), 30),
       text_recognition: coalesce(ref("request.providerOptions.volcengine-ark-image.text_recognition"), false)
     })),

@@ -4,12 +4,15 @@ import (
 	"errors"
 	"math"
 	"math/big"
+	"yingce/backend/internal/model"
 )
 
 // TierPrice 是一个规格档换算后的成本与售价（microcredits）。
 type TierPrice struct {
-	CostUnit, CostInput, CostOutput, CostCached int64
-	SaleUnit, SaleInput, SaleOutput, SaleCached int64
+	CostImage, SaleImage                               *model.ImagePricing
+	CostReferenceVideoOutput, SaleReferenceVideoOutput int64
+	CostUnit, CostInput, CostOutput, CostCached        int64
+	SaleUnit, SaleInput, SaleOutput, SaleCached        int64
 }
 
 // YuanToMicrocredits 按 1 元 = 1 积分换算，四舍五入到 microcredit。
@@ -46,6 +49,18 @@ func ApplyMarkup(cost int64, basisPoints int64) int64 {
 // PriceTier 把目录规格档换算为成本与售价。视频 token 只按输出计费，输入与缓存强制为 0。
 func PriceFor(capability string, tier PriceTier, basisPoints int64) TierPrice {
 	price := TierPrice{}
+	if tier.ImagePricing != nil {
+		cost, sale := *tier.ImagePricing, *tier.ImagePricing
+		cost.OutputTiers = append([]model.ImagePriceTier{}, tier.ImagePricing.OutputTiers...)
+		sale.OutputTiers = append([]model.ImagePriceTier{}, tier.ImagePricing.OutputTiers...)
+		sale.InputPriceMicrocredits = ApplyMarkup(cost.InputPriceMicrocredits, basisPoints)
+		for i := range sale.OutputTiers {
+			sale.OutputTiers[i].UnitPriceMicrocredits = ApplyMarkup(cost.OutputTiers[i].UnitPriceMicrocredits, basisPoints)
+		}
+		price.CostImage, price.SaleImage = &cost, &sale
+	}
+	price.CostReferenceVideoOutput = YuanToMicrocredits(tier.ReferenceVideoOutputPerMillion)
+	price.SaleReferenceVideoOutput = ApplyMarkup(price.CostReferenceVideoOutput, basisPoints)
 	if tier.BillingMode == "token" {
 		price.CostOutput = YuanToMicrocredits(tier.OutputPerMillion)
 		if capability != "video" {

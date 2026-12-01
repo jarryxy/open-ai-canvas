@@ -37,19 +37,21 @@ func seedream55ImagePresets() []ImageSizePreset {
 }
 
 func validateSeedream55Input(input canvasGenerationInput) error {
-	if input.Config.InterfaceType != string(model.ChannelInterfaceVolcengineArkImage) || input.Config.Model != seedream55Model {
+	is55 := input.Config.Model == seedream55Model
+	is50 := input.Config.Model == "doubao-seedream-5-0-pro-260628" || input.Config.Model == "doubao-seedream-5-0-flash-260915"
+	if input.Config.InterfaceType != string(model.ChannelInterfaceVolcengineArkImage) || (!is55 && !is50) {
 		return nil
 	}
 	if len(input.ReferenceImages) > 10 || input.Mask != nil {
-		return BadAuthRequest("Seedream 5.5 最多支持 10 张参考图，不支持蒙版参数")
+		return BadAuthRequest("Seedream 5.x 最多支持 10 张参考图，不支持蒙版参数")
 	}
 	if input.Config.Count != "" && input.Config.Count != "1" {
-		return BadAuthRequest("Seedream 5.5 普通生图每次只支持一张，请分别提交生成任务")
+		return BadAuthRequest("Seedream 5.x 普通生图每次只支持一张，请分别提交生成任务")
 	}
 	options := input.Config.ImageParameters
 	if options["layerDecomposition"] == true {
 		if len(input.ReferenceImages) != 1 {
-			return BadAuthRequest("Seedream 5.5 图层拆分必须输入一张图片")
+			return BadAuthRequest("Seedream 5.x 图层拆分必须输入一张图片")
 		}
 		return nil
 	}
@@ -63,8 +65,12 @@ func validateSeedream55Input(input canvasGenerationInput) error {
 	widthText, heightText, ok := strings.Cut(strings.ToLower(size), "x")
 	width, widthErr := strconv.ParseInt(widthText, 10, 64)
 	height, heightErr := strconv.ParseInt(heightText, 10, 64)
-	if !ok || widthErr != nil || heightErr != nil || width <= 0 || height <= 0 || width > 100000 || height > 100000 || width*height < 921600 || width*height > 4624220 || width > 16*height || height > 16*width {
-		return BadAuthRequest("Seedream 5.5 输出尺寸须为 1K/1.5K/2K，或 921600–4624220 像素且宽高比在 1:16–16:1 之间")
+	maxPixels := int64(8294400)
+	if is50 {
+		maxPixels = 4624220
+	}
+	if !ok || widthErr != nil || heightErr != nil || width <= 0 || height <= 0 || width > 100000 || height > 100000 || width*height < 921600 || width*height > maxPixels || width > 16*height || height > 16*width {
+		return BadAuthRequest(fmt.Sprintf("Seedream 输出尺寸须为 1K/1.5K/2K，或 921600–%d 像素且宽高比在 1:16–16:1 之间", maxPixels))
 	}
 	return nil
 }

@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { autoMentionCanvasResourceReferences, findCanvasResourceAutoLinkMatch, type CanvasResourceReference, applyCanvasConnectionPromptSync, buildAssetMentionReferences, buildCanvasNodeMentionReferenceMap, buildNodeMentionReferences, buildOrderedCanvasResourceReferences, canvasResourceMentionToken, collectUpstreamVideoNodes, imageGenerationReferenceConnections, reorderCanvasResourceConnections, replaceCanvasMentionToken, replaceCanvasReferenceMentions } from "../src/lib/canvas/canvas-resource-references";
 import { canvasNodeToAsset } from "../src/lib/canvas/canvas-node-asset";
+import { generationSpecMetadata, readNodeGenerationSpec } from "../src/lib/canvas/generation-contract";
 import { buildNodeGenerationInputs } from "../src/components/canvas/canvas-node-generation";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../src/types/canvas";
 
@@ -290,6 +291,50 @@ describe("canvas resource mention slots", () => {
 });
 
 describe("remove canvas resource mention tokens", () => {
+    for (const route of ["direct", "config", "delete-node"] as const) {
+        test(`删除绑定参考保留正文和其他稳定引用：${route}`, () => {
+            const images = [imageNode("image-a"), imageNode("image-b")];
+            const target = {
+                ...videoNode("target"),
+                metadata: generationSpecMetadata({
+                    version: 1, mode: "video", options: {}, textInputMode: "prompt-only",
+                    prompt: "前文@[binding:ref-B]人物@[binding:ref-A]@[binding:ref-B]，背景@[binding:snapshot]，素材@[asset:library]。",
+                    referenceBindings: [
+                        { id: "ref-A", nodeId: images[0].id, mediaType: "image", role: "reference", order: 0, resolution: "latest" },
+                        { id: "ref-B", nodeId: images[1].id, mediaType: "image", role: "reference", order: 1, resolution: "latest" },
+                        { id: "snapshot", resourceId: "saved-image", mediaType: "image", role: "reference", order: 2, resolution: "snapshot" },
+                    ],
+                }),
+            };
+            const config = { ...textNode("config"), type: CanvasNodeType.Config };
+            const nodes = [...images, target, config];
+            const destination = route === "config" ? config.id : target.id;
+            const connections = [...images.map((image) => connection(image.id, destination)), ...(route === "config" ? [connection(target.id, config.id)] : [])];
+            const nextNodes = route === "delete-node" ? nodes.filter((node) => node.id !== images[1].id) : nodes;
+            const result = applyCanvasConnectionPromptSync(nodes, connections, nextNodes, connections.filter((edge) => edge.fromNodeId !== images[1].id));
+            const spec = readNodeGenerationSpec(result.find((node) => node.id === target.id)!);
+            expect(spec?.prompt).toBe("前文人物@[binding:ref-A]，背景@[binding:snapshot]，素材@[asset:library]。");
+            expect(spec?.referenceBindings.map(({ id, order }) => ({ id, order }))).toEqual([{ id: "ref-A", order: 0 }, { id: "snapshot", order: 1 }]);
+            expect(readNodeGenerationSpec(target)?.referenceBindings).toHaveLength(3);
+        });
+    }
+
+    test("删除最后一个绑定时清理编号引用和重复 token，保留正文", () => {
+        const image = imageNode("image-b");
+        const target = {
+            ...videoNode("target"),
+            metadata: generationSpecMetadata({
+                version: 1, mode: "video", options: {}, textInputMode: "prompt-only", prompt: "前文@图片1人物@[binding:ref-B]后文",
+                referenceBindings: [{ id: "ref-B", nodeId: image.id, mediaType: "image", role: "reference", order: 0, resolution: "latest" }],
+            }),
+        };
+        const nodes = [image, target];
+        const result = applyCanvasConnectionPromptSync(nodes, [connection(image.id, target.id)], nodes, []);
+        const spec = readNodeGenerationSpec(result[1]);
+        expect(spec?.prompt).toBe("前文人物后文");
+        expect(spec?.referenceBindings).toEqual([]);
+    });
+
     test("断开首图时同步紧邻中文、连续引用及两位数编号", () => {
         const images = Array.from({ length: 10 }, (_, index) => imageNode(`image-${index}`));
         const target = {

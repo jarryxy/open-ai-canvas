@@ -167,7 +167,7 @@ export function canvasResourceMentionToken(reference: CanvasResourceReference) {
 export function normalizeCanvasNodeMentionTokens(prompt: string, references: CanvasResourceReference[]) {
     const normalized = references.reduce((value, reference) => {
         if (!reference.nodeId || reference.assetId || reference.kind === "skill" || reference.kind === "tool") return value;
-        return value.split(canvasNodeMentionToken(reference.nodeId)).join(`@${reference.label}`);
+        return value.split(canvasNodeMentionToken(reference.nodeId)).join(reference.nodeId.startsWith("binding:") ? canvasResourceMentionToken(reference) : `@${reference.label}`);
     }, prompt);
     const active = references.filter((reference) => reference.active && !reference.assetId);
     return normalizeCharacterImageMentions(
@@ -334,7 +334,8 @@ export function applyCanvasConnectionPromptSync(previousNodes: CanvasNodeData[],
         }
         return JSON.stringify(bindings) === JSON.stringify(spec.referenceBindings) ? node : updateGenerationBindings(node, bindings);
     });
-    const previousMap = buildCanvasNodeMentionReferenceMap(previousNodes, previousConnections, nextNodes);
+    // Compare against the original bindings, before disconnected sources are removed.
+    const previousMap = buildCanvasNodeMentionReferenceMap(previousNodes, previousConnections);
     const nextMap = buildCanvasNodeMentionReferenceMap(nextNodes, nextConnections, nextNodes);
     let changed = false;
     const mapped = nextNodes.map((node) => {
@@ -365,7 +366,7 @@ export function replaceCanvasMentionToken(value: string, token: string, replacem
     if (!token) return value;
     const escapedToken = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     // Numbered media mentions can touch Chinese prose or another mention, but not a longer number.
-    const boundary = /^@(图片|角色|绘图|视频|音频|文本)\d+$/.test(token) ? "(?![0-9])" : token.startsWith("@[node:") ? "" : `(?=${CANVAS_RESOURCE_MENTION_BOUNDARY.source})`;
+    const boundary = /^@(图片|角色|绘图|视频|音频|文本)\d+$/.test(token) ? "(?![0-9])" : /^@\[(?:node|binding):/.test(token) ? "" : `(?=${CANVAS_RESOURCE_MENTION_BOUNDARY.source})`;
     return value.replace(new RegExp(`${escapedToken}${boundary}`, "gu"), replacement);
 }
 

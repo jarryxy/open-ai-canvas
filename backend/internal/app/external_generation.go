@@ -41,8 +41,8 @@ func (s *Service) prepareExternalTask(userID string, req CreateTaskRequest, maxC
 	if err != nil {
 		return nil, nil, "", err
 	}
-	if prep.Order != nil && prep.Order.BillingMode != "fixed_request" && prep.Order.BillingMode != "per_second" {
-		return nil, nil, "", externalGenerationError(400, "unsupported_billing", "外部生成暂只支持可冻结费用的按次或按秒模型")
+	if prep.Order != nil && prep.Order.BillingMode != "fixed_request" && prep.Order.BillingMode != "per_second" && prep.Order.BillingMode != "token" {
+		return nil, nil, "", externalGenerationError(400, "unsupported_billing", "外部生成暂只支持按次、按秒或 Token 计费模型")
 	}
 	var input map[string]any
 	if err = json.Unmarshal([]byte(task.InputJSON), &input); err != nil {

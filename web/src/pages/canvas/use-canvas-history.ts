@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import type { CanvasAppearance } from "@/lib/canvas/canvas-appearance";
 import type { CanvasBackgroundMode } from "@/lib/canvas-theme";
@@ -78,8 +78,8 @@ export function useCanvasHistory({
     const historyRef = useRef<{ past: CanvasHistoryPatch[]; future: CanvasHistoryPatch[] }>({ past: [], future: [] });
     const lastHistoryRef = useRef<CanvasHistorySnapshot | null>(null);
     const historyCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const applyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const applyingHistoryRef = useRef(false);
+    const renderedSnapshotRef = useRef<CanvasHistorySnapshot | null>(null);
     const historyPausedRef = useRef(false);
     const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
 
@@ -94,98 +94,141 @@ export function useCanvasHistory({
         historyCommitTimerRef.current = null;
     }, []);
 
-    const resetHistory = useCallback((snapshot: CanvasHistorySnapshot) => {
-        clearCommitTimer();
-        if (applyTimerRef.current) {
-            clearTimeout(applyTimerRef.current);
-            applyTimerRef.current = null;
-        }
-        historyRef.current = { past: [], future: [] };
-        lastHistoryRef.current = snapshot;
-        applyingHistoryRef.current = false;
-        historyPausedRef.current = false;
-        setHistoryState({ canUndo: false, canRedo: false });
-    }, [clearCommitTimer]);
-
-    const applyHistorySnapshot = useCallback((snapshot: CanvasHistorySnapshot) => {
-        clearCommitTimer();
-        applyingHistoryRef.current = true;
-        lastHistoryRef.current = snapshot;
-        setNodes(snapshot.nodes);
-        setConnections(snapshot.connections);
-        setChatSessions(snapshot.chatSessions);
-        setActiveChatId(snapshot.activeChatId);
-        applyCanvasAppearance(snapshot.canvasAppearance);
-        setBackgroundMode(snapshot.backgroundMode);
-        setShowImageInfo(snapshot.showImageInfo);
-        setSelectedNodeIds(new Set());
-        setSelectedConnectionId(null);
-        setContextMenu(null);
-        if (applyTimerRef.current) clearTimeout(applyTimerRef.current);
-        applyTimerRef.current = setTimeout(() => {
+    const resetHistory = useCallback(
+        (snapshot: CanvasHistorySnapshot) => {
+            clearCommitTimer();
+            historyRef.current = { past: [], future: [] };
+            lastHistoryRef.current = snapshot;
+            renderedSnapshotRef.current = snapshot;
             applyingHistoryRef.current = false;
-            applyTimerRef.current = null;
+            historyPausedRef.current = false;
+            setHistoryState({ canUndo: false, canRedo: false });
+        },
+        [clearCommitTimer],
+    );
+
+    const applyHistorySnapshot = useCallback(
+        (snapshot: CanvasHistorySnapshot) => {
+            clearCommitTimer();
+            applyingHistoryRef.current = true;
+            lastHistoryRef.current = snapshot;
+            setNodes(snapshot.nodes);
+            setConnections(snapshot.connections);
+            setChatSessions(snapshot.chatSessions);
+            setActiveChatId(snapshot.activeChatId);
+            if (snapshot.canvasAppearance !== renderedSnapshotRef.current?.canvasAppearance) applyCanvasAppearance(snapshot.canvasAppearance);
+            setBackgroundMode(snapshot.backgroundMode);
+            setShowImageInfo(snapshot.showImageInfo);
+            setSelectedNodeIds(new Set());
+            setSelectedConnectionId(null);
+            setContextMenu(null);
             setHistoryState({ canUndo: historyRef.current.past.length > 0, canRedo: historyRef.current.future.length > 0 });
-        });
-    }, [applyCanvasAppearance, clearCommitTimer, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setNodes, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo]);
+        },
+        [applyCanvasAppearance, clearCommitTimer, setActiveChatId, setBackgroundMode, setChatSessions, setConnections, setContextMenu, setNodes, setSelectedConnectionId, setSelectedNodeIds, setShowImageInfo],
+    );
 
-    const undoCanvas = useCallback(() => {
-        const patch = historyRef.current.past.pop();
-        const current = lastHistoryRef.current;
-        if (!patch || !current) return;
-        historyRef.current.future.push(patch);
-        applyHistorySnapshot(applyCanvasHistoryPatch(current, patch, "before"));
-    }, [applyHistorySnapshot]);
-
-    const redoCanvas = useCallback(() => {
-        const patch = historyRef.current.future.pop();
-        const current = lastHistoryRef.current;
-        if (!patch || !current) return;
-        historyRef.current.past.push(patch);
-        applyHistorySnapshot(applyCanvasHistoryPatch(current, patch, "after"));
-    }, [applyHistorySnapshot]);
-
-    const getHistoryCleanupContext = useCallback(() => ({ history: historyRef.current, lastHistory: lastHistoryRef.current }), []);
-
-    useEffect(() => {
-        if (!projectLoaded || applyingHistoryRef.current || historyPausedRef.current) return;
-        const next = createHistorySnapshot();
-        const previous = lastHistoryRef.current;
-        if (!previous || snapshotsShareReferences(previous, next)) return;
-
-        clearCommitTimer();
-        historyCommitTimerRef.current = setTimeout(() => {
-            const current = createHistorySnapshot();
+    const commitSnapshot = useCallback(
+        (current: CanvasHistorySnapshot) => {
+            clearCommitTimer();
             const last = lastHistoryRef.current;
             if (!last) return;
             const patch = createCanvasHistoryPatch(last, current);
-            historyCommitTimerRef.current = null;
             lastHistoryRef.current = current;
             if (!patch) return;
             historyRef.current.past = [...historyRef.current.past.slice(-49), patch];
             historyRef.current.future = [];
             setHistoryState({ canUndo: true, canRedo: false });
+        },
+        [clearCommitTimer],
+    );
+
+    const flushPendingHistory = useCallback(() => {
+        if (!projectLoaded || historyPausedRef.current || applyingHistoryRef.current) return;
+        commitSnapshot(createHistorySnapshot());
+    }, [commitSnapshot, createHistorySnapshot, projectLoaded]);
+
+    const undoCanvas = useCallback(() => {
+        flushPendingHistory();
+        const patch = historyRef.current.past.pop();
+        const current = lastHistoryRef.current;
+        if (!patch || !current) return;
+        historyRef.current.future.push(patch);
+        applyHistorySnapshot(applyCanvasHistoryPatch(current, patch, "before"));
+    }, [applyHistorySnapshot, flushPendingHistory]);
+
+    const redoCanvas = useCallback(() => {
+        flushPendingHistory();
+        const patch = historyRef.current.future.pop();
+        const current = lastHistoryRef.current;
+        if (!patch || !current) return;
+        historyRef.current.past.push(patch);
+        applyHistorySnapshot(applyCanvasHistoryPatch(current, patch, "after"));
+    }, [applyHistorySnapshot, flushPendingHistory]);
+
+    const getHistoryCleanupContext = useCallback(() => ({ history: historyRef.current, lastHistory: lastHistoryRef.current }), []);
+
+    useLayoutEffect(() => {
+        const next = createHistorySnapshot();
+        const rendered = renderedSnapshotRef.current;
+        renderedSnapshotRef.current = next;
+        if (applyingHistoryRef.current) {
+            applyingHistoryRef.current = false;
+            lastHistoryRef.current = next;
+            return;
+        }
+        if (!projectLoaded || historyPausedRef.current) return;
+        const previous = lastHistoryRef.current;
+        if (!previous || snapshotsShareReferences(previous, next)) return;
+
+        clearCommitTimer();
+        // 引用是离散操作：先收起此前输入，再将绑定、提示词和连线作为同一步记录。
+        if (rendered && referenceInputsChanged(rendered, next)) {
+            commitSnapshot(rendered);
+            commitSnapshot(next);
+            return;
+        }
+        setHistoryState({ canUndo: true, canRedo: false });
+        historyCommitTimerRef.current = setTimeout(() => {
+            commitSnapshot(next);
         }, 180);
 
         return clearCommitTimer;
-    }, [clearCommitTimer, createHistorySnapshot, projectLoaded]);
+    }, [clearCommitTimer, commitSnapshot, createHistorySnapshot, projectLoaded]);
 
-    useEffect(() => () => {
-        clearCommitTimer();
-        if (applyTimerRef.current) clearTimeout(applyTimerRef.current);
-    }, [clearCommitTimer]);
+    useEffect(
+        () => () => {
+            clearCommitTimer();
+        },
+        [clearCommitTimer],
+    );
 
     return { getHistoryCleanupContext, historyPausedRef, historyState, redoCanvas, resetHistory, undoCanvas };
 }
 
+function referenceInputsChanged(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot) {
+    const previous = new Map(before.nodes.map((node) => [node.id, node]));
+    return after.nodes.some((node) => {
+        const old = previous.get(node.id);
+        if (!old || old === node) return false;
+        const signature = (item: CanvasNodeData) => {
+            const metadata = item.metadata;
+            const prompt = metadata?.generationSpec?.prompt ?? metadata?.composerContent ?? metadata?.prompt ?? "";
+            return JSON.stringify([metadata?.generationSpec?.referenceBindings, prompt.match(/@\[[^\]]+\]|@(图片|角色|绘图|视频|音频|文本)\d+/g)]);
+        };
+        return signature(old) !== signature(node);
+    });
+}
+
 function snapshotsShareReferences(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot) {
-    return before.nodes === after.nodes
-        && before.connections === after.connections
-        && before.chatSessions === after.chatSessions
-        && before.activeChatId === after.activeChatId
-        && before.canvasAppearance === after.canvasAppearance
-        && before.backgroundMode === after.backgroundMode
-        && before.showImageInfo === after.showImageInfo;
+    return (
+        before.nodes === after.nodes &&
+        before.connections === after.connections &&
+        before.chatSessions === after.chatSessions &&
+        before.activeChatId === after.activeChatId &&
+        before.canvasAppearance === after.canvasAppearance &&
+        before.backgroundMode === after.backgroundMode &&
+        before.showImageInfo === after.showImageInfo
+    );
 }
 
 function createCanvasHistoryPatch(before: CanvasHistorySnapshot, after: CanvasHistorySnapshot): CanvasHistoryPatch | null {

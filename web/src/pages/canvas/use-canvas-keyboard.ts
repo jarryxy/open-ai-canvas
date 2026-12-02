@@ -89,6 +89,14 @@ export function useCanvasKeyboard({
         if (!enabled) return;
         const handleKeyDown = (event: KeyboardEvent) => {
             const target = event.target instanceof Element ? event.target : null;
+            if (event.defaultPrevented || event.isComposing) return;
+            const historyShortcut = (event.metaKey || event.ctrlKey) && !event.altKey && ["z", "y"].includes(event.key.toLowerCase());
+            if (historyShortcut && target?.closest("[data-canvas-history]")) {
+                event.preventDefault();
+                if (event.key.toLowerCase() === "y" || event.shiftKey) redoCanvas();
+                else undoCanvas();
+                return;
+            }
             if (target?.closest(".canvas-node-toolbar, .canvas-node-toolbar-menu")) return;
             const key = event.key.toLowerCase();
             const isModifierShortcut = event.metaKey || event.ctrlKey;

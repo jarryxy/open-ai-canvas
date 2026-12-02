@@ -126,7 +126,7 @@ export function CanvasReferencePickMode({
                 {request && (
                     <>
                         <div className="canvas-reference-pick-border" aria-hidden />
-                        <div className="canvas-reference-pick-toolbar" data-canvas-no-zoom role="status">
+                        <div className="canvas-reference-pick-toolbar" data-canvas-no-zoom data-canvas-history role="status">
                             <MousePointer2 className="size-4" />
                             <span>{request.old ? `从画布选择 · 替换${request.old.label}` : "从画布选择"}</span>
                             {!request.old && count > 0 && <span>已添加 {count}</span>}

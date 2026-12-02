@@ -733,7 +733,7 @@ export function RetainedCanvasImage({
                 decoding="sync"
                 draggable={false}
                 onDragStart={(event) => event.preventDefault()}
-                className={`absolute inset-0 ${className}`}
+                className={`canvas-image-transparency-surface absolute inset-0 ${className}`}
                 // 刚生成完成的节点只在图片真正解码可见时播放出现动画（见 globals.css 的 data-generation-reveal）。
                 data-canvas-image-ready={currentDisplayedSrc ? "true" : "false"}
                 style={{ visibility: currentDisplayedSrc ? "visible" : "hidden" }}
@@ -862,7 +862,7 @@ export function BatchPreviewImage({ node }: { node: CanvasNodeData }) {
     const { url } = useNodeResourceUrl(node, nearViewport);
     return (
         <div ref={ref} className="h-full w-full overflow-hidden rounded-[inherit]">
-            {url ? <img src={url} alt={`子图预览：${node.title}`} className="h-full w-full object-contain" draggable={false} /> : null}
+            {url ? <img src={url} alt={`子图预览：${node.title}`} className="canvas-image-transparency-surface h-full w-full object-contain" draggable={false} /> : null}
         </div>
     );
 }

@@ -148,7 +148,7 @@ export function CanvasImagePreview({ src = "", storageKey, alt: altProp, title, 
                             alt={alt}
                             title="滚轮缩放，拖动查看"
                             draggable={false}
-                            className={`block max-h-[84vh] max-w-[94vw] select-none rounded-[var(--r-sm)] object-contain transition-opacity duration-200 motion-reduce:transition-none ${loading || error ? "opacity-0" : "opacity-100"}`}
+                            className={`canvas-image-transparency-surface block max-h-[84vh] max-w-[94vw] select-none rounded-[var(--r-sm)] object-contain transition-opacity duration-200 motion-reduce:transition-none ${loading || error ? "opacity-0" : "opacity-100"}`}
                             style={{
                                 boxShadow: "var(--shadow-lg)",
                                 transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})`,

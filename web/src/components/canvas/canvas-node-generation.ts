@@ -16,7 +16,8 @@ import { createCanvasReferenceLabeler } from "@/lib/canvas/canvas-reference-slot
 import { nodeReferenceImage } from "@/lib/canvas/canvas-project-generation";
 import { isCanvasWorkflowProvider } from "@/lib/canvas/canvas-workflow";
 import { canvasVideoFrameIssue, canvasVideoReferenceMode, videoMediaMentionIssue } from "@/lib/canvas/canvas-video-reference-mode";
-import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { canonicalGenerationMetadata, nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { resolvedGenerationBindings } from "@/lib/canvas/generation-reference-bindings";
 import type { ModelReferenceLimits } from "@/lib/model-selection";
 import type { Asset } from "@/stores/use-asset-store";
 import { arkAssetMatchesImage } from "@/lib/ark-assets";
@@ -78,6 +79,7 @@ export type NodeGenerationInput = {
 };
 
 export function buildNodeGenerationContext(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[], prompt: string, assets: Asset[], promptOnly = false): NodeGenerationContext {
+    nodes = nodes.map((node) => (node.id === nodeId ? { ...node, metadata: canonicalGenerationMetadata(node, node.type) } : node));
     let context = buildRawNodeGenerationContext(nodeId, nodes, connections, prompt, assets, promptOnly);
     const source = nodes.find((node) => node.id === nodeId);
     if (source && getNodeGenerationMode(source) === "audio" && source.metadata?.audioMode !== "tts") {
@@ -128,7 +130,7 @@ function buildRawNodeGenerationContext(nodeId: string, nodes: CanvasNodeData[], 
     // 豆包音频按连线决定纯文本、参考音频或参考图片，不能因为提示词里没有逐个 @ 就丢掉已连接素材。
     const includeConnectedAudioMedia = Boolean(sourceNode && getNodeGenerationMode(sourceNode) === "audio");
     if (onlyMediaIds || (promptOnly && hasConnectedMedia) || (sourceNode ? Boolean(nodeGenerationPrompt(sourceNode).trim()) && (sourceNode.type === CanvasNodeType.Config || isWorkflowSource) : false) || hasExplicitResourceMention) {
-        const includeConnectedMedia = isWorkflowSource || includeConnectedAudioMedia || (promptOnly && hasConnectedMedia);
+        const includeConnectedMedia = isWorkflowSource || includeConnectedAudioMedia || (promptOnly && hasConnectedMedia) || Boolean(sourceNode?.metadata?.generationSpec?.referenceBindings?.length);
         const autoMediaIds = onlyMediaIds ?? (includeConnectedMedia ? connectedInputs.filter((input) => input.type !== "text").map((input) => input.nodeId) : videoMode ? [] : frameIds);
         return buildComposerGenerationContext(mentionInputs, prompt, autoMediaIds, onlyMediaIds);
     }
@@ -267,7 +269,7 @@ function buildComposerGenerationContext(inputs: NodeGenerationInput[], prompt: s
     };
 }
 
-const GENERATION_MENTION_PATTERN = /@\[(node|asset):([^\]]+)\]|@(图片|视频|音频|文本|角色|绘图)(\d+)/g;
+const GENERATION_MENTION_PATTERN = /@\[(node|asset|binding):([^\]]+)\]|@(图片|视频|音频|文本|角色|绘图)(\d+)/g;
 
 export function generationInputMentionLabel(input: NodeGenerationInput, inputs: NodeGenerationInput[]) {
     const entry = generationSlotEntries(inputs).find((item) => item.input.nodeId === input.nodeId);
@@ -338,6 +340,7 @@ function resolveGenerationMention(prompt: string, match: RegExpMatchArray, slotI
         return hasMentionBoundary(prompt, end) ? slotInputByToken.get(match[0]) : undefined;
     }
     if (match[1] === "node") return nodeInputById.get(match[2]);
+    if (match[1] === "binding") return nodeInputById.get(`binding:${match[2]}`);
     if (match[1] === "asset") return assetInputById.get(match[2]);
     return undefined;
 }
@@ -349,11 +352,28 @@ function hasMentionBoundary(value: string, index: number) {
 }
 
 export function buildNodeGenerationInputs(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[]): NodeGenerationInput[] {
-    return buildGenerationInputs(getGenerationResourceNodes(nodeId, nodes, connections), nodes, connections);
+    return withBindingInputs(nodeId, nodes, buildGenerationInputs(getGenerationResourceNodes(nodeId, nodes, connections), nodes, connections));
 }
 
 function buildNodeMentionGenerationInputs(nodeId: string, nodes: CanvasNodeData[], connections: CanvasConnection[]): NodeGenerationInput[] {
-    return buildGenerationInputs(getMentionResourceNodes(nodeId, nodes, connections), nodes, connections);
+    return withBindingInputs(nodeId, nodes, buildGenerationInputs(getMentionResourceNodes(nodeId, nodes, connections), nodes, connections));
+}
+
+function withBindingInputs(nodeId: string, nodes: CanvasNodeData[], inputs: NodeGenerationInput[]): NodeGenerationInput[] {
+    const bindings = resolvedGenerationBindings(
+        nodes.find((node) => node.id === nodeId),
+        nodes,
+    ).filter(({ binding }) => binding.mediaType !== "text" && binding.role !== "mask");
+    if (!bindings.length) return inputs;
+    const bound = bindings.map(({ binding, resourceId, inputId, source }): NodeGenerationInput => {
+        if (!resourceId || (binding.nodeId && !source)) throw new Error(`参考素材 ${binding.id} 不存在或尚未就绪`);
+        const media = { id: inputId, name: resourceId, type: binding.mediaType, storageKey: `resource:${resourceId}`, sourceResourceId: resourceId, url: "", dataUrl: "" };
+        return { nodeId: inputId, type: binding.mediaType, title: source?.title || resourceId, ...(binding.mediaType === "image" ? { image: media } : binding.mediaType === "video" ? { video: media } : { audio: media }) };
+    });
+    return [
+        ...bound,
+        ...inputs.filter((input) => input.nodeId !== nodeId && !bindings.some(({ binding, resourceId }) => binding.nodeId === input.nodeId || (resourceId && (input.image || input.video || input.audio)?.storageKey === `resource:${resourceId}`))),
+    ];
 }
 
 function buildGenerationInputs(resourceNodes: CanvasNodeData[], nodes: CanvasNodeData[], connections: CanvasConnection[]): NodeGenerationInput[] {

@@ -1,7 +1,8 @@
 import { createCanvasReferenceLabeler } from "@/lib/canvas/canvas-reference-slots";
 import { normalizeCharacterImageMentions } from "@/lib/canvas/canvas-character-reference";
 import { canvasNodeVideoPreviewUrl, canvasVideoAssetPreviewUrl } from "@/lib/canvas/canvas-media-preview";
-import { nodeGenerationPrompt } from "@/lib/canvas/generation-contract";
+import { nodeGenerationPrompt, readNodeGenerationSpec, bindingForNode } from "@/lib/canvas/generation-contract";
+import { resolvedGenerationBindings, updateGenerationBindings } from "./generation-reference-bindings";
 import { writeCanvasNodePrompt } from "@/lib/canvas/canvas-node-prompt";
 import { getNodeResourceKind } from "@/lib/canvas/node-registry";
 import type { Skill } from "@/services/api/skills";
@@ -319,6 +320,20 @@ function rewriteCanvasPromptAfterReferenceChange(prompt: string, previousReferen
 
 export function applyCanvasConnectionPromptSync(previousNodes: CanvasNodeData[], previousConnections: CanvasConnection[], nextNodes: CanvasNodeData[], nextConnections: CanvasConnection[], options: { clearPromptTemplate?: boolean } = {}) {
     nextNodes = detachRemovedBatchCellConnections(nextNodes, previousConnections, nextConnections);
+    nextNodes = nextNodes.map((node) => {
+        const spec = readNodeGenerationSpec(node);
+        if (!spec?.referenceBindings.length) return node;
+        const before = getGenerationResourceNodes(node.id, previousNodes, previousConnections);
+        const after = getGenerationResourceNodes(node.id, nextNodes, nextConnections);
+        const removed = new Set(before.filter((source) => !after.some((item) => item.id === source.id)).map((source) => source.id));
+        const bindings = spec.referenceBindings.filter((binding) => !binding.nodeId || !removed.has(binding.nodeId)).sort((a, b) => a.order - b.order);
+        for (const source of after) {
+            if (before.some((item) => item.id === source.id) || bindings.some((binding) => binding.nodeId === source.id || (binding.resourceId && source.metadata?.storageKey === `resource:${binding.resourceId}`))) continue;
+            const binding = bindingForNode(source, bindings.length);
+            if (binding) bindings.push(binding);
+        }
+        return JSON.stringify(bindings) === JSON.stringify(spec.referenceBindings) ? node : updateGenerationBindings(node, bindings);
+    });
     const previousMap = buildCanvasNodeMentionReferenceMap(previousNodes, previousConnections, nextNodes);
     const nextMap = buildCanvasNodeMentionReferenceMap(nextNodes, nextConnections, nextNodes);
     let changed = false;
@@ -461,12 +476,30 @@ function uniqueCanvasNodes(nodes: CanvasNodeData[]) {
 }
 
 export function buildNodeMentionReferences(node: CanvasNodeData, nodes: CanvasNodeData[], connections: CanvasConnection[]) {
-    return labelResourceNodes(getMentionResourceNodes(node.id, nodes, connections), true);
+    return withGenerationBindingReferences(node, nodes, labelResourceNodes(getMentionResourceNodes(node.id, nodes, connections), true));
+}
+
+export function withGenerationBindingReferences(node: CanvasNodeData, nodes: CanvasNodeData[], references: CanvasResourceReference[]): CanvasResourceReference[] {
+    const bindings = resolvedGenerationBindings(node, nodes).filter(({ binding }) => binding.mediaType !== "text" && binding.role !== "mask");
+    if (!bindings.length) return references;
+    const bound: CanvasResourceReference[] = bindings.map(({ binding, inputId, resourceId, source }) => ({
+        id: inputId,
+        nodeId: inputId,
+        kind: binding.mediaType as CanvasResourceKind,
+        label: "",
+        title: source?.title || resourceId || binding.id,
+        storageKey: resourceId ? `resource:${resourceId}` : undefined,
+        active: true,
+        mentionToken: `@[binding:${binding.id}]`,
+    }));
+    const extras = references.filter((ref) => ref.nodeId !== node.id && !bindings.some(({ binding, resourceId }) => binding.nodeId === ref.nodeId || (resourceId && ref.storageKey === `resource:${resourceId}`)));
+    const label = createCanvasReferenceLabeler();
+    return [...bound, ...extras].map((ref) => ({ ...ref, label: label(ref.kind) }));
 }
 
 export function buildCanvasNodeMentionReferenceMap(nodes: CanvasNodeData[], connections: CanvasConnection[], targetNodes: CanvasNodeData[] = nodes) {
     const resolve = buildCanvasResourceInputResolver(nodes, connections);
-    return new Map(targetNodes.map((node) => [node.id, labelResourceNodes(resolve(node.id), true)]));
+    return new Map(targetNodes.map((node) => [node.id, withGenerationBindingReferences(node, nodes, labelResourceNodes(resolve(node.id), true))]));
 }
 
 /** 批次关系属于分组，不是媒体输入；展示与提交共用这一份输入顺序解析。 */

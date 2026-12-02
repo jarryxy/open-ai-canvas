@@ -343,8 +343,10 @@ export function buildVideoGenerationMetadata(
     const workflowVideo = node?.type === CanvasNodeType.Config && (config?.taskWorkflowProvider === "runninghub" || isCanvasWorkflowProvider(metadata));
     const videoMode = canvasVideoReferenceMode(node, referenceImageIds.size > 0);
     const useFrames = !workflowVideo && (videoMode === undefined || videoMode === "frames" || usesProjectedVideoReferences(node));
-    const startFrame = useFrames ? requireConnectedVideoFrame(metadata?.videoStartFrameNodeId, "首帧", referenceImageIds) : undefined;
-    const endFrame = useFrames ? requireConnectedVideoFrame(metadata?.videoEndFrameNodeId, "尾帧", referenceImageIds) : undefined;
+    const boundStart = metadata?.generationSpec?.referenceBindings.find((binding) => binding.role === "first-frame");
+    const boundEnd = metadata?.generationSpec?.referenceBindings.find((binding) => binding.role === "last-frame");
+    const startFrame = useFrames ? requireConnectedVideoFrame(boundStart ? `binding:${boundStart.id}` : metadata?.videoStartFrameNodeId, "首帧", referenceImageIds) : undefined;
+    const endFrame = useFrames ? requireConnectedVideoFrame(boundEnd ? `binding:${boundEnd.id}` : metadata?.videoEndFrameNodeId, "尾帧", referenceImageIds) : undefined;
     return {
         ...(config ? generationWorkflowMetadata(config) : {}),
         videoEditOperation: resolveVideoEditOperation(node, context),

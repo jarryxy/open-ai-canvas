@@ -212,15 +212,34 @@ export function generationSpecMetadata(spec: GenerationSpec): CanvasNodeMetadata
         result[field.node] = value === undefined ? undefined : field.node === "count" ? value : String(value);
     }
     if (spec.modelSelection?.kind === "channel") result.model = encodeChannelModel(spec.modelSelection.channelId, spec.modelSelection.modelKey);
+    for (const binding of spec.referenceBindings) {
+        if (binding.role === "first-frame") result.videoStartFrameNodeId = `binding:${binding.id}`;
+        if (binding.role === "last-frame") result.videoEndFrameNodeId = `binding:${binding.id}`;
+    }
     return result as CanvasNodeMetadata;
 }
 
 export function synchronizeGenerationSpec(node: CanvasNodeData, patch: Partial<CanvasNodeMetadata> = {}): CanvasNodeData {
     const metadata = { ...node.metadata, ...patch };
     if (!canvasGenerationMode(node.type)) return { ...node, metadata };
-    const current = readNodeGenerationSpec(node);
+    const current = readNodeGenerationSpec(patch.generationSpec ? { ...node, metadata } : node);
     if (!current) return { ...node, metadata };
     const next: GenerationSpec = { ...current, options: { ...current.options } };
+    if (["videoStartFrameNodeId", "videoEndFrameNodeId", "videoReferenceMode"].some((key) => Object.prototype.hasOwnProperty.call(patch, key))) {
+        next.referenceBindings = next.referenceBindings.map((binding) => {
+            if (binding.mediaType !== "image" || binding.role === "mask") return binding;
+            const identity = `binding:${binding.id}`;
+            const role =
+                metadata.videoReferenceMode === "text" || metadata.videoReferenceMode === "all"
+                    ? "reference"
+                    : [identity, binding.nodeId].includes(metadata.videoStartFrameNodeId) && metadata.videoStartFrameNodeId
+                      ? "first-frame"
+                      : [identity, binding.nodeId].includes(metadata.videoEndFrameNodeId) && metadata.videoEndFrameNodeId
+                        ? "last-frame"
+                        : "reference";
+            return { ...binding, role };
+        });
+    }
     for (const field of GENERATION_OPTION_FIELDS) {
         if (!(field.modes as readonly string[]).includes(current.mode) || !Object.prototype.hasOwnProperty.call(patch, field.node)) continue;
         const value = patch[field.node as keyof CanvasNodeMetadata];

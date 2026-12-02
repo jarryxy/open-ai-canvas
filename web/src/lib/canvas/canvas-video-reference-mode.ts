@@ -1,6 +1,7 @@
 import { inferVideoOperation, type ModelInputSummary } from "@/lib/model-selection";
 import { CanvasNodeType, type CanvasNodeData, type CanvasNodeMetadata, type CanvasVideoReferenceMode } from "@/types/canvas";
 import { isCanvasWorkflowProvider } from "./canvas-workflow";
+import { canonicalGenerationMetadata } from "./generation-contract";
 
 export function usesProjectedVideoReferences(node: CanvasNodeData | undefined) {
     const metadata = node?.metadata;
@@ -9,7 +10,7 @@ export function usesProjectedVideoReferences(node: CanvasNodeData | undefined) {
 
 export function canvasVideoReferenceMode(node: CanvasNodeData | undefined, hasMedia: boolean): CanvasVideoReferenceMode | undefined {
     if (node?.type !== CanvasNodeType.Video || isCanvasWorkflowProvider(node.metadata)) return undefined;
-    const { videoReferenceMode, videoEditOperation, videoStartFrameNodeId, videoEndFrameNodeId } = node.metadata ?? {};
+    const { videoReferenceMode, videoEditOperation, videoStartFrameNodeId, videoEndFrameNodeId } = canonicalGenerationMetadata(node, "video");
     if (videoEditOperation && !["text_to_video", "reference_to_video", "image_to_video", "audio_to_video"].includes(videoEditOperation)) return undefined;
     if (videoReferenceMode === "frames" || videoReferenceMode === "text") return videoReferenceMode;
     if (usesProjectedVideoReferences(node)) return "all";

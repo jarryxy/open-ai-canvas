@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -104,9 +105,15 @@ func (s *Service) externalRequestFromDocument(repo *repository.Repository, userI
 	metadata := map[string]any{"nodeId": nodeID, "canvasId": project.ID, "source": "external-cli"}
 	bindings := append([]contract.ReferenceBinding{}, spec.ReferenceBindings...)
 	sort.SliceStable(bindings, func(i, j int) bool { return bindings[i].Order < bindings[j].Order })
+	nodeMeta, _ := nodes[nodeID]["metadata"].(map[string]any)
+	videoMode := stringValue(nodeMeta["videoReferenceMode"])
 	prompt := spec.Prompt
 	frozen := []any{}
+	mediaCounts := map[string]int{}
 	for _, ref := range bindings {
+		if spec.Mode == "video" && ref.MediaType != "text" && (videoMode == "text" || (videoMode == "frames" && ref.Role != "first-frame" && ref.Role != "last-frame")) {
+			continue
+		}
 		if ref.TransientID != "" {
 			return CreateTaskRequest{}, "", "", externalGenerationError(400, "invalid_argument", "请先上传临时参考素材")
 		}
@@ -161,7 +168,13 @@ func (s *Service) externalRequestFromDocument(repo *repository.Repository, userI
 			continue
 		}
 		field := map[string]string{"image": "referenceImages", "video": "referenceVideos", "audio": "referenceAudios"}[ref.MediaType]
+		mediaCounts[ref.MediaType]++
+		label := map[string]string{"image": "图片", "video": "视频", "audio": "音频"}[ref.MediaType]
+		prompt = strings.ReplaceAll(prompt, "@[binding:"+ref.ID+"]", fmt.Sprintf("@%s%d", label, mediaCounts[ref.MediaType]))
 		refs[field] = append(refs[field].([]any), media)
+	}
+	if strings.Contains(prompt, "@[binding:") {
+		return CreateTaskRequest{}, "", "", externalGenerationError(409, "reference_changed", "提示词引用了未参与生成的参考素材")
 	}
 	operation := ""
 	switch spec.Mode {

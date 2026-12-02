@@ -1,4 +1,5 @@
 import { workspacePath, workspaceTeamId } from "@/lib/workspace-routes";
+import { bindingInputId, removeGenerationBinding, resolvedGenerationBindings, updateGenerationBindings } from "@/lib/canvas/generation-reference-bindings";
 import { CanvasWorkspacePanel } from "@/components/canvas/canvas-workspace-panel";
 import { CanvasGestureRenderWindow } from "./canvas-gesture-render-window";
 import { CanvasNodeResizeMotionProvider } from "@/components/canvas/canvas-node-resize-motion";
@@ -1100,6 +1101,33 @@ function CanvasViewportPage() {
             const sourceNode = nodesRef.current.find((n) => n.id === sourceNodeId);
             if (!sourceNode || sourceNode.id === oldReference.nodeId) return;
 
+            const boundTarget = nodesRef.current.find((item) => item.id === targetNodeId);
+            const bindings = resolvedGenerationBindings(boundTarget, nodesRef.current);
+            if (boundTarget && bindings.some((item) => item.inputId === oldReference.nodeId)) {
+                const resourceId = sourceNode.metadata?.storageKey?.replace(/^resource:/, "");
+                if (!resourceId) {
+                    message.error("替换素材尚未就绪");
+                    return;
+                }
+                const updated = updateGenerationBindings(
+                    boundTarget,
+                    bindings.map(({ binding, inputId }) => (inputId === oldReference.nodeId ? { ...binding, resourceId, nodeId: undefined, resolution: "snapshot" } : binding)),
+                );
+                const next = nodesRef.current.map((item) => (item.id === targetNodeId ? updated : item));
+                const previousBinding = bindings.find((item) => item.inputId === oldReference.nodeId);
+                const configId = connectionsRef.current.find((connection) => connection.fromNodeId === targetNodeId && nodesRef.current.find((item) => item.id === connection.toNodeId)?.type === CanvasNodeType.Config)?.toNodeId;
+                const rewired = connectionsRef.current.map((connection) => {
+                    if (connection.toNodeId !== targetNodeId && connection.toNodeId !== configId) return connection;
+                    const source = nodesRef.current.find((item) => item.id === connection.fromNodeId);
+                    return previousBinding?.binding.nodeId === connection.fromNodeId || (previousBinding?.resourceId && source?.metadata?.storageKey === `resource:${previousBinding.resourceId}`) ? { ...connection, fromNodeId: sourceNodeId } : connection;
+                });
+                connectionsRef.current = rewired;
+                setConnections(rewired);
+                nodesRef.current = next;
+                setNodes(next);
+                return;
+            }
+
             const previousNodes = nodesRef.current;
             const previousConnections = connectionsRef.current;
 
@@ -1369,6 +1397,22 @@ function CanvasViewportPage() {
 
     const handleRemoveNodeReference = useCallback(
         (targetNodeId: string, reference: CanvasResourceReference) => {
+            const target = nodesRef.current.find((item) => item.id === targetNodeId);
+            if (target && reference.nodeId.startsWith("binding:")) {
+                const binding = resolvedGenerationBindings(target, nodesRef.current).find((item) => item.inputId === reference.nodeId);
+                const next = nodesRef.current.map((item) => (item.id === targetNodeId ? removeGenerationBinding(item, reference.nodeId) : item));
+                nodesRef.current = next;
+                setNodes(next);
+                const configId = connectionsRef.current.find((connection) => connection.fromNodeId === targetNodeId && nodesRef.current.find((item) => item.id === connection.toNodeId)?.type === CanvasNodeType.Config)?.toNodeId;
+                const nextConnections = connectionsRef.current.filter((connection) => {
+                    if (connection.toNodeId !== targetNodeId && connection.toNodeId !== configId) return true;
+                    const source = nodesRef.current.find((item) => item.id === connection.fromNodeId);
+                    return binding?.binding.nodeId !== connection.fromNodeId && (!binding?.resourceId || source?.metadata?.storageKey !== `resource:${binding.resourceId}`);
+                });
+                connectionsRef.current = nextConnections;
+                setConnections(nextConnections);
+                return;
+            }
             const referenceNodeId = reference.nodeId;
             if (!referenceNodeId) return;
             // 生成节点可能通过配置节点接收参考，只移除参考来源边，保留目标到配置节点的主链。
@@ -1395,6 +1439,14 @@ function CanvasViewportPage() {
 
     const handleReorderNodeReferences = useCallback(
         (targetNodeId: string, orderedNodeIds: string[]) => {
+            const target = nodesRef.current.find((item) => item.id === targetNodeId);
+            const bindings = resolvedGenerationBindings(target, nodesRef.current);
+            if (target && bindings.length) {
+                const ordered = bindings.map((item) => item.binding).sort((a, b) => orderedNodeIds.indexOf(bindingInputId(a.id)) - orderedNodeIds.indexOf(bindingInputId(b.id)));
+                const next = nodesRef.current.map((item) => (item.id === targetNodeId ? updateGenerationBindings(item, ordered) : item));
+                nodesRef.current = next;
+                setNodes(next);
+            }
             const previousNodes = nodesRef.current;
             const previousConnections = connectionsRef.current;
             const nextConnections = reorderCanvasResourceConnections(targetNodeId, orderedNodeIds, previousNodes, previousConnections);

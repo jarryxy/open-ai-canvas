@@ -175,6 +175,7 @@ export const koKR: DeepStringRecord<typeof zhCN> = {
         characterFaceDesc: "정면, 45도, 옆얼굴을 같은 눈높이로 나란히 배치합니다",
         productThreeViewLabel: "제품 3면도",
         productThreeViewDesc: "제품의 정면, 측면, 후면을 같은 축척으로 비교합니다",
+        faceToolsLabel: "Face tools",
         cropLabel: "자르기",
         cropDesc: "선택한 영역만 남겨 새 이미지를 생성합니다",
         upscaleLabel: "크기 조정",

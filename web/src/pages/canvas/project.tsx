@@ -938,6 +938,9 @@ function CanvasViewportPage() {
         imageEditPreset,
         layerDecompositionNodeId,
         textEditNodeId,
+        faceToolsNodeId,
+        setFaceToolsNodeId,
+        saveFaceResults,
         saveAnnotatedImageNode,
         segmentDialogMode,
         segmentDialogNodeId,
@@ -3473,6 +3476,7 @@ function CanvasViewportPage() {
                                     setEmotionNodeId((current) => (current === node.id ? null : node.id));
                                 }}
                                 onPortraitTexture={openPortraitTextureEditor}
+                                onFaceTools={(node) => setFaceToolsNodeId(node.id)}
                                 onCrop={(node) => setCropNodeId(node.id)}
                                 onSplit={(node, params) => void splitImageNode(node, params)}
                                 onUpscale={(node) => setUpscaleNodeId(node.id)}
@@ -3881,6 +3885,9 @@ function CanvasViewportPage() {
                             ) : null}
 
                             <CanvasProjectMediaDialogs
+                                faceToolsNode={faceToolsNodeId ? nodeById.get(faceToolsNodeId) || null : null}
+                                onCloseFaceTools={() => setFaceToolsNodeId(null)}
+                                onFaceResults={saveFaceResults}
                                 cropNode={cropNode}
                                 annotationNode={annotationNode}
                                 annotationEditNode={annotationEditNodeId ? nodeById.get(annotationEditNodeId) || null : null}

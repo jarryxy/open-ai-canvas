@@ -1,0 +1,236 @@
+.face-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: min(820px, calc(100dvh - 48px));
+    color: var(--foreground);
+}
+.face-workspace {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding: var(--space-4);
+    gap: var(--space-3);
+}
+.face-tools header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+.face-tools header strong {
+    display: block;
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.face-tools small {
+    display: block;
+    color: var(--muted-foreground);
+    margin-top: var(--space-1);
+}
+.face-stage {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    background-color: var(--surface-card);
+    background-image: radial-gradient(var(--workspace-border) 1px, transparent 1px);
+    background-size: 20px 20px;
+    border-radius: var(--r-lg);
+}
+.face-image-wrap {
+    margin: auto;
+    background: repeating-conic-gradient(var(--surface-hover) 0% 25%, var(--background) 0% 50%) 0 / 16px 16px;
+}
+.face-region-image,
+.face-image-wrap > img {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+.face-region-image {
+    touch-action: none;
+    cursor: crosshair;
+}
+.face-dock {
+    display: flex;
+    gap: var(--space-1);
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+}
+.face-dock span {
+    min-width: 42px;
+    text-align: center;
+    color: var(--muted-foreground);
+}
+.face-panel {
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+.face-panel > header {
+    padding: var(--space-4);
+}
+.face-panel h2 {
+    margin: 0;
+    font-size: var(--fs-section-title);
+}
+.face-settings {
+    overflow: auto;
+    padding: 0 var(--space-4) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+.face-effects {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+}
+.face-effects button {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: var(--space-2);
+    min-height: 40px;
+    padding: var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--background);
+    color: var(--foreground);
+    cursor: pointer;
+    font: inherit;
+}
+.face-effects button[aria-pressed="true"] {
+    background: var(--surface-active);
+    border-color: var(--foreground);
+}
+.face-effects button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+.face-settings label {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+.face-settings input[type="file"] {
+    max-width: 100%;
+}
+.face-slider {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+}
+.face-slider .ant-slider {
+    flex: 1;
+}
+.face-slider .ant-input-number {
+    width: 66px;
+}
+.face-results {
+    display: flex;
+    gap: var(--space-3);
+    overflow-x: auto;
+    flex-shrink: 0;
+    padding: var(--space-1);
+}
+.face-result {
+    position: relative;
+    flex: 0 0 130px;
+    text-align: center;
+}
+.face-thumb {
+    display: block;
+    width: 100%;
+    padding: 3px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    background: var(--background);
+    cursor: pointer;
+}
+.face-thumb[aria-pressed="true"] {
+    border-color: var(--foreground);
+    box-shadow: 0 0 0 1px var(--foreground);
+}
+.face-thumb img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 2;
+    object-fit: contain;
+    background: repeating-conic-gradient(var(--surface-hover) 0% 25%, var(--background) 0% 50%) 0 / 12px 12px;
+}
+.face-result > .ant-checkbox-wrapper {
+    position: absolute;
+    top: 7px;
+    left: 7px;
+}
+.face-result > span {
+    display: block;
+    margin-top: var(--space-1);
+}
+.face-tools footer {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--space-3) var(--space-4);
+    border-top: 1px solid var(--border);
+    gap: var(--space-3);
+}
+.face-actions {
+    display: flex;
+    gap: var(--space-2);
+    margin-left: auto;
+}
+.face-selection {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+.face-error {
+    color: var(--destructive);
+}
+.face-tools button:focus-visible,
+.face-stage:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+@media (max-width: 800px) {
+    .face-tools {
+        grid-template-columns: minmax(0, 1fr) 280px;
+    }
+    .face-workspace header {
+        flex-wrap: wrap;
+    }
+    .face-tools footer {
+        flex-wrap: wrap;
+    }
+}
+@media (max-width: 600px) {
+    .face-tools {
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+    }
+    .face-workspace {
+        min-height: 420px;
+    }
+    .face-panel {
+        border-left: 0;
+        border-top: 1px solid var(--border);
+        flex-shrink: 0;
+    }
+    .face-settings {
+        overflow: visible;
+    }
+    .face-tools footer {
+        position: sticky;
+        bottom: 0;
+        background: var(--background);
+    }
+}

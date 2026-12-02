@@ -52,6 +52,7 @@
         "clsx": "^2.1.1",
         "copy-to-clipboard": "^4.0.2",
         "dayjs": "^1.11.21",
+        "face-api.js": "0.22.2",
         "fflate": "^0.8.3",
         "file-saver": "^2.0.5",
         "i18next": "^26.7.1",

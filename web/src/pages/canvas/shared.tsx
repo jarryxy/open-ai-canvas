@@ -455,6 +455,7 @@ export default function SharedCanvasPage() {
                 onLayerDecomposition={unauthorized}
                 onEmotion={unauthorized}
                 onPortraitTexture={unauthorized}
+                onFaceTools={unauthorized}
                 onCrop={unauthorized}
                 onSplit={unauthorized}
                 onUpscale={unauthorized}

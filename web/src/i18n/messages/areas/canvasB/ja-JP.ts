@@ -175,6 +175,7 @@ export const jaJP: DeepStringRecord<typeof zhCN> = {
         characterFaceDesc: "正面・斜め・真横の顔を同じ目の高さで並べる",
         productThreeViewLabel: "製品三面図",
         productThreeViewDesc: "製品の正面・側面・背面を同一縮尺で比較",
+        faceToolsLabel: "Face tools",
         cropLabel: "トリミング",
         cropDesc: "選択範囲を残して新しい画像を生成します",
         upscaleLabel: "サイズ変更",

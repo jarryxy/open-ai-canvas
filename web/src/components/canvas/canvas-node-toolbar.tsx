@@ -51,6 +51,7 @@ type CanvasNodeToolbarProps = {
     onLayerDecomposition: (node: CanvasNodeData) => void;
     onEmotion: (node: CanvasNodeData) => void;
     onPortraitTexture: (node: CanvasNodeData) => void;
+    onFaceTools: (node: CanvasNodeData) => void;
     onCrop: (node: CanvasNodeData) => void;
     onCreateEditCopy?: (node: CanvasNodeData) => void;
     onRotateImage?: (node: CanvasNodeData, direction: -1 | 0 | 1) => void;
@@ -126,6 +127,7 @@ export function CanvasNodeToolbar({
     onLayerDecomposition,
     onEmotion,
     onPortraitTexture,
+    onFaceTools,
     onCrop,
     onCreateEditCopy,
     onRotateImage,
@@ -298,6 +300,7 @@ export function CanvasNodeToolbar({
         onLayerDecomposition,
         onEmotion,
         onPortraitTexture,
+        onFaceTools,
         onCrop,
         onUpscale,
         onSuperResolve,

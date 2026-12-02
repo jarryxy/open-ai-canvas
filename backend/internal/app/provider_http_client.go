@@ -22,6 +22,7 @@ import (
 
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/platform"
+	"yingce/backend/internal/protocol"
 )
 
 func postGeminiJSON(ctx context.Context, config providerConfig, path string, body interface{}, target interface{}) error {
@@ -449,9 +450,6 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 	if metadata.RequestKind != "" {
 		requestKind = metadata.RequestKind
 	}
-	if status == model.ApiCallStatusSucceeded && (requestKind == "create" || requestKind == "poll") && (metadata.Capability == "image" || metadata.Capability == "video") {
-		metadata.Service.syncProviderTaskProgress(metadata.TaskID, responseBody)
-	}
 	apiFormat := "openai"
 	if req.Header.Get("x-goog-api-key") != "" {
 		apiFormat = "gemini"
@@ -492,12 +490,28 @@ func recordProviderRequest(req *http.Request, startedAt time.Time, statusCode in
 		}
 		if requestErr == nil && statusCode >= 200 && statusCode < 300 {
 			if receipt, err := metadata.ProtocolReceipt.decode(responseBody); err == nil {
-				callLog.ProviderStatus = firstNonEmpty(callLog.ProviderStatus, string(receipt.Status))
+				// 协议解析器拥有业务码语义，通用判断不能把供应商成功码记成失败。
+				switch receipt.Status {
+				case protocol.StatusPending, protocol.StatusProcessing, protocol.StatusSucceeded:
+					callLog.Status = model.ApiCallStatusSucceeded
+					callLog.ErrorCode, callLog.Error = "", ""
+				case protocol.StatusFailed, protocol.StatusCancelled:
+					callLog.Status = model.ApiCallStatusFailed
+					callLog.ErrorCode = "task_failed"
+					if receipt.Status == protocol.StatusCancelled {
+						callLog.ErrorCode = "task_cancelled"
+					}
+					callLog.Error = truncateRunes(receipt.Message, 2_000)
+				}
+				callLog.ProviderStatus = firstNonEmpty(string(receipt.Status), callLog.ProviderStatus)
 				if requestKind == "create" {
 					callLog.ProviderRequestID = receipt.TaskID
 				}
 			}
 		}
+	}
+	if callLog.Status == model.ApiCallStatusSucceeded && (requestKind == "create" || requestKind == "poll") && (metadata.Capability == "image" || metadata.Capability == "video") {
+		metadata.Service.syncProviderTaskProgress(metadata.TaskID, responseBody)
 	}
 	callLog.Error = withUserVisibleLogError(requestErr, callLog.Error)
 	if err := metadata.Service.LogAPICall(callLog); err != nil {

@@ -229,7 +229,7 @@ func (s *Service) ExternalGenerationSubmit(ctx context.Context, p *ExternalPrinc
 		return tx.FinishAuthoringOperation(op)
 	})
 	s.storageMu.Unlock()
-	if err != nil {
+	if err = normalizeTaskAdmissionError(err, policy.Task.ActiveTaskLimit); err != nil {
 		return nil, err
 	}
 	s.wakeTaskDispatcher()

@@ -265,20 +265,7 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		task.BillingOrderID = billingOrder.ID
 	}
 	err = s.createTaskWithinStorageQuota(&task, billingOrder, policy)
-	if errors.Is(err, repository.ErrActiveTaskLimit) {
-		return nil, BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", policy.Task.ActiveTaskLimit))
-	}
-	var poolErr *repository.InsufficientPoolCreditsError
-	if errors.As(err, &poolErr) {
-		return nil, BadAuthRequest(poolErr.Error())
-	}
-	if errors.Is(err, repository.ErrInsufficientCredits) {
-		return nil, BadAuthRequest("积分不足，请先使用兑换码充值")
-	}
-	if errors.Is(err, repository.ErrLogicalModelUnavailable) {
-		return nil, BadAuthRequest("所选模型已停用、归档或配置已更新，请重新选择")
-	}
-	if err != nil {
+	if err = normalizeTaskAdmissionError(err, policy.Task.ActiveTaskLimit); err != nil {
 		return nil, err
 	}
 	s.recordActivity(userID, "task", 1)
@@ -288,6 +275,24 @@ func (s *Service) CreateTask(userID string, req CreateTaskRequest) (*model.Task,
 		s.supersedeCloudAgentApprovalsForNodeTask(userID, &task, normalizedInput)
 	}
 	return taskForOutput(task), nil
+}
+
+func normalizeTaskAdmissionError(err error, activeTaskLimit int) error {
+	var poolErr *repository.InsufficientPoolCreditsError
+	// Pool errors unwrap to ErrInsufficientCredits; preserve their capability-specific message.
+	if errors.As(err, &poolErr) {
+		return BadAuthRequest(poolErr.Error())
+	}
+	if errors.Is(err, repository.ErrInsufficientCredits) {
+		return BadAuthRequest("积分不足，请先使用兑换码充值")
+	}
+	if errors.Is(err, repository.ErrActiveTaskLimit) {
+		return BadAuthRequest(fmt.Sprintf("同时排队或运行的任务最多 %d 个，请等待已有任务完成", activeTaskLimit))
+	}
+	if errors.Is(err, repository.ErrLogicalModelUnavailable) {
+		return BadAuthRequest("所选模型已停用、归档或配置已更新，请重新选择")
+	}
+	return err
 }
 
 // Admission uses server-owned workbench identity and an owned ecommerce project.

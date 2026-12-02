@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -11,7 +13,98 @@ import (
 	"yingce/backend/internal/authoring"
 	"yingce/backend/internal/canvas/contract"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
 )
+
+func TestExternalGenerationInsufficientCreditsRollbackAndRetry(t *testing.T) {
+	for _, restricted := range []bool{false, true} {
+		name := "empty_balance"
+		if restricted {
+			name = "video_only_pool"
+		}
+		t.Run(name, func(t *testing.T) {
+			s, db, p, c, n := externalGenerationFixture(t)
+			ctx := context.Background()
+			updates := map[string]any{"available_microcredits": 0}
+			want := "积分不足，请先使用兑换码充值"
+			if restricted {
+				updates["video_available_microcredits"] = 10000
+				want = (&repository.InsufficientPoolCreditsError{Capability: model.RedeemCapabilityImage}).Error()
+			}
+			if err := db.Model(&model.CreditAccount{}).Where("user_id = ?", p.UserID).Updates(updates).Error; err != nil {
+				t.Fatal(err)
+			}
+			account := func() model.CreditAccount {
+				t.Helper()
+				var a model.CreditAccount
+				if err := db.Where("user_id = ?", p.UserID).First(&a).Error; err != nil {
+					t.Fatal(err)
+				}
+				return a
+			}
+			before := account()
+			canvasBefore, err := s.repo.CanvasProjectForUser(p.UserID, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			req := ExternalSubmitRequest{OperationID: "retry-after-funding", CanvasID: c, NodeID: n}
+			got, err := s.ExternalGenerationSubmit(ctx, p, req)
+			var appErr *AppError
+			if got != nil || !errors.As(err, &appErr) || appErr.Status != 400 || appErr.Message != want {
+				t.Fatalf("receipt=%v error=%v", got, err)
+			}
+			assertCount := func(row any, expected int64) {
+				t.Helper()
+				var count int64
+				query := db.Model(row)
+				if _, ok := row.(*model.AuthoringOperation); ok {
+					query = query.Where("id = ?", req.OperationID)
+				}
+				if err := query.Count(&count).Error; err != nil {
+					t.Fatal(err)
+				}
+				if count != expected {
+					t.Fatalf("%T count=%d want=%d", row, count, expected)
+				}
+			}
+			rows := []any{&model.Task{}, &model.BillingOrder{}, &model.AuthoringGeneration{}, &model.AuthoringOperation{}}
+			for _, row := range rows {
+				assertCount(row, 0)
+			}
+			if after := account(); !reflect.DeepEqual(before, after) {
+				t.Fatalf("account changed on rejection: before=%+v after=%+v", before, after)
+			}
+			canvasAfter, err := s.repo.CanvasProjectForUser(p.UserID, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if canvasBefore.PayloadJSON != canvasAfter.PayloadJSON {
+				t.Fatal("rejected submission modified canvas")
+			}
+			if err := db.Model(&model.CreditAccount{}).Where("user_id = ?", p.UserID).Update("available_microcredits", 10000).Error; err != nil {
+				t.Fatal(err)
+			}
+			first, err := s.ExternalGenerationSubmit(ctx, p, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			funded := account()
+			if funded.ReservedMicrocredits != 100 || funded.AvailableMicrocredits != 9900 {
+				t.Fatalf("unexpected reservation: %+v", funded)
+			}
+			second, err := s.ExternalGenerationSubmit(ctx, p, req)
+			if err != nil || !reflect.DeepEqual(first, second) {
+				t.Fatalf("replay=%+v error=%v", second, err)
+			}
+			for _, row := range rows {
+				assertCount(row, 1)
+			}
+			if after := account(); !reflect.DeepEqual(funded, after) {
+				t.Fatal("replay changed account")
+			}
+		})
+	}
+}
 
 func externalGenerationFixture(t *testing.T) (*Service, *gorm.DB, *ExternalPrincipal, string, string) {
 	t.Helper()

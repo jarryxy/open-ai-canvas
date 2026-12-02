@@ -1,3 +1,5 @@
+import type { ReferencePickSource } from "@/lib/canvas/reference-drag";
+import { useCanvasReferencePick } from "./canvas-reference-pick-mode";
 import { mediaSettingIssues } from "@/lib/media-settings";
 import { modelCapabilityConfigFor, videoProfileForOperation } from "@/lib/model-capabilities";
 import { InputNumber } from "antd";
@@ -78,6 +80,9 @@ type CanvasNodePromptPanelProps = {
     mentionReferences?: CanvasResourceReference[];
     onAddReference?: (nodeId: string, reference: CanvasResourceReference) => CanvasResourceReference | undefined;
     onRemoveReference?: (nodeId: string, reference: CanvasResourceReference) => void;
+    onChooseReference?: (nodeId: string, source: ReferencePickSource, old?: CanvasResourceReference) => void;
+    onLocateReference?: (reference: CanvasResourceReference) => void;
+    canLocateReference?: (reference: CanvasResourceReference) => boolean;
     onReorderReferences?: (nodeId: string, orderedNodeIds: string[]) => void;
     onReplaceReference?: (nodeId: string, oldReference: CanvasResourceReference, sourceNodeId: string) => void;
     onReplaceReferenceFiles?: (nodeId: string, oldReference: CanvasResourceReference, files: File[]) => void;
@@ -119,6 +124,9 @@ export function CanvasNodePromptPanel({
     onAddReference,
     onRemoveReference,
     onReorderReferences,
+    onChooseReference,
+    onLocateReference,
+    canLocateReference,
     onReplaceReference,
     onReplaceReferenceFiles,
     onUploadRemakeImage,
@@ -161,6 +169,20 @@ export function CanvasNodePromptPanel({
     const [motionToolOpen, setMotionToolOpen] = useState(false);
     const [expandedMotionToolOpen, setExpandedMotionToolOpen] = useState(false);
     const [expandedPromptOpen, setExpandedPromptOpen] = useState(false);
+    const referencePick = useCanvasReferencePick();
+    const restoreExpandedAfterPick = useRef(false);
+    const restorePickSelection = useRef<{ start: number; end: number } | null>(null);
+    useEffect(() => {
+        if (!referencePick.active && restoreExpandedAfterPick.current) {
+            restoreExpandedAfterPick.current = false;
+            setExpandedPromptOpen(true);
+        }
+        if (!referencePick.active && restorePickSelection.current) {
+            const selection = restorePickSelection.current;
+            restorePickSelection.current = null;
+            requestAnimationFrame(() => (expandedPromptEditorActionsRef.current || promptEditorActionsRef.current)?.restoreSelection(selection));
+        }
+    }, [referencePick.active]);
     const [expandedModalSize, setExpandedModalSize] = useState<{ width: number; height: number } | null>(null);
     const expandedModalRef = useRef<HTMLDivElement>(null);
     const [promptContentHeight, setPromptContentHeight] = useState(() => estimatePromptContentHeight(savedPrompt, false, fontSize));
@@ -373,12 +395,10 @@ export function CanvasNodePromptPanel({
         const token = canvasResourceMentionToken(reference);
         const editorActions = expandedPromptOpen ? expandedPromptEditorActionsRef.current : promptEditorActionsRef.current;
         if (editorActions) {
-            editorActions.insertTextAtSelection(token);
+            editorActions.insertShelfReference(token);
             return;
         }
-        const pendingMentionMatch = /@[^\s@，。！？、,.!?;:]*\s*$/.exec(prompt);
-        const basePrompt = pendingMentionMatch ? prompt.slice(0, pendingMentionMatch.index) : prompt;
-        updatePrompt(basePrompt ? `${basePrompt.replace(/\s*$/u, "")} ${token} ` : `${token} `);
+        updatePrompt(`${token} ${prompt}`);
     };
 
     const removeMotionToolMention = () => updatePromptFromCurrent((currentPrompt) => removeToolMentions(currentPrompt, "motion"));
@@ -688,6 +708,22 @@ export function CanvasNodePromptPanel({
                         references={resolvedMentionReferences}
                         theme={theme}
                         onInsert={insertPromptReference}
+                        onPrepareInsert={() => (expanded ? expandedPromptEditorActionsRef : promptEditorActionsRef).current?.prepareShelfInsert()}
+                        readOnly={Boolean(node.metadata?.locked)}
+                        onChoose={
+                            onChooseReference && mode === "video"
+                                ? (source, old) => {
+                                      if (source === "canvas") {
+                                          restorePickSelection.current = (expanded ? expandedPromptEditorActionsRef : promptEditorActionsRef).current?.captureSelection() || null;
+                                          restoreExpandedAfterPick.current = expanded;
+                                          setExpandedPromptOpen(false);
+                                      }
+                                      onChooseReference(node.id, source, old);
+                                  }
+                                : undefined
+                        }
+                        onLocate={onLocateReference}
+                        canLocate={canLocateReference}
                         onPick={canPickReferences ? () => (expanded ? expandedPromptEditorActionsRef : promptEditorActionsRef).current?.openReferencePicker() : undefined}
                         onRemove={(reference) => onRemoveReference?.(node.id, reference)}
                         onReorder={onReorderReferences ? (orderedNodeIds) => onReorderReferences(node.id, orderedNodeIds) : undefined}
@@ -695,6 +731,7 @@ export function CanvasNodePromptPanel({
                         onReplaceReferenceFiles={onReplaceReferenceFiles ? (oldReference, files) => onReplaceReferenceFiles(node.id, oldReference, files) : undefined}
                     />
                     <CanvasResourceMentionTextarea
+                        referenceDropTargetId={node.id}
                         value={prompt}
                         readOnly={Boolean(node.metadata?.locked)}
                         references={textareaReferences}

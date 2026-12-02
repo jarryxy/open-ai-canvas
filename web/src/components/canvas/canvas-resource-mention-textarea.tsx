@@ -1,3 +1,4 @@
+import { CANVAS_REFERENCE_DRAG, readReferenceDrag } from "@/lib/canvas/reference-drag";
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ClipboardEvent, DragEvent, KeyboardEvent, TextareaHTMLAttributes } from "react";
 import { createPortal } from "react-dom";
@@ -56,6 +57,10 @@ export type MentionTextPart =
 
 export type CanvasResourceMentionTextareaActions = {
     insertTextAtSelection: (text: string) => boolean;
+    insertShelfReference: (text: string) => boolean;
+    prepareShelfInsert: () => void;
+    captureSelection: () => EditableSelection;
+    restoreSelection: (selection: EditableSelection) => void;
     openReferencePicker: () => void;
 };
 
@@ -75,6 +80,7 @@ type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange" | "onS
     onContentSizeChange?: (height: number) => void;
     includeAssetLibrary?: boolean;
     activeDropReferenceId?: string | null;
+    referenceDropTargetId?: string;
     onReferenceFilesDrop?: (reference: CanvasResourceReference, files: File[]) => void;
     autoLinkEnabled?: boolean;
     mentionMenuLabels?: { connected?: string; search?: string };
@@ -106,6 +112,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         onContentSizeChange,
         includeAssetLibrary = false,
         activeDropReferenceId,
+        referenceDropTargetId,
         onReferenceFilesDrop,
         autoLinkEnabled = false,
         mentionMenuLabels,
@@ -309,6 +316,7 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         return true;
     };
 
+    const shelfSelectionRef = useRef<EditableSelection | null>(null);
     const currentEditorRange = () => {
         const editor = editorRef.current;
         const textarea = textareaRef.current;
@@ -335,6 +343,32 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
         if (!actionsRef) return;
         const actions = {
             insertTextAtSelection,
+            captureSelection: () => currentEditorRange().selection,
+            restoreSelection(selection: EditableSelection) {
+                requestAnimationFrame(() => {
+                    const editor = editorRef.current;
+                    if (editor) {
+                        editor.focus({ preventScroll: true });
+                        setEditableSelection(editor, selection.start, selection.end);
+                    } else {
+                        textareaRef.current?.focus({ preventScroll: true });
+                        textareaRef.current?.setSelectionRange(selection.start, selection.end);
+                    }
+                });
+            },
+            prepareShelfInsert() {
+                const editor = editorRef.current ?? textareaRef.current;
+                shelfSelectionRef.current = editor && document.activeElement === editor ? currentEditorRange().selection : { start: 0, end: 0 };
+            },
+            insertShelfReference(text: string) {
+                if (readOnly) return false;
+                const editor = editorRef.current ?? textareaRef.current;
+                if (!shelfSelectionRef.current && editor && document.activeElement === editor) return insertTextAtSelection(text);
+                const { currentValue } = currentEditorRange();
+                const result = insertPromptReferenceAtSelection(currentValue, shelfSelectionRef.current || { start: 0, end: 0 }, text);
+                shelfSelectionRef.current = null;
+                return updateValue(result.value, result.selection.start);
+            },
             openReferencePicker() {
                 if (readOnly) return;
                 const { selection } = currentEditorRange();
@@ -571,6 +605,25 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                         if (!readOnly) replaceEditableSelection("");
                     }}
                     onDragOver={(event: DragEvent<HTMLDivElement>) => {
+                        if (event.dataTransfer.types.includes(CANVAS_REFERENCE_DRAG)) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.dataTransfer.dropEffect = readOnly ? "none" : "copy";
+                            const range = document.caretRangeFromPoint(event.clientX, event.clientY);
+                            if (!readOnly && range && event.currentTarget.contains(range.startContainer)) {
+                                const chip = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest("[data-mention-reference-id]");
+                                if (chip) {
+                                    const bounds = chip.getBoundingClientRect();
+                                    if (event.clientX < bounds.left + bounds.width / 2) range.setStartBefore(chip);
+                                    else range.setStartAfter(chip);
+                                    range.collapse(true);
+                                }
+                                const selection = window.getSelection();
+                                selection?.removeAllRanges();
+                                selection?.addRange(range);
+                            }
+                            return;
+                        }
                         const reference = referenceForDropTarget(event.target);
                         const hasImageFile =
                             Array.from(event.dataTransfer.items).some((item) => item.kind === "file" && (!item.type || item.type.startsWith("image/"))) || Array.from(event.dataTransfer.files).some((file) => file.type.startsWith("image/"));
@@ -590,6 +643,15 @@ export const CanvasResourceMentionTextarea = forwardRef<HTMLTextAreaElement, Pro
                         props.onDragLeave?.(event as unknown as React.DragEvent<HTMLTextAreaElement>);
                     }}
                     onDrop={(event: DragEvent<HTMLDivElement>) => {
+                        if (event.dataTransfer.types.includes(CANVAS_REFERENCE_DRAG)) {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            if (readOnly) return;
+                            const data = readReferenceDrag(event.dataTransfer.getData(CANVAS_REFERENCE_DRAG));
+                            const reference = data && data.targetNodeId === referenceDropTargetId && references.find((item) => item.id === data.referenceId && item.active);
+                            if (reference) insertTextAtSelection(canvasResourceMentionToken(reference));
+                            return;
+                        }
                         if (readOnly) {
                             event.preventDefault();
                             return;

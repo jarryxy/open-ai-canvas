@@ -14,6 +14,7 @@ export type CanvasResourceKind = "image" | "video" | "audio" | "text" | "skill" 
 export type CanvasResourceReference = {
     id: string;
     nodeId: string;
+    sourceNodeId?: string;
     kind: CanvasResourceKind;
     label: string;
     title: string;
@@ -486,6 +487,7 @@ export function withGenerationBindingReferences(node: CanvasNodeData, nodes: Can
     const bound: CanvasResourceReference[] = bindings.map(({ binding, inputId, resourceId, source }) => ({
         id: inputId,
         nodeId: inputId,
+        sourceNodeId: source?.id,
         kind: binding.mediaType as CanvasResourceKind,
         label: "",
         title: source?.title || resourceId || binding.id,

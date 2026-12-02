@@ -43,12 +43,13 @@ export type InsertAssetPayload = { originalFileName?: string } & (
 
 type Props = {
     open: boolean;
+    mediaKinds?: ("image" | "video" | "audio" | "text")[];
     multiple?: boolean;
     onInsert: (payloads: InsertAssetPayload[]) => Promise<void> | void;
     onClose: () => void;
 };
 
-export function AssetPickerModal({ open, multiple = true, onInsert, onClose }: Props) {
+export function AssetPickerModal({ open, mediaKinds = ["image", "video", "audio", "text"], multiple = true, onInsert, onClose }: Props) {
     const { t } = useTranslation();
     const assets = useAssetStore((state) => state.assets);
     const externalAssetSources = useExternalAssetSources(open);
@@ -75,10 +76,11 @@ export function AssetPickerModal({ open, multiple = true, onInsert, onClose }: P
     return (
         <AssetLibraryPickerModal
             remoteLibrary
-            allowCharacters
+            remoteKind={mediaKinds.length === 1 ? mediaKinds[0] : undefined}
+            allowCharacters={!mediaKinds || mediaKinds.includes("text")}
             acceptRemoteItems
             open={open}
-            mediaKinds={["image", "video", "audio", "text"]}
+            mediaKinds={mediaKinds}
             items={items}
             categoryLabels={{ ...categoryLabels, ...externalAssetSources.categoryLabels }}
             folders={externalAssetSources.folders}

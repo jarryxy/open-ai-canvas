@@ -1,10 +1,11 @@
 // 节点提示词面板的参考素材区：已连接参考的缩略图货架、自动 @ 引用工具与拖拽排序。
 
-import { Image as AntImage, Popover } from "antd";
-import { AtSign, FileText, GripVertical, ImageIcon, Link2, Maximize2, Music2, Pencil, Plus, SlidersHorizontal, UserRound, Video, X } from "lucide-react";
-import { useTranslation } from "react-i18next";
+import { Dropdown, Popover } from "antd";
+import { AtSign, FileText, ImageIcon, Link2, LocateFixed, Replace, Music2, Pencil, Plus, SlidersHorizontal, UserRound, Video, X } from "lucide-react";
+import { CANVAS_REFERENCE_DRAG } from "@/lib/canvas/reference-drag";
+import type { ReferencePickSource } from "@/lib/canvas/reference-drag";
 import { type CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { usePopoverAnchorAlign } from "@/hooks/use-popover-anchor-align";
 import { CanvasNodeType } from "@/types/canvas";
 import type { CanvasTheme } from "./canvas-node-prompt-panel";
@@ -91,7 +92,12 @@ export function ConnectedReferenceShelf({
     references,
     theme,
     onInsert,
+    onPrepareInsert,
     onPick,
+    onChoose,
+    onLocate,
+    canLocate,
+    readOnly = false,
     onRemove,
     onReorder,
     onReplaceReference,
@@ -101,27 +107,43 @@ export function ConnectedReferenceShelf({
     references: CanvasResourceReference[];
     theme: CanvasTheme;
     onInsert: (reference: CanvasResourceReference) => void;
+    onPrepareInsert?: () => void;
     onPick?: () => void;
+    onChoose?: (source: ReferencePickSource, old?: CanvasResourceReference) => void;
+    onLocate?: (reference: CanvasResourceReference) => void;
+    canLocate?: (reference: CanvasResourceReference) => boolean;
+    readOnly?: boolean;
     onRemove?: (reference: CanvasResourceReference) => void;
     onReorder?: (orderedNodeIds: string[]) => void;
     onReplaceReference?: (oldReference: CanvasResourceReference, sourceNodeId: string) => void;
     onReplaceReferenceFiles?: (oldReference: CanvasResourceReference, files: File[]) => void;
 }) {
-    const { t } = useTranslation();
+    const suppressClick = useRef(false);
     const activeReferences = references.filter((item) => item.active && item.kind !== "skill" && item.kind !== "tool");
     const [imagePreview, setImagePreview] = useState<CanvasResourceReference | null>(null);
     const [draggedReferenceId, setDraggedReferenceId] = useState<string | null>(null);
     const [dropTargetReferenceId, setDropTargetReferenceId] = useState<string | null>(null);
-    if (!activeReferences.length && !onPick) return null;
+    const [dropAfter, setDropAfter] = useState(false);
+    const [replacementMenuId, setReplacementMenuId] = useState<string | null>(null);
+    if (!activeReferences.length && !onPick && !onChoose) return null;
+    const menu = (old?: CanvasResourceReference) => ({
+        items: [...(old ? [{ key: "heading", label: "替换参考图片", disabled: true }] : []), { key: "upload", label: "上传参考内容" }, { key: "asset", label: "从资产库添加" }, { key: "canvas", label: "从画布选择" }],
+        onClick: ({ key }: { key: string }) => {
+            setImagePreview(null);
+            setReplacementMenuId(null);
+            onChoose?.(key as ReferencePickSource, old);
+        },
+    });
 
-    const moveReference = (sourceId: string, targetId: string) => {
+    const moveReference = (sourceId: string, targetId: string, after?: boolean) => {
         if (!onReorder || sourceId === targetId) return;
         const sourceIndex = activeReferences.findIndex((reference) => reference.nodeId === sourceId);
         const targetIndex = activeReferences.findIndex((reference) => reference.nodeId === targetId);
         if (sourceIndex < 0 || targetIndex < 0) return;
         const ordered = [...activeReferences];
         const [moved] = ordered.splice(sourceIndex, 1);
-        ordered.splice(targetIndex, 0, moved);
+        const insertionIndex = after === undefined ? targetIndex : targetIndex - (sourceIndex < targetIndex ? 1 : 0) + (after ? 1 : 0);
+        ordered.splice(insertionIndex, 0, moved);
         onReorder(ordered.map((reference) => reference.nodeId));
     };
 
@@ -151,9 +173,28 @@ export function ConnectedReferenceShelf({
                                 data-target-node-id={targetNodeId}
                                 data-dragging={draggedReferenceId === reference.nodeId || undefined}
                                 data-drop-target={isDropTarget ? "true" : undefined}
+                                style={
+                                    isDropTarget && draggedReferenceId
+                                        ? { borderInlineStart: !dropAfter ? "var(--stroke-2) solid var(--control-focus-ring)" : undefined, borderInlineEnd: dropAfter ? "var(--stroke-2) solid var(--control-focus-ring)" : undefined }
+                                        : undefined
+                                }
+                                onMouseDown={(event) => {
+                                    if (!(event.target as Element).closest(".canvas-node-reference-remove")) onPrepareInsert?.();
+                                }}
+                                onPointerDown={(event) => event.stopPropagation()}
                                 onDragOver={(event) => {
                                     if (draggedReferenceId) {
-                                        if (!onReorder) return;
+                                        if (!onReorder || readOnly) return;
+                                        event.stopPropagation();
+                                        setDropTargetReferenceId(reference.id);
+                                        const targetBounds = event.currentTarget.getBoundingClientRect();
+                                        setDropAfter(event.clientX > targetBounds.left + targetBounds.width / 2);
+                                        const track = event.currentTarget.parentElement;
+                                        if (track) {
+                                            const rect = track.getBoundingClientRect();
+                                            if (event.clientX < rect.left + 30) track.scrollLeft -= 18;
+                                            else if (event.clientX > rect.right - 30) track.scrollLeft += 18;
+                                        }
                                         event.preventDefault();
                                         event.dataTransfer.dropEffect = "move";
                                         return;
@@ -177,14 +218,17 @@ export function ConnectedReferenceShelf({
                                     }
                                 }}
                                 onDrop={(event) => {
+                                    if (readOnly) return;
                                     if (dropTargetReferenceId === reference.id) {
                                         setDropTargetReferenceId(null);
                                     }
                                     if (draggedReferenceId) {
                                         event.preventDefault();
+                                        event.stopPropagation();
                                         const sourceId = draggedReferenceId || event.dataTransfer.getData("text/plain");
                                         setDraggedReferenceId(null);
-                                        moveReference(sourceId, reference.nodeId);
+                                        const bounds = event.currentTarget.getBoundingClientRect();
+                                        moveReference(sourceId, reference.nodeId, event.clientX > bounds.left + bounds.width / 2);
                                         return;
                                     }
                                     const sourceNodeId = event.dataTransfer.getData("application/x-canvas-image-node-id");
@@ -203,52 +247,95 @@ export function ConnectedReferenceShelf({
                                     }
                                 }}
                             >
-                                {onReorder ? (
-                                    <button
-                                        type="button"
-                                        className="canvas-node-reference-drag-handle"
-                                        draggable
-                                        title={`拖动调整 ${reference.label} 的顺序`}
-                                        aria-label={`调整 ${reference.label} 的顺序；使用左右方向键也可移动`}
-                                        onDragStart={(event) => {
-                                            setDraggedReferenceId(reference.nodeId);
-                                            event.dataTransfer.effectAllowed = "move";
-                                            event.dataTransfer.setData("text/plain", reference.nodeId);
-                                        }}
-                                        onDragEnd={() => setDraggedReferenceId(null)}
-                                        onKeyDown={(event) => {
-                                            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-                                            event.preventDefault();
-                                            moveReferenceByOffset(reference.nodeId, event.key === "ArrowLeft" ? -1 : 1);
-                                        }}
-                                        onPointerDown={(event) => event.stopPropagation()}
-                                    >
-                                        <GripVertical className="size-3" />
-                                    </button>
-                                ) : null}
                                 <span className="canvas-node-reference-order" aria-hidden>
                                     {index + 1}
                                 </span>
+                                <Popover
+                                    open={(imagePreview?.id === reference.id || replacementMenuId === reference.id) && !draggedReferenceId}
+                                    onOpenChange={(open) => setImagePreview(open && canPreview ? reference : null)}
+                                    trigger="hover"
+                                    mouseEnterDelay={0.25}
+                                    mouseLeaveDelay={0.2}
+                                    placement="topLeft"
+                                    arrow={false}
+                                    content={
+                                        <div className="relative" data-canvas-no-zoom onPointerDown={(event) => event.stopPropagation()}>
+                                            <img draggable={false} src={reference.previewUrl} alt={reference.title} className="max-h-72 max-w-64 rounded-md object-contain" />
+                                            <div className="absolute bottom-1 right-1 flex gap-1">
+                                                {canLocate?.(reference) && (
+                                                    <button
+                                                        type="button"
+                                                        className="rounded bg-[var(--background)] p-2 shadow"
+                                                        title="定位"
+                                                        aria-label="定位引用节点"
+                                                        onClick={() => {
+                                                            setImagePreview(null);
+                                                            onLocate?.(reference);
+                                                        }}
+                                                    >
+                                                        <LocateFixed className="size-4" />
+                                                    </button>
+                                                )}
+                                                {onChoose && !readOnly && (
+                                                    <Dropdown menu={menu(reference)} trigger={["click"]} onOpenChange={(open) => setReplacementMenuId(open ? reference.id : null)}>
+                                                        <button type="button" className="rounded bg-[var(--background)] p-2 shadow" title="替换参考图片" aria-label="替换参考图片">
+                                                            <Replace className="size-4" />
+                                                        </button>
+                                                    </Dropdown>
+                                                )}
+                                            </div>
+                                        </div>
+                                    }
+                                >
+                                    <button
+                                        type="button"
+                                        className="canvas-node-reference-preview"
+                                        disabled={readOnly}
+                                        style={{ background: theme.toolbar.itemHover, color: theme.node.text, outlineColor: theme.node.activeStroke, cursor: "grab" }}
+                                        aria-label={`插入 @${reference.label}；拖动排序`}
+                                        draggable={!readOnly}
+                                        onDragStart={(event) => {
+                                            event.stopPropagation();
+                                            suppressClick.current = true;
+                                            setImagePreview(null);
+                                            setDraggedReferenceId(reference.nodeId);
+                                            event.dataTransfer.effectAllowed = "copyMove";
+                                            event.dataTransfer.setData(CANVAS_REFERENCE_DRAG, JSON.stringify({ targetNodeId, referenceId: reference.id }));
+                                        }}
+                                        onDragEnd={() => {
+                                            setDraggedReferenceId(null);
+                                            setDropTargetReferenceId(null);
+                                            setTimeout(() => {
+                                                suppressClick.current = false;
+                                            }, 0);
+                                        }}
+                                        onClick={() => {
+                                            if (!suppressClick.current) onInsert(reference);
+                                        }}
+                                        onKeyDown={(event) => {
+                                            if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+                                                event.preventDefault();
+                                                moveReferenceByOffset(reference.nodeId, event.key === "ArrowLeft" ? -1 : 1);
+                                            }
+                                        }}
+                                    >
+                                        <ReferenceThumbnail reference={reference} />
+                                    </button>
+                                </Popover>
                                 <button
                                     type="button"
-                                    className="canvas-node-reference-preview"
-                                    style={{ background: theme.toolbar.itemHover, color: theme.node.text, outlineColor: theme.node.activeStroke }}
-                                    title={canPreview ? `预览 ${reference.title}` : `插入 @${reference.label}`}
-                                    aria-label={canPreview ? `预览 ${reference.title}` : `插入 @${reference.label}`}
-                                    onClick={() => (canPreview ? setImagePreview(reference) : onInsert(reference))}
+                                    className="canvas-node-reference-label"
+                                    aria-label={`插入 @${reference.label}`}
+                                    title={`插入 @${reference.label}`}
+                                    disabled={readOnly}
+                                    onClick={() => {
+                                        if (!suppressClick.current) onInsert(reference);
+                                    }}
                                 >
-                                    <ReferenceThumbnail reference={reference} />
-                                    {canPreview ? (
-                                        <span className="canvas-node-reference-preview-hint" aria-hidden="true">
-                                            <Maximize2 className="size-3" />
-                                        </span>
-                                    ) : null}
-                                </button>
-                                <button type="button" className="canvas-node-reference-label" aria-label={`插入 @${reference.label}`} title={`插入 @${reference.label}`} onClick={() => onInsert(reference)}>
                                     <span className="opacity-55">@</span>
                                     <span className="truncate">{reference.displayLabel || reference.title || reference.label}</span>
                                 </button>
-                                {onRemove ? (
+                                {onRemove && !readOnly ? (
                                     <button
                                         type="button"
                                         className="canvas-node-reference-remove"
@@ -267,36 +354,27 @@ export function ConnectedReferenceShelf({
                             </span>
                         );
                     })}
-                    {onPick ? (
-                        <button type="button" className="canvas-node-reference-add" aria-label={t("canvasB.mention.searchLabel")} title={t("canvasB.mention.searchLabel")} onMouseDown={(event) => event.preventDefault()} onClick={onPick}>
+                    {!readOnly && onChoose ? (
+                        <Dropdown menu={menu()} trigger={["click"]}>
+                            <button type="button" className="canvas-node-reference-add" aria-label="添加参考图片" onMouseDown={(event) => event.preventDefault()}>
+                                <Plus aria-hidden />
+                            </button>
+                        </Dropdown>
+                    ) : !readOnly && onPick ? (
+                        <button type="button" className="canvas-node-reference-add" aria-label="添加参考素材" onMouseDown={(event) => event.preventDefault()} onClick={onPick}>
                             <Plus aria-hidden />
                         </button>
                     ) : null}
                 </div>
             </div>
-            {imagePreview?.previewUrl ? (
-                <AntImage
-                    src={imagePreview.previewUrl}
-                    alt={imagePreview.title || imagePreview.label}
-                    style={{ display: "none" }}
-                    preview={{
-                        open: true,
-                        movable: true,
-                        minScale: 0.5,
-                        maxScale: 12,
-                        scaleStep: 0.25,
-                        onOpenChange: (open) => !open && setImagePreview(null),
-                    }}
-                />
-            ) : null}
         </>
     );
 }
 
 export function ReferenceThumbnail({ reference }: { reference: CanvasResourceReference }) {
-    if (reference.kind === "image" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full object-cover" />;
-    if (reference.kind === "video" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full bg-black object-cover" loading="lazy" decoding="async" />;
-    if (reference.kind === "character" && reference.previewUrl) return <img src={reference.previewUrl} alt="" className="size-full bg-black/5 object-contain" />;
+    if (reference.kind === "image" && reference.previewUrl) return <img draggable={false} src={reference.previewUrl} alt="" className="size-full object-cover" />;
+    if (reference.kind === "video" && reference.previewUrl) return <img draggable={false} src={reference.previewUrl} alt="" className="size-full bg-black object-cover" loading="lazy" decoding="async" />;
+    if (reference.kind === "character" && reference.previewUrl) return <img draggable={false} src={reference.previewUrl} alt="" className="size-full bg-black/5 object-contain" />;
 
     const Icon = reference.sourceType === CanvasNodeType.Drawing ? Pencil : reference.kind === "character" ? UserRound : reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
     return (

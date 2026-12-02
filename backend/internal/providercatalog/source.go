@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	DefaultURL      = "https://ai.yingce.tv/v1/catalog.json"
-	DefaultLogoBase = "https://ai.yingce.tv"
+	DefaultURL      = "https://drama-providercatalog.yuencode.cn/v1/catalog.json"
+	DefaultLogoBase = "https://drama-providercatalog.yuencode.cn"
 	// 只有管理员打开目录时才会读取；超过该时间按需同步刷新一次。
 	staleAfter = 5 * time.Minute
 )
@@ -41,6 +41,8 @@ type Snapshot struct {
 }
 
 type persisted struct {
+	SourceURL string          `json:"sourceUrl"`
+	LogoBase  string          `json:"logoBase"`
 	ETag      string          `json:"etag"`
 	FetchedAt time.Time       `json:"fetchedAt"`
 	Body      json.RawMessage `json:"body"`
@@ -64,9 +66,17 @@ type Source struct {
 }
 
 func NewSource(dataDir string, client *http.Client) *Source {
+	catalogURL := strings.TrimSpace(os.Getenv("CANVAS_PROVIDER_CATALOG_URL"))
+	if catalogURL == "" {
+		catalogURL = DefaultURL
+	}
+	logoBase := strings.TrimRight(strings.TrimSpace(os.Getenv("CANVAS_PROVIDER_CATALOG_LOGO_BASE")), "/")
+	if logoBase == "" {
+		logoBase = DefaultLogoBase
+	}
 	source := &Source{
-		url:      DefaultURL,
-		logoBase: DefaultLogoBase,
+		url:      catalogURL,
+		logoBase: logoBase,
 		disabled: strings.TrimSpace(os.Getenv("CANVAS_PROVIDER_CATALOG_DISABLED")) == "1",
 		client:   client,
 		now:      time.Now,
@@ -149,6 +159,10 @@ func (s *Source) loadLocked() {
 	}
 	var stored persisted
 	if json.Unmarshal(raw, &stored) != nil {
+		return
+	}
+	// 目录决定密钥发送目的地；切换来源后不能复用另一来源或旧格式的快照。
+	if stored.SourceURL != s.url || stored.LogoBase != s.logoBase {
 		return
 	}
 	catalog, _, err := Parse(stored.Body, s.logoBase)
@@ -239,7 +253,7 @@ func (s *Source) persistLocked(body []byte) {
 	if s.path == "" {
 		return
 	}
-	raw, err := json.Marshal(persisted{ETag: s.snapshot.ETag, FetchedAt: s.snapshot.FetchedAt, Body: body})
+	raw, err := json.Marshal(persisted{SourceURL: s.url, LogoBase: s.logoBase, ETag: s.snapshot.ETag, FetchedAt: s.snapshot.FetchedAt, Body: body})
 	if err != nil {
 		return
 	}

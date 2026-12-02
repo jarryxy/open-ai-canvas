@@ -1,6 +1,10 @@
 # 服务商目录
 
-`catalog.json` 是准备发布到 ai.yingce.tv 的真实目录；`catalog.example.json` 仅作格式示例。
+`catalog.json` 是准备发布到自托管目录的真实目录；`catalog.example.json` 仅作格式示例。
+
+默认目录为 `https://drama-providercatalog.yuencode.cn/v1/catalog.json`，默认 Logo 根地址为 `https://drama-providercatalog.yuencode.cn`。后端支持 `CANVAS_PROVIDER_CATALOG_URL` 和 `CANVAS_PROVIDER_CATALOG_LOGO_BASE` 覆盖；未填或空白使用默认值。请填写包含 `https://` 的完整 URL。`CANVAS_PROVIDER_CATALOG_DISABLED=1` 关闭目录读取，不影响已安装渠道。Compose 已透传这三个变量，修改后重新创建后端容器；宿主机运行需重启后端进程。
+
+缓存记录绑定目录 URL 和 Logo 根地址，切换任一地址时不会加载另一来源的旧快照；旧版无来源标记的缓存也会重新拉取。代码配置变更不会自动部署静态站点，须另行将 JSON 和 Logo 发布到目标域名。
 
 火山方舟条目长期展示，包含 Seedream 5.5、5.0-flash、5.0-pro 和 Seedance 2.5、2.5-flash、2.0、2.0-mini、2.0-fast；不接入 5.0-lite、4.5。Base URL 为 `https://ark.cn-beijing.volces.com/api/v3`，使用推理 API Key。`GET /models` 仅验证鉴权和模型可见性，不证明账号已开通实际调用权限。
 

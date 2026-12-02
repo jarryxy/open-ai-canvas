@@ -1,113 +1,93 @@
 import { App, Button } from "antd";
 import copy from "copy-to-clipboard";
-import { ArrowUpRight, Check, Clapperboard, Copy, Download, KeyRound, Terminal, Workflow } from "lucide-react";
-import { Link } from "react-router";
-import { cliAgentInstruction, cliInstallCommands } from "./install-instructions";
+import { Check, Copy, Terminal } from "lucide-react";
+import Cursor from "@lobehub/icons/es/Cursor/components/Mono";
+import Grok from "@lobehub/icons/es/Grok/components/Mono";
+import Kimi from "@lobehub/icons/es/Kimi/components/Mono";
+import DeepSeek from "@lobehub/icons/es/DeepSeek/components/Color";
+import { BrandLogo } from "@/components/brand/brand-logo";
+import { cliAgentInstruction } from "./install-instructions";
 import "./cli.css";
 
-const cards = [
-    { kind: "canvas" as const, title: "全能画布 CLI", icon: Workflow, description: "让 Agent 在画布中组织素材与创作", features: ["创建画布、编辑节点与连接关系", "上传素材，生成图片、视频与音频", "查询任务、断点恢复与结果回写", "报价确认与工作流编排"] },
-    { kind: "drama" as const, title: "短剧创作 CLI", icon: Clapperboard, description: "把剧本与制作素材交给 Agent 协作", features: ["创建短剧草稿与读取项目", "编辑角色、章节与分集对象", "暂停制作与导出项目", "配套 Skill 指导分步创作"] },
+const featureGroups = [
+    ["创建画布，编辑节点与连接关系", "上传素材，复用图片、视频与音频", "查询模型，确认报价后提交生成"],
+    ["查询任务进度，恢复中断操作", "下载生成结果，检查画布回写", "创建短剧草稿，编辑角色与分集"],
 ];
 
 export default function CliPage() {
     const { message } = App.useApp();
-    const origin = window.location.origin;
-    const commands = cliInstallCommands(origin);
-    const copyText = async (text: string) => {
+    const copyInstruction = () => {
         try {
-            if (!(await copy(text))) throw new Error("clipboard unavailable");
+            if (!copy(cliAgentInstruction(window.location.origin))) throw new Error("clipboard unavailable");
             void message.success("已复制，粘贴给 Agent 即可开始");
         } catch {
-            void message.error("复制失败，请选择下方命令手动复制");
+            void message.error("复制失败，请检查浏览器剪贴板权限后重试");
         }
     };
     return (
         <main className="cli-page">
-            <div className="cli-hero">
-                <div className="cli-hero-mark">
-                    <Terminal aria-hidden />
+            <header className="cli-hero">
+                <div className="cli-agent-icons" aria-hidden="true">
+                    <svg className="cli-icon-filters" width="0" height="0" focusable="false">
+                        <defs>
+                            <filter id="cli-cloud-cutout" colorInterpolationFilters="sRGB">
+                                <feColorMatrix type="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 5 0 -0.51" />
+                            </filter>
+                        </defs>
+                    </svg>
+                    <span className="cli-agent-tile">
+                        <img className="cli-avatar-icon" src="/cli-icons/doubao.png" alt="" />
+                    </span>
+                    <span className="cli-agent-tile">
+                        <Cursor />
+                    </span>
+                    <span className="cli-agent-tile">
+                        <Grok />
+                    </span>
+                    <span className="cli-agent-tile cli-agent-tile-brand">
+                        <BrandLogo className="cli-brand-image" fallback={<span className="cli-brand-symbol" />} />
+                    </span>
+                    <span className="cli-agent-tile">
+                        <img className="cli-cloud-icon" src="/cli-icons/terminal-cloud.png" alt="" />
+                    </span>
+                    <span className="cli-agent-tile">
+                        <Kimi />
+                    </span>
+                    <span className="cli-agent-tile">
+                        <DeepSeek />
+                    </span>
                 </div>
-                <p className="cli-eyebrow">影策 CLI + Skill</p>
                 <h1>在你的 Agent 里用影策创作</h1>
-                <p>将安装指令粘贴给 Codex、Claude Code 等 Agent，从素材到画布接续创作。</p>
-            </div>
-            <div className="cli-cards">
-                {cards.map(({ kind, title, icon: Icon, description, features }) => (
-                    <section key={kind} className="cli-card" aria-labelledby={`cli-${kind}`}>
-                        <div className="cli-card-heading">
-                            <h2 id={`cli-${kind}`}>
-                                <Icon className="size-5" />
-                                {title}
-                            </h2>
-                            <Button type="primary" icon={<Copy className="size-4" />} onClick={() => copyText(cliAgentInstruction(origin, kind))}>
-                                复制命令给 Agent
-                            </Button>
+                <p>连接画布、素材与生成任务，适用所有主流 Agent</p>
+            </header>
+            <section className="cli-card" aria-labelledby="cli-title">
+                <div className="cli-card-heading">
+                    <div className="cli-card-identity">
+                        <span className="cli-card-icon">
+                            <Terminal aria-hidden="true" />
+                        </span>
+                        <div>
+                            <h2 id="cli-title">CLI</h2>
+                            <p>让 Agent 在画布中组织素材与创作</p>
                         </div>
-                        <p>{description}</p>
-                        <ul>
+                    </div>
+                    <Button className="cli-copy-button" type="primary" icon={<Copy className="size-4" />} onClick={copyInstruction}>
+                        复制命令给 Agent
+                    </Button>
+                </div>
+                <div className="cli-feature-groups">
+                    {featureGroups.map((features, index) => (
+                        <ul key={index}>
                             {features.map((feature) => (
                                 <li key={feature}>
-                                    <Check className="size-4" aria-hidden />
-                                    {feature}
+                                    <Check aria-hidden="true" />
+                                    <span>{feature}</span>
                                 </li>
                             ))}
                         </ul>
-                        <p className="cli-card-note">{kind === "canvas" ? "生成前确认报价与权限，任务结果同步回网页画布。" : "当前支持草稿与对象编辑；付费自动制作尚未开放给 CLI。"}</p>
-                        <a href="#cli-guide">
-                            使用指南 <ArrowUpRight className="size-3.5" />
-                        </a>
-                    </section>
-                ))}
-            </div>
-            <section className="cli-install" aria-label="手动安装">
-                <details>
-                    <summary>查看各系统安装命令</summary>
-                    <p>两种创作方式共用一个 yingce 命令，同时安装两份 Skill。安装目录为用户目录，无需管理员权限。</p>
-                    {(
-                        [
-                            ["macOS / Linux", commands.unix],
-                            ["Windows PowerShell", commands.powershell],
-                            ["Windows CMD", commands.cmd],
-                        ] as const
-                    ).map(([label, command]) => (
-                        <div className="cli-command" key={label}>
-                            <div>
-                                <strong>{label}</strong>
-                                <Button type="text" size="small" icon={<Copy className="size-3.5" />} onClick={() => copyText(command)} aria-label={`复制 ${label} 安装命令`}>
-                                    复制
-                                </Button>
-                            </div>
-                            <pre>
-                                <code>{command}</code>
-                            </pre>
-                        </div>
                     ))}
-                    <a href="/cli/releases/manifest.json" target="_blank" rel="noreferrer">
-                        查看当前发行清单 <ArrowUpRight className="size-3.5" />
-                    </a>
-                </details>
-            </section>
-            <section id="cli-guide" className="cli-guide" aria-label="使用指南">
-                <div>
-                    <Download className="size-5" />
-                    <h3>1. 安装</h3>
-                    <p>复制指令给 Agent，完成 CLI 与 Skill 安装，并运行 version、doctor 检查环境。</p>
-                </div>
-                <div>
-                    <KeyRound className="size-5" />
-                    <h3>2. 授权</h3>
-                    <p>
-                        运行 auth login，在浏览器登录本站并选择权限。可在<Link to="/settings#authorized-clients-title">已授权客户端</Link>撤销。
-                    </p>
-                </div>
-                <div>
-                    <Workflow className="size-5" />
-                    <h3>3. 创作</h3>
-                    <p>告诉 Agent 要操作的画布或项目。先读取当前服务能力，再上传素材或创建任务。</p>
                 </div>
             </section>
-            <p className="cli-footer">安装和复制指令不会自动授权，也不会扣费。当前 CLI 面向个人空间。</p>
         </main>
     );
 }

@@ -1,173 +1,201 @@
 .cli-page {
     height: 100%;
     overflow-y: auto;
-    max-width: 1100px;
-    margin: 0 auto;
-    padding: 24px 28px 48px;
+    width: 100%;
+    padding: var(--space-6) var(--space-6) var(--space-8);
     color: var(--foreground);
-}
-.cli-page a {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    background: var(--background);
 }
 .cli-hero {
     text-align: center;
-    padding: 40px 0 44px;
+    padding: var(--space-6) 0 var(--space-8);
 }
-.cli-hero-mark {
-    display: grid;
-    place-items: center;
-    width: 68px;
-    height: 68px;
-    margin: 0 auto 20px;
-    border-radius: var(--radius-xl);
-    background: var(--muted);
-    border: 1px solid var(--border);
-}
-.cli-hero-mark svg {
-    width: 30px;
-    height: 30px;
-}
-.cli-eyebrow {
-    font-size: 12px;
-    letter-spacing: 0.12em;
-}
-.cli-hero h1 {
-    font-size: clamp(26px, 3vw, 38px);
-    line-height: 1.3;
-    font-weight: 600;
-    margin: 12px 0;
-}
-.cli-hero p,
-.cli-card > p,
-.cli-install p,
-.cli-guide p,
-.cli-footer {
-    color: var(--muted-foreground);
-    line-height: 1.8;
-}
-.cli-cards {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 20px;
-}
-.cli-card {
-    padding: 24px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    background: var(--card);
-}
-.cli-card-heading,
-.cli-card h2 {
+.cli-agent-icons {
     display: flex;
     align-items: center;
-    gap: 10px;
+    justify-content: center;
+    isolation: isolate;
+    margin-bottom: var(--space-5);
+}
+.cli-agent-tile {
+    display: grid;
+    place-items: center;
+    width: clamp(40px, 5vw, 56px);
+    height: clamp(40px, 5vw, 56px);
+    flex-shrink: 0;
+    margin-inline: -6px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-4xl);
+    background: var(--card);
+    box-shadow: var(--shadow-sm);
+}
+.cli-agent-tile:nth-of-type(2),
+.cli-agent-tile:nth-of-type(6) {
+    width: clamp(46px, 6vw, 64px);
+    height: clamp(46px, 6vw, 64px);
+    z-index: 1;
+}
+.cli-agent-tile:nth-of-type(3),
+.cli-agent-tile:nth-of-type(5) {
+    width: clamp(52px, 7vw, 72px);
+    height: clamp(52px, 7vw, 72px);
+    z-index: 2;
+}
+.cli-agent-tile.cli-agent-tile-brand {
+    width: clamp(64px, 8vw, 88px);
+    height: clamp(64px, 8vw, 88px);
+    z-index: 3;
+}
+.cli-agent-tile > svg,
+.cli-brand-image,
+.cli-brand-symbol,
+.cli-cloud-icon {
+    display: block;
+    width: 64%;
+    height: 64%;
+    object-fit: contain;
+}
+.cli-icon-filters {
+    position: absolute;
+    pointer-events: none;
+}
+.cli-avatar-icon {
+    width: 88%;
+    height: 88%;
+    clip-path: circle(35% at 50% 50%);
+}
+/* The supplied cloud has a neutral dark backdrop; blue-channel alpha removes it without recoloring the mark. */
+.cli-cloud-icon {
+    width: 88%;
+    height: 88%;
+    filter: url(#cli-cloud-cutout);
+}
+.cli-brand-symbol {
+    background: currentColor;
+    mask: url("/logo.svg") center / contain no-repeat;
+    -webkit-mask: url("/logo.svg") center / contain no-repeat;
+}
+.cli-hero h1 {
+    margin: 0 0 var(--space-2);
+    font-size: var(--fs-title);
+    line-height: 1.3;
+    font-weight: 600;
+}
+.cli-hero p,
+.cli-card-identity p {
+    margin: 0;
+    color: var(--muted-foreground);
+    line-height: 1.7;
+}
+.cli-hero p {
+    font-size: var(--fs-body);
+}
+.cli-card {
+    max-width: 720px;
+    margin: 0 auto;
+    padding: var(--space-6);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-4xl);
+    background: var(--card);
+    box-shadow: var(--shadow-sm);
+}
+.cli-card-heading,
+.cli-card-identity {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
 }
 .cli-card-heading {
-    flex-wrap: wrap;
     justify-content: space-between;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+}
+.cli-card-icon {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    flex-shrink: 0;
+    background: var(--muted);
+    border-radius: var(--radius-xl);
+}
+.cli-card-icon svg {
+    width: 20px;
+    height: 20px;
 }
 .cli-card h2 {
-    font-size: 17px;
+    font-size: var(--fs-heading);
     font-weight: 600;
+    margin: 0 0 4px;
+}
+.cli-card-identity p {
+    font-size: var(--fs-caption);
+}
+.cli-card .cli-copy-button {
+    height: 36px;
+    padding-inline: var(--space-4);
+    font-size: var(--fs-body);
+    border-radius: var(--radius-xl);
+    background: var(--foreground);
+    color: var(--background);
+    border-color: var(--foreground);
+    box-shadow: none;
+}
+.cli-card .cli-copy-button:not(:disabled):hover,
+.cli-card .cli-copy-button:not(:disabled):active {
+    background: var(--foreground);
+    color: var(--background);
+    border-color: var(--foreground);
+    opacity: 0.85;
+}
+.cli-copy-button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+}
+.cli-feature-groups {
+    display: grid;
+    gap: var(--space-3);
+    margin-top: var(--space-5);
+}
+.cli-feature-groups ul {
     margin: 0;
-}
-.cli-card > p {
-    font-size: 13px;
-    margin: 16px 0;
-}
-.cli-card ul {
-    padding: 18px;
-    border-radius: var(--radius-lg);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--radius-xl);
     background: var(--muted);
     list-style: none;
 }
-.cli-card li {
+.cli-feature-groups li {
     display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 7px 0;
-    font-size: 13px;
+    align-items: flex-start;
+    gap: var(--space-3);
+    font-size: var(--fs-body);
+    line-height: 1.7;
+    padding: var(--space-1) 0;
 }
-.cli-card li svg {
+.cli-feature-groups li svg {
+    width: 16px;
+    height: 16px;
+    margin-top: 4px;
     flex-shrink: 0;
     color: var(--muted-foreground);
 }
-.cli-card-note {
-    min-height: 46px;
-}
-.cli-card > a {
-    font-size: 13px;
-}
-.cli-install {
-    margin: 28px 0;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg);
-    padding: 18px 22px;
-    font-size: 13px;
-}
-.cli-install summary {
-    cursor: pointer;
-    font-weight: 500;
-}
-.cli-install details[open] summary {
-    margin-bottom: 18px;
-}
-.cli-command {
-    margin: 20px 0;
-}
-.cli-command > div {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-}
-.cli-command pre {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-    padding: 14px;
-    background: var(--muted);
-    border-radius: var(--radius-md);
-    margin-top: 8px;
-}
-.cli-guide {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 30px;
-    padding: 20px 8px;
-    scroll-margin-top: 30px;
-}
-.cli-guide h3 {
-    font-size: 14px;
-    font-weight: 600;
-    margin: 12px 0 6px;
-}
-.cli-guide p,
-.cli-footer {
-    font-size: 12px;
-}
-.cli-guide a {
-    text-decoration: underline;
-}
-.cli-footer {
-    text-align: center;
-    margin-top: 24px;
-}
-@media (max-width: 760px) {
+@media (max-width: 600px) {
     .cli-page {
-        padding: 18px 16px 32px;
-    }
-    .cli-cards,
-    .cli-guide {
-        grid-template-columns: 1fr;
+        padding: 20px 16px 32px;
     }
     .cli-hero {
         padding: 28px 0;
     }
-    .cli-card {
-        padding: 20px;
+    .cli-card-identity {
+        gap: 12px;
     }
-    .cli-guide {
-        gap: 18px;
+    .cli-card .cli-copy-button {
+        width: 100%;
+    }
+    .cli-feature-groups ul {
+        padding: 16px;
+    }
+    .cli-feature-groups li {
+        gap: 10px;
     }
 }

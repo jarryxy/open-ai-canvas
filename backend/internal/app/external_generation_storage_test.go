@@ -13,15 +13,7 @@ import (
 func TestExternalGenerationStorageReadOnlyBlocksAdmissionPreservesReplay(t *testing.T) {
 	s, db, p, canvasID, nodeID := externalGenerationFixture(t)
 	ctx := context.Background()
-	acceptedQuote, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: canvasID, NodeID: nodeID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	pendingQuote, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: canvasID, NodeID: nodeID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	acceptedRequest := ExternalSubmitRequest{OperationID: "before-storage-read-only", QuoteID: acceptedQuote.ID, MaxChargeMicrocredits: acceptedQuote.MaxChargeMicrocredits}
+	acceptedRequest := ExternalSubmitRequest{OperationID: "before-storage-read-only", CanvasID: canvasID, NodeID: nodeID}
 	accepted, err := s.ExternalGenerationSubmit(ctx, p, acceptedRequest)
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +27,7 @@ func TestExternalGenerationStorageReadOnlyBlocksAdmissionPreservesReplay(t *test
 		t.Fatal(err)
 	}
 	s.invalidateStorageStatus(p.UserID)
-	newRequest := ExternalSubmitRequest{OperationID: "after-storage-read-only", QuoteID: pendingQuote.ID, MaxChargeMicrocredits: pendingQuote.MaxChargeMicrocredits}
+	newRequest := ExternalSubmitRequest{OperationID: "after-storage-read-only", CanvasID: canvasID, NodeID: nodeID}
 	_, err = s.ExternalGenerationSubmit(ctx, p, newRequest)
 	var appErr *kernel.AppError
 	if !errors.As(err, &appErr) || appErr.Reason != "storage_read_only" {

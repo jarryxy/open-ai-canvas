@@ -15,10 +15,10 @@ func (s *Service) ExternalCapabilities(ctx context.Context, p *ExternalPrincipal
 		return nil, err
 	}
 	return map[string]any{
-		"contractVersion": "external-authoring/1", "space": "personal", "scopes": p.Scopes,
-		"limits":     map[string]any{"commandsPerBatch": 20, "pageSize": 100, "quoteTTLSeconds": 300},
+		"contractVersion": "external-authoring/2", "space": "personal", "scopes": p.Scopes,
+		"limits":     map[string]any{"commandsPerBatch": 20, "pageSize": 100},
 		"features":   map[string]any{"deviceAuthorization": true, "canvasCommands": true, "resumableUploads": true, "generationQuotes": true, "taskRecovery": true, "teamSpaces": false, "workflows": true, "previsExport": false, "dramaDrafts": true},
 		"workflow":   map[string]any{"frozenQuoteDAG": true, "outputBindings": false, "maxItems": 100},
-		"generation": map[string]any{"modes": []string{"image", "video", "audio"}, "modelSelection": []string{"logical"}, "billingModes": []string{"fixed_request", "per_second"}, "moneyUnit": "microcredits", "moneyEncoding": "decimal-string"},
+		"generation": map[string]any{"modes": []string{"image", "video", "audio"}, "modelSelection": []string{"channel"}, "billingModes": []string{"fixed_request", "per_second"}, "moneyUnit": "microcredits", "moneyEncoding": "decimal-string"},
 	}, nil
 }

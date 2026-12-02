@@ -16,7 +16,7 @@ import (
 func externalGenerationFixture(t *testing.T) (*Service, *gorm.DB, *ExternalPrincipal, string, string) {
 	t.Helper()
 	s, db, _, _ := creationTestService(t)
-	lm := seedAgentLogicalImageModel(t, s, db)
+	seedAgentLogicalImageModel(t, s, db)
 	p := &ExternalPrincipal{UserID: "user", GrantID: "external-test-grant", ClientID: "test", Space: "personal", Scopes: []string{"canvas.read", "canvas.write", "resource.read", "resource.write", "generation.submit"}, ResourceSelector: ExternalResourceSelector{Mode: "all_in_space"}}
 	scopes, _ := json.Marshal(p.Scopes)
 	selector, _ := json.Marshal(p.ResourceSelector)
@@ -27,7 +27,7 @@ func externalGenerationFixture(t *testing.T) (*Service, *gorm.DB, *ExternalPrinc
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := &contract.GenerationSpec{Version: 1, Mode: "image", Prompt: "A small blue square", ModelSelection: &contract.ModelSelection{Kind: "logical", LogicalModelID: lm.ID}, TextInputMode: "prompt-only", ReferenceBindings: []contract.ReferenceBinding{}}
+	spec := &contract.GenerationSpec{Version: 1, Mode: "image", Prompt: "A small blue square", ModelSelection: &contract.ModelSelection{Kind: "channel", ChannelID: "agent-image-channel", ModelKey: "gpt-image-2.5-sunburst"}, TextInputMode: "prompt-only", ReferenceBindings: []contract.ReferenceBinding{}}
 	n, err := s.ExternalApplyCanvasCommands(context.Background(), p, c.CanvasID, authoring.CommandsRequest{OperationID: "fixture-node", Commands: []authoring.Command{{Kind: "node.create", Key: "shot/one", NodeType: "image", Title: "One", GenerationSpec: spec}}})
 	if err != nil {
 		t.Fatal(err)
@@ -38,12 +38,8 @@ func externalGenerationFixture(t *testing.T) (*Service, *gorm.DB, *ExternalPrinc
 func TestExternalGenerationAtomicReplayAndBudget(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	quote, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bad := ExternalSubmitRequest{OperationID: "budget-rejected", QuoteID: quote.ID, MaxChargeMicrocredits: "0"}
-	if _, err = s.ExternalGenerationSubmit(ctx, p, bad); err == nil {
+	bad := ExternalSubmitRequest{OperationID: "budget-rejected", CanvasID: c, NodeID: n, MaxChargeMicrocredits: "0"}
+	if _, err := s.ExternalGenerationSubmit(ctx, p, bad); err == nil {
 		t.Fatal("budget bypass")
 	}
 	var count int64
@@ -51,7 +47,7 @@ func TestExternalGenerationAtomicReplayAndBudget(t *testing.T) {
 	if count != 0 {
 		t.Fatal("rejected budget created generation")
 	}
-	req := ExternalSubmitRequest{OperationID: "submission-one", QuoteID: quote.ID, MaxChargeMicrocredits: quote.MaxChargeMicrocredits}
+	req := ExternalSubmitRequest{OperationID: "submission-one", CanvasID: c, NodeID: n}
 	first, err := s.ExternalGenerationSubmit(ctx, p, req)
 	if err != nil {
 		t.Fatal(err)
@@ -60,9 +56,9 @@ func TestExternalGenerationAtomicReplayAndBudget(t *testing.T) {
 	if err != nil || first.TaskID != second.TaskID {
 		t.Fatalf("replay: %v %v", second, err)
 	}
-	req.OperationID = "other-operation"
+	req.MaxChargeMicrocredits = "999999"
 	if _, err = s.ExternalGenerationSubmit(ctx, p, req); err == nil {
-		t.Fatal("consumed quote reused")
+		t.Fatal("operation accepted changed request")
 	}
 	db.Model(&model.AuthoringGeneration{}).Count(&count)
 	if count != 1 {
@@ -77,26 +73,23 @@ func TestExternalGenerationAtomicReplayAndBudget(t *testing.T) {
 func TestExternalGenerationRejectsChangedDraftAndRevokedGrant(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	q, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
-	if err != nil {
-		t.Fatal(err)
-	}
 	node, err := s.ExternalCanvasNode(ctx, p, c, n, "")
 	if err != nil {
 		t.Fatal(err)
 	}
+	expectedHash := creationHash(node.GenerationSpec)
 	beforeSpec := authoring.Raw(node.GenerationSpec)
 	node.GenerationSpec.Prompt = "Changed prompt"
 	_, err = s.ExternalApplyCanvasCommands(ctx, p, c, authoring.CommandsRequest{OperationID: "edit-draft", Commands: []authoring.Command{{Kind: "node.update", NodeID: n, ExpectedHash: node.Hash, ExpectedFields: map[string]json.RawMessage{"generationSpec": beforeSpec}, Patch: map[string]json.RawMessage{"generationSpec": authoring.Raw(node.GenerationSpec)}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "stale-quote", QuoteID: q.ID, MaxChargeMicrocredits: q.MaxChargeMicrocredits}); err == nil {
+	if _, err = s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "changed-draft", CanvasID: c, NodeID: n, ExpectedSpecHash: expectedHash}); err == nil {
 		t.Fatal("changed draft accepted")
 	}
 	now := time.Now()
 	db.Model(&model.ExternalClientGrant{}).Where("id = ?", p.GrantID).Update("revoked_at", now)
-	if _, err = s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n}); err == nil {
+	if _, err = s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "revoked", CanvasID: c, NodeID: n}); err == nil {
 		t.Fatal("revoked grant accepted")
 	}
 }
@@ -104,10 +97,6 @@ func TestExternalGenerationRejectsChangedDraftAndRevokedGrant(t *testing.T) {
 func TestExternalGenerationConcurrentSingleAdmission(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	q, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
-	if err != nil {
-		t.Fatal(err)
-	}
 	var wg sync.WaitGroup
 	results := make(chan *ExternalGenerationReceipt, 4)
 	errs := make(chan error, 4)
@@ -115,7 +104,7 @@ func TestExternalGenerationConcurrentSingleAdmission(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			r, e := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "same-concurrent-op", QuoteID: q.ID, MaxChargeMicrocredits: q.MaxChargeMicrocredits})
+			r, e := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "same-concurrent-op", CanvasID: c, NodeID: n})
 			results <- r
 			errs <- e
 		}()
@@ -145,11 +134,7 @@ func TestExternalGenerationConcurrentSingleAdmission(t *testing.T) {
 func TestExternalGenerationWritebackDoesNotOverwriteNewTask(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	q, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "writeback-one", QuoteID: q.ID, MaxChargeMicrocredits: q.MaxChargeMicrocredits})
+	r, err := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "writeback-one", CanvasID: c, NodeID: n})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,31 +163,27 @@ func TestExternalGenerationWritebackDoesNotOverwriteNewTask(t *testing.T) {
 	}
 }
 
-func TestExternalGenerationQuoteCannotCrossGrants(t *testing.T) {
+func TestExternalGenerationReplayCannotCrossGrants(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	q, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{OperationID: "durable-quote", CanvasID: c, NodeID: n})
-	if err != nil {
+	req := ExternalSubmitRequest{OperationID: "grant-replay", CanvasID: c, NodeID: n}
+	if _, err := s.ExternalGenerationSubmit(ctx, p, req); err != nil {
 		t.Fatal(err)
-	}
-	replayed, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{OperationID: "durable-quote", CanvasID: c, NodeID: n})
-	if err != nil || replayed.ID != q.ID {
-		t.Fatalf("quote replay: %v %v", replayed, err)
 	}
 	other := *p
 	other.GrantID = "other-grant"
 	scopes, _ := json.Marshal(other.Scopes)
 	selector, _ := json.Marshal(other.ResourceSelector)
-	if err = db.Create(&model.ExternalClientGrant{ID: other.GrantID, UserID: p.UserID, ClientID: p.ClientID, ScopesJSON: string(scopes), SelectorJSON: string(selector), ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
+	if err := db.Create(&model.ExternalClientGrant{ID: other.GrantID, UserID: p.UserID, ClientID: p.ClientID, ScopesJSON: string(scopes), SelectorJSON: string(selector), ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, err = s.ExternalGenerationSubmit(ctx, &other, ExternalSubmitRequest{OperationID: "cross-grant", QuoteID: q.ID, MaxChargeMicrocredits: q.MaxChargeMicrocredits})
+	_, err := s.ExternalGenerationSubmit(ctx, &other, req)
 	if err == nil {
-		t.Fatal("another grant submitted a frozen quote")
+		t.Fatal("another grant replayed the original submission")
 	}
 	var count int64
 	db.Model(&model.Task{}).Count(&count)
-	if count != 0 {
+	if count != 1 {
 		t.Fatalf("rejected request created %d tasks", count)
 	}
 }
@@ -227,11 +208,7 @@ func TestExternalGenerationTextReferenceRequiresTextNode(t *testing.T) {
 func TestExternalGenerationFailedTaskWritesVisibleFailure(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	q, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, err := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "failed-writeback", QuoteID: q.ID, MaxChargeMicrocredits: q.MaxChargeMicrocredits})
+	r, err := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "failed-writeback", CanvasID: c, NodeID: n})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,5 +228,41 @@ func TestExternalGenerationFailedTaskWritesVisibleFailure(t *testing.T) {
 	meta, _ := nodes[n]["metadata"].(map[string]any)
 	if meta["taskStatus"] != "failed" || meta["status"] != "error" || meta["errorDetails"] != result.Error {
 		t.Fatalf("stale node failure state: %v", meta)
+	}
+}
+
+func TestExternalModelsUseSystemCatalogWithoutLogicalModels(t *testing.T) {
+	s, db, p, _, _ := externalGenerationFixture(t)
+	if err := db.Where("1 = 1").Delete(&model.LogicalModel{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	s.invalidateRouteCatalog()
+	items, err := s.ExternalModels(context.Background(), p, "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].ID != "agent-image-cm" || items[0].ModelSelection["kind"] != "channel" || items[0].ModelSelection["channelId"] != "agent-image-channel" {
+		t.Fatalf("catalog: %+v", items)
+	}
+	all, err := s.ExternalModels(context.Background(), p, "")
+	if err != nil || len(all) != len(items) {
+		t.Fatalf("unfiltered catalog: %+v %v", all, err)
+	}
+}
+
+func TestExternalVideoCatalogDoesNotRequireGenerationInputs(t *testing.T) {
+	s, db, p, _, _ := externalGenerationFixture(t)
+	config := DefaultModelCapabilityConfigForModel(string(model.ChannelInterfaceVolcengineArkVideo), "reference-only")
+	config.Video.Operations = []string{"image_to_video"}
+	config.Video.DefaultOperation = "image_to_video"
+	if err := db.Create(&model.ChannelModel{ID: "external-video", ChannelID: "agent-image-channel", ModelKey: "reference-only", Capability: "video", Protocol: model.ChannelInterfaceVolcengineArkVideo, CapabilityConfigJSON: mustEncodeModelCapabilityConfig(t, config), BillingMode: "per_second", PriceConfigured: true, Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.ChannelModelPriceTier{ID: "external-video-tier", ChannelModelID: "external-video", SelectorKey: "{}", SelectorJSON: "{}", BillingMode: "per_second", UnitPriceMicrocredits: 1, PriceConfigured: true, Enabled: true}).Error; err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.ExternalModels(context.Background(), p, "video")
+	if err != nil || len(items) != 1 || items[0].ID != "external-video" {
+		t.Fatalf("video catalog: %+v %v", items, err)
 	}
 }

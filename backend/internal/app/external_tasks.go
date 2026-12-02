@@ -251,7 +251,7 @@ func (s *Service) startExternalGenerationReconciler() {
 	})
 }
 
-func (s *Service) ExternalModels(ctx context.Context, p *ExternalPrincipal, mode string) ([]PublicLogicalModel, error) {
+func (s *Service) ExternalModels(ctx context.Context, p *ExternalPrincipal, mode string) ([]ExternalModel, error) {
 	canvasID := ""
 	if p.ResourceSelector.Mode == "selected" && len(p.ResourceSelector.CanvasIDs) > 0 {
 		canvasID = p.ResourceSelector.CanvasIDs[0]
@@ -263,12 +263,29 @@ func (s *Service) ExternalModels(ctx context.Context, p *ExternalPrincipal, mode
 	if err != nil {
 		return nil, err
 	}
-	var intent *ModelRequestIntent
-	if mode != "" {
-		if mode != "image" && mode != "video" && mode != "audio" {
-			return nil, externalGenerationError(400, "invalid_argument", "未知生成模式")
-		}
-		intent = &ModelRequestIntent{Capability: mode}
+	if mode != "" && mode != "image" && mode != "video" && mode != "audio" {
+		return nil, externalGenerationError(400, "invalid_argument", "未知生成模式")
 	}
-	return s.PublicLogicalModelsForUser(user, intent)
+	catalog, err := s.ModelCatalogForUser(user, nil)
+	if err != nil {
+		return nil, err
+	}
+	items := []ExternalModel{}
+	for _, channel := range catalog.Channels {
+		for _, m := range channel.Models {
+			if mode != "" && m.Capability != mode {
+				continue
+			}
+			if m.Capability != "image" && m.Capability != "video" && m.Capability != "audio" {
+				continue
+			}
+			items = append(items, ExternalModel{PublicChannelModel: m, ModelSelection: map[string]string{"kind": "channel", "channelId": channel.ID, "modelKey": m.ModelKey}})
+		}
+	}
+	return items, nil
+}
+
+type ExternalModel struct {
+	PublicChannelModel
+	ModelSelection map[string]string `json:"modelSelection"`
 }

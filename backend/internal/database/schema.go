@@ -17,7 +17,7 @@ import (
 func Models() []any {
 	return append(teamModels(), []any{
 		&model.ExternalAuthChallenge{}, &model.ExternalClientGrant{}, &model.ExternalClientToken{}, &model.ExternalAuthExchange{},
-		&model.AuthoringOperation{}, &model.CanvasObjectKey{}, &model.ExternalUploadSession{}, &model.ExternalUploadChunk{}, &model.AuthoringQuote{}, &model.AuthoringGeneration{},
+		&model.AuthoringOperation{}, &model.CanvasObjectKey{}, &model.ExternalUploadSession{}, &model.ExternalUploadChunk{}, &model.AuthoringGeneration{},
 		&model.AuthoringWorkflow{}, &model.AuthoringWorkflowItem{},
 		&model.ChannelWebsite{},
 		&model.ChannelCatalogSnapshot{},

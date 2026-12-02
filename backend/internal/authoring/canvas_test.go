@@ -26,8 +26,8 @@ func TestAuthoringKeysAndGuardedFields(t *testing.T) {
 	if err == nil {
 		t.Fatal("accepted update without baseline")
 	}
-	if ValidateSpec(&contract.GenerationSpec{Version: 1, Mode: "image", TextInputMode: "prompt-only", ModelSelection: &contract.ModelSelection{Kind: "channel", ChannelID: "secret", ModelKey: "model"}}) == nil {
-		t.Fatal("accepted channel")
+	if ValidateSpec(&contract.GenerationSpec{Version: 1, Mode: "image", TextInputMode: "prompt-only", ModelSelection: &contract.ModelSelection{Kind: "logical", LogicalModelID: "retired"}}) == nil {
+		t.Fatal("accepted retired logical selection")
 	}
 }
 func TestAuthoringConnectionUsesCanvasWireContract(t *testing.T) {

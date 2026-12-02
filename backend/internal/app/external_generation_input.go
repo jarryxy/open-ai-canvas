@@ -16,14 +16,14 @@ func externalGenerationError(status int, reason, message string) error {
 	return &kernel.AppError{Status: status, Code: status, Reason: kernel.ErrorReason(reason), Message: message}
 }
 
-type ExternalQuoteRequest struct {
+type ExternalGenerationTarget struct {
 	OperationID string `json:"operationId,omitempty"`
 	CanvasID    string `json:"canvasId"`
 	NodeID      string `json:"nodeId"`
 	Key         string `json:"key"`
 }
 
-func (s *Service) externalGenerationRequest(ctx context.Context, p *ExternalPrincipal, q ExternalQuoteRequest) (CreateTaskRequest, string, string, error) {
+func (s *Service) externalGenerationRequest(ctx context.Context, p *ExternalPrincipal, q ExternalGenerationTarget) (CreateTaskRequest, string, string, error) {
 	if err := s.ExternalAuthorize(ctx, p, "generation.submit", q.CanvasID); err != nil {
 		return CreateTaskRequest{}, "", "", err
 	}
@@ -83,8 +83,8 @@ func (s *Service) externalRequestFromDocument(repo *repository.Repository, userI
 	if err := spec.Validate(); err != nil {
 		return CreateTaskRequest{}, "", "", err
 	}
-	if spec.ModelSelection == nil || spec.ModelSelection.Kind != "logical" {
-		return CreateTaskRequest{}, "", "", externalGenerationError(400, "invalid_argument", "外部生成只能使用托管逻辑模型")
+	if spec.ModelSelection == nil || spec.ModelSelection.Kind != "channel" {
+		return CreateTaskRequest{}, "", "", externalGenerationError(400, "invalid_argument", "外部生成只能使用系统渠道模型")
 	}
 	doc, err := creationDocument(project.PayloadJSON)
 	if err != nil {
@@ -115,7 +115,7 @@ func (s *Service) externalRequestFromDocument(repo *repository.Repository, userI
 		if ref.NodeID != "" {
 			source = nodes[ref.NodeID]
 			if source == nil {
-				return CreateTaskRequest{}, "", "", externalGenerationError(409, "quote_changed", "参考节点已删除")
+				return CreateTaskRequest{}, "", "", externalGenerationError(409, "reference_changed", "参考节点已删除")
 			}
 		}
 		meta, _ := source["metadata"].(map[string]any)
@@ -140,7 +140,7 @@ func (s *Service) externalRequestFromDocument(repo *repository.Repository, userI
 			}
 		}
 		if resourceID == "" {
-			return CreateTaskRequest{}, "", "", externalGenerationError(409, "quote_changed", "参考素材尚未生成或未冻结快照")
+			return CreateTaskRequest{}, "", "", externalGenerationError(409, "reference_changed", "参考素材尚未生成或未冻结快照")
 		}
 		resource, e := repo.ResourceForUser(userID, resourceID)
 		if e != nil {
@@ -173,13 +173,15 @@ func (s *Service) externalRequestFromDocument(repo *repository.Repository, userI
 	case "audio":
 		operation = "text_to_audio"
 	case "video":
-		operation, err = s.resolveCloudAgentMediaOperation(cloudAgentMediaArgs{Mode: "video", LogicalModelID: spec.ModelSelection.LogicalModelID, VideoStartFrameNodeID: stringValue(metadata["videoStartFrameNodeId"]), VideoEndFrameNodeID: stringValue(metadata["videoEndFrameNodeId"])}, refs)
+		operation, err = s.resolveCloudAgentMediaOperation(cloudAgentMediaArgs{Mode: "video", ChannelID: spec.ModelSelection.ChannelID, ChannelModelKey: spec.ModelSelection.ModelKey, VideoStartFrameNodeID: stringValue(metadata["videoStartFrameNodeId"]), VideoEndFrameNodeID: stringValue(metadata["videoEndFrameNodeId"])}, refs)
 		if err != nil {
 			return CreateTaskRequest{}, "", "", err
 		}
 	}
 	refs["mode"], refs["prompt"], refs["config"], refs["metadata"] = spec.Mode, prompt, spec.Options.TaskConfig(), metadata
-	request := CreateTaskRequest{ProjectID: project.ID, Type: "canvas_" + spec.Mode, Operation: operation, Prompt: prompt, LogicalModelID: spec.ModelSelection.LogicalModelID, Input: refs}
+	config := refs["config"].(map[string]any)
+	config["channelId"], config["model"] = spec.ModelSelection.ChannelID, spec.ModelSelection.ModelKey
+	request := CreateTaskRequest{ProjectID: project.ID, Type: "canvas_" + spec.Mode, Operation: operation, Prompt: prompt, Input: refs}
 	return request, creationHash([]any{spec, frozen}), nodeID, nil
 }
 
@@ -193,7 +195,7 @@ func externalNodeSpec(project *model.CanvasProject, nodeID string) (contract.Gen
 		return contract.GenerationSpec{}, err
 	}
 	if nodes[nodeID] == nil {
-		return contract.GenerationSpec{}, externalGenerationError(409, "quote_changed", "生成节点已删除")
+		return contract.GenerationSpec{}, externalGenerationError(409, "reference_changed", "生成节点已删除")
 	}
 	metadata, _ := nodes[nodeID]["metadata"].(map[string]any)
 	encoded, err := json.Marshal(metadata["generationSpec"])

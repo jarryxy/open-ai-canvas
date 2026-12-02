@@ -12,10 +12,10 @@ import (
 
 func TestExternalWorkflowDAGValidation(t *testing.T) {
 	for _, items := range [][]ExternalWorkflowPlanItem{
-		{{Key: "a", QuoteID: "q", DependsOn: []string{"a"}}},
-		{{Key: "a", QuoteID: "q1", DependsOn: []string{"b"}}, {Key: "b", QuoteID: "q2", DependsOn: []string{"a"}}},
-		{{Key: "a", QuoteID: "q1", DependsOn: []string{"missing"}}},
-		{{Key: "a", QuoteID: "q"}, {Key: "b", QuoteID: "q"}},
+		{{Key: "a", CanvasID: "c", NodeID: "q", DependsOn: []string{"a"}}},
+		{{Key: "a", CanvasID: "c", NodeID: "q1", DependsOn: []string{"b"}}, {Key: "b", CanvasID: "c", NodeID: "q2", DependsOn: []string{"a"}}},
+		{{Key: "a", CanvasID: "c", NodeID: "q1", DependsOn: []string{"missing"}}},
+		{{Key: "a", CanvasID: "c", NodeID: "q"}, {Key: "b", CanvasID: "c", NodeID: "q"}},
 	} {
 		if validateExternalWorkflow(ExternalWorkflowPlanRequest{OperationID: "plan", Items: items}) == nil {
 			t.Fatalf("invalid graph accepted: %+v", items)
@@ -26,12 +26,8 @@ func TestExternalWorkflowDAGValidation(t *testing.T) {
 func TestExternalWorkflowReplayRechecksGrantAndCanvasScope(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	q, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req := ExternalWorkflowPlanRequest{OperationID: "private-workflow-plan", Items: []ExternalWorkflowPlanItem{{Key: "one", QuoteID: q.ID}}}
-	if _, err = s.ExternalPlanWorkflow(ctx, p, req); err != nil {
+	req := ExternalWorkflowPlanRequest{OperationID: "private-workflow-plan", Items: []ExternalWorkflowPlanItem{{Key: "one", CanvasID: c, NodeID: n}}}
+	if _, err := s.ExternalPlanWorkflow(ctx, p, req); err != nil {
 		t.Fatal(err)
 	}
 	other := *p
@@ -42,11 +38,11 @@ func TestExternalWorkflowReplayRechecksGrantAndCanvasScope(t *testing.T) {
 	if err := db.Create(&model.ExternalClientGrant{ID: other.GrantID, UserID: other.UserID, ClientID: "other", ScopesJSON: string(scopes), SelectorJSON: string(selector), ExpiresAt: time.Now().Add(time.Hour)}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err = s.ExternalPlanWorkflow(ctx, &other, req); err == nil {
+	if _, err := s.ExternalPlanWorkflow(ctx, &other, req); err == nil {
 		t.Fatal("other selected grant read the original workflow receipt")
 	}
 	req.OperationID = "different-plan-same-quote"
-	if _, err = s.ExternalPlanWorkflow(ctx, &other, req); err == nil {
+	if _, err := s.ExternalPlanWorkflow(ctx, &other, req); err == nil {
 		t.Fatal("other grant planned an unsubmitable foreign quote")
 	}
 	// Reusing the original grant identity is also insufficient after its scope changes.
@@ -54,7 +50,7 @@ func TestExternalWorkflowReplayRechecksGrantAndCanvasScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.OperationID = "private-workflow-plan"
-	if _, err = s.ExternalPlanWorkflow(ctx, p, req); err == nil {
+	if _, err := s.ExternalPlanWorkflow(ctx, p, req); err == nil {
 		t.Fatal("replay bypassed the current selected-canvas restriction")
 	}
 }
@@ -82,10 +78,6 @@ func TestExternalDramaReceiptRequiresDramaReadScope(t *testing.T) {
 func TestExternalWorkflowBudgetRecoveryAndDependencyFailure(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	first, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
-	if err != nil {
-		t.Fatal(err)
-	}
 	node, err := s.ExternalCanvasNode(ctx, p, c, n, "")
 	if err != nil {
 		t.Fatal(err)
@@ -94,11 +86,7 @@ func TestExternalWorkflowBudgetRecoveryAndDependencyFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: next.NodeIDs[0]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	planReq := ExternalWorkflowPlanRequest{OperationID: "plan", Items: []ExternalWorkflowPlanItem{{Key: "a", QuoteID: first.ID}, {Key: "b", QuoteID: second.ID, DependsOn: []string{"a"}}}}
+	planReq := ExternalWorkflowPlanRequest{OperationID: "plan", Items: []ExternalWorkflowPlanItem{{Key: "a", CanvasID: c, NodeID: n}, {Key: "b", CanvasID: c, NodeID: next.NodeIDs[0], DependsOn: []string{"a"}}}}
 	plan, err := s.ExternalPlanWorkflow(ctx, p, planReq)
 	if err != nil {
 		t.Fatal(err)
@@ -107,15 +95,12 @@ func TestExternalWorkflowBudgetRecoveryAndDependencyFailure(t *testing.T) {
 	if err != nil || replay.ID != plan.ID {
 		t.Fatalf("plan replay %+v %v", replay, err)
 	}
-	if _, err = s.ExternalWorkflowAction(ctx, p, plan.ID, "run", ExternalWorkflowActionRequest{OperationID: "no-budget", MaxChargeMicrocredits: "0"}); err == nil {
-		t.Fatal("budget bypass")
-	}
 	var count int64
 	db.Model(&model.AuthoringGeneration{}).Count(&count)
 	if count != 0 {
 		t.Fatal("plan charged tasks")
 	}
-	if _, err = s.ExternalWorkflowAction(ctx, p, plan.ID, "run", ExternalWorkflowActionRequest{OperationID: "run", MaxChargeMicrocredits: plan.EstimatedMicrocredits}); err != nil {
+	if _, err = s.ExternalWorkflowAction(ctx, p, plan.ID, "run", ExternalWorkflowActionRequest{OperationID: "run"}); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.ResumeExternalWorkflows(ctx, 10); err != nil {
@@ -154,15 +139,11 @@ func TestExternalWorkflowBudgetRecoveryAndDependencyFailure(t *testing.T) {
 func TestExternalWorkflowCancelBeforeDispatch(t *testing.T) {
 	s, db, p, c, n := externalGenerationFixture(t)
 	ctx := context.Background()
-	q, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
+	plan, err := s.ExternalPlanWorkflow(ctx, p, ExternalWorkflowPlanRequest{OperationID: "cancel-plan", Items: []ExternalWorkflowPlanItem{{Key: "one", CanvasID: c, NodeID: n}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := s.ExternalPlanWorkflow(ctx, p, ExternalWorkflowPlanRequest{OperationID: "cancel-plan", Items: []ExternalWorkflowPlanItem{{Key: "one", QuoteID: q.ID}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.ExternalWorkflowAction(ctx, p, plan.ID, "run", ExternalWorkflowActionRequest{OperationID: "start", MaxChargeMicrocredits: plan.EstimatedMicrocredits}); err != nil {
+	if _, err = s.ExternalWorkflowAction(ctx, p, plan.ID, "run", ExternalWorkflowActionRequest{OperationID: "start"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = s.ExternalWorkflowAction(ctx, p, plan.ID, "cancel", ExternalWorkflowActionRequest{OperationID: "cancel"}); err != nil {

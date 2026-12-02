@@ -982,3 +982,43 @@ func TestToolsUpgradeFromMain29PreservesMigrationChecksums(t *testing.T) {
 		t.Fatal("tools tables missing")
 	}
 }
+
+func TestMigrateExternalDirectGenerationPreservesTasks(t *testing.T) {
+	db, err := Open(Config{Driver: "sqlite", DSN: "file:external-direct-migration?mode=memory&cache=shared"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.AutoMigrate(&model.AuthoringGeneration{}, &model.AuthoringWorkflow{}, &model.AuthoringWorkflowItem{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, sql := range []string{
+		"ALTER TABLE authoring_generations ADD COLUMN quote_id text NOT NULL DEFAULT ''",
+		"CREATE UNIQUE INDEX idx_authoring_generations_quote_id ON authoring_generations(quote_id)",
+		"CREATE TABLE authoring_quotes (id text)",
+		"ALTER TABLE authoring_workflow_items ADD COLUMN quote_id text",
+	} {
+		if err = db.Exec(sql).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = db.Create(&model.AuthoringGeneration{ID: "g", UserID: "u", GrantID: "grant", OperationID: "op", CanvasID: "c", NodeID: "n", TaskID: "task", WritebackState: "pending"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Create(&model.AuthoringWorkflowItem{WorkflowID: "w", Key: "a", Status: "pending"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = migrateExternalDirectGeneration(db); err != nil {
+		t.Fatal(err)
+	}
+	if db.Migrator().HasTable("authoring_quotes") || db.Migrator().HasColumn("authoring_generations", "quote_id") {
+		t.Fatal("quote storage retained")
+	}
+	var g model.AuthoringGeneration
+	if err = db.First(&g, "id = ?", "g").Error; err != nil || g.TaskID != "task" {
+		t.Fatalf("generation lost: %+v %v", g, err)
+	}
+	var item model.AuthoringWorkflowItem
+	if err = db.First(&item).Error; err != nil || item.Status != "blocked" || item.Reason != "contract_changed" {
+		t.Fatalf("legacy dispatch: %+v %v", item, err)
+	}
+}

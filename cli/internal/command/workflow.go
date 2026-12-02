@@ -3,6 +3,9 @@ package command
 import "yingce/cli/internal/client"
 
 func (a *App) workflowCommand() (any, error) {
+	if a.args.flag("max-cost") != "" {
+		return nil, client.Invalid("工作流不接受预报价总预算；需要单次费用上限时使用 generation submit --max-cost")
+	}
 	verb := a.args.word(1)
 	if verb == "plan" {
 		body, err := a.body()
@@ -10,7 +13,7 @@ func (a *App) workflowCommand() (any, error) {
 			return nil, err
 		}
 		if body["items"] == nil {
-			return nil, client.Invalid("workflow plan 需要 input-file 的 items [{key,quoteId,dependsOn}]")
+			return nil, client.Invalid("workflow plan 需要 input-file 的 items [{key,canvasId,nodeId,dependsOn}]")
 		}
 		return a.write("POST", "/api/external/workflows/plans", body)
 	}
@@ -20,19 +23,12 @@ func (a *App) workflowCommand() (any, error) {
 	}
 	path := "/api/external/workflows/" + escape(id)
 	switch verb {
-	case "status", "quote":
+	case "status":
 		return a.client.Do(a.ctx, "GET", path, nil, true)
 	case "run":
-		if a.args.flag("max-cost") == "" {
-			return nil, client.Invalid("workflow run 需要 --max-cost 总积分上限")
-		}
-		cost, err := microcredits(a.args.flag("max-cost"))
-		if err != nil {
-			return nil, err
-		}
-		return a.write("POST", path+"/run", map[string]any{"maxChargeMicrocredits": cost})
+		return a.write("POST", path+"/run", map[string]any{})
 	case "resume", "cancel":
 		return a.write("POST", path+"/"+verb, map[string]any{})
 	}
-	return nil, client.Invalid("使用 workflow plan|quote|run|status|resume|cancel")
+	return nil, client.Invalid("使用 workflow plan|run|status|resume|cancel")
 }

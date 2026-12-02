@@ -206,3 +206,34 @@ func TestDownloadResumesAndRefusesOverwrite(t *testing.T) {
 		t.Fatal("overwrote existing content")
 	}
 }
+
+func TestGenerationDirectSubmitWithoutQuoteOrBudget(t *testing.T) {
+	calls := 0
+	app := testApp(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/api/external/generations" {
+			t.Errorf("unexpected endpoint %s", r.URL.Path)
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		if body["nodeId"] != "node1" || body["canvasId"] != "canvas1" || body["quoteId"] != nil || body["maxChargeMicrocredits"] != nil {
+			t.Errorf("body: %+v", body)
+		}
+		okResponse(w, map[string]any{"taskId": "task1"})
+	})
+	app.args.Words = []string{"generation", "submit"}
+	app.args.Flags["node"] = "node1"
+	app.canvas = "canvas1"
+	if _, err := app.generationCommand(); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls=%d", calls)
+	}
+	app.args.Words = []string{"generation", "quote"}
+	if _, err := app.generationCommand(); err == nil {
+		t.Fatal("retired quote command accepted")
+	}
+}

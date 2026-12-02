@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 121
+const CurrentSchemaVersion int64 = 122
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -450,10 +450,11 @@ var schemaMigrations = []migration{
 	{version: 121, name: "external_authoring_workflows", checksum: "sha256:external-authoring-workflows-v121", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.AuthoringWorkflow{}, &model.AuthoringWorkflowItem{}, &model.ExternalUploadSession{})
 	}},
+	{version: 122, name: "external_direct_generation", checksum: "sha256:external-direct-generation-v122", apply: migrateExternalDirectGeneration},
 }
 
 func migrateExternalAuthoring(tx *gorm.DB) error {
-	return tx.AutoMigrate(&model.ExternalAuthChallenge{}, &model.ExternalClientGrant{}, &model.ExternalClientToken{}, &model.ExternalAuthExchange{}, &model.AuthoringOperation{}, &model.CanvasObjectKey{}, &model.ExternalUploadSession{}, &model.ExternalUploadChunk{}, &model.AuthoringQuote{}, &model.AuthoringGeneration{})
+	return tx.AutoMigrate(&model.ExternalAuthChallenge{}, &model.ExternalClientGrant{}, &model.ExternalClientToken{}, &model.ExternalAuthExchange{}, &model.AuthoringOperation{}, &model.CanvasObjectKey{}, &model.ExternalUploadSession{}, &model.ExternalUploadChunk{}, &model.AuthoringGeneration{})
 }
 
 func migrateRedeemBatchLimitsAndCapabilityPools(tx *gorm.DB) error {
@@ -1700,4 +1701,30 @@ func migrateDramaSegmentRevision(tx *gorm.DB) error {
 		return err
 	}
 	return tx.Model(&model.DramaJob{}).Where("status IN ?", []string{"queued", "running"}).Updates(map[string]any{"status": "canceled", "error": "任务合同升级，原任务保留，需人工核对", "finished_at": time.Now()}).Error
+}
+
+// Old planned workflows contain quote identities and cannot be dispatched under the new contract.
+func migrateExternalDirectGeneration(tx *gorm.DB) error {
+	if tx.Migrator().HasIndex("authoring_generations", "idx_authoring_generations_quote_id") {
+		if err := tx.Migrator().DropIndex("authoring_generations", "idx_authoring_generations_quote_id"); err != nil {
+			return err
+		}
+	}
+	if err := tx.Model(&model.AuthoringWorkflowItem{}).Where("task_id = ? AND status IN ?", "", []string{"pending", "submitting", "uncertain", "waiting_approval"}).Updates(map[string]any{"status": "blocked", "reason": "contract_changed"}).Error; err != nil {
+		return err
+	}
+	// Identifiers are fixed migration constants; native DROP COLUMN preserves unrelated indexes.
+	for _, c := range []struct{ table, field string }{
+		{"authoring_generations", "quote_id"}, {"authoring_workflow_items", "quote_id"}, {"authoring_workflow_items", "max_charge_microcredits"}, {"authoring_workflows", "max_charge_microcredits"}, {"authoring_workflows", "estimated_microcredits"},
+	} {
+		if tx.Migrator().HasColumn(c.table, c.field) {
+			if err := tx.Exec(fmt.Sprintf("ALTER TABLE %s DROP COLUMN %s", c.table, c.field)).Error; err != nil {
+				return err
+			}
+		}
+	}
+	if err := tx.Migrator().DropTable("authoring_quotes"); err != nil {
+		return err
+	}
+	return tx.AutoMigrate(&model.AuthoringGeneration{}, &model.AuthoringWorkflow{}, &model.AuthoringWorkflowItem{})
 }

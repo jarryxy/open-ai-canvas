@@ -19,7 +19,7 @@ import (
 	"yingce/backend/internal/kernel"
 )
 
-const ContractVersion = "external-authoring/1"
+const ContractVersion = "external-authoring/2"
 
 type Position struct {
 	X float64 `json:"x"`
@@ -121,8 +121,8 @@ func ValidateSpec(spec *contract.GenerationSpec) error {
 	if err := spec.Validate(); err != nil {
 		return kernel.BadAuthRequest(err.Error())
 	}
-	if spec.ModelSelection != nil && spec.ModelSelection.Kind != "logical" {
-		return kernel.BadAuthRequest("外部创作仅支持托管逻辑模型")
+	if spec.ModelSelection != nil && spec.ModelSelection.Kind != "channel" {
+		return kernel.BadAuthRequest("外部创作仅支持系统渠道模型")
 	}
 	for _, ref := range spec.ReferenceBindings {
 		if ref.TransientID != "" {

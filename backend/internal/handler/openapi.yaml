@@ -64,8 +64,8 @@ paths:
   /external/workflows/plans:
     post:
       tags: [external]
-      summary: 保存已报价任务的依赖计划
-      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      summary: 保存画布节点的依赖计划
+      description: 按画布节点保存草稿指纹；依赖结果回写后解析 latest 引用，恢复继续原操作和任务身份。
       security:
         - externalBearer: []
       requestBody:
@@ -80,7 +80,7 @@ paths:
     get:
       tags: [external]
       summary: 读取工作流和逐项状态
-      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      description: 按画布节点保存草稿指纹；依赖结果回写后解析 latest 引用，恢复继续原操作和任务身份。
       security:
         - externalBearer: []
       parameters:
@@ -92,7 +92,7 @@ paths:
     post:
       tags: [external]
       summary: 在总费用上限内启动工作流
-      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      description: 按画布节点保存草稿指纹；依赖结果回写后解析 latest 引用，恢复继续原操作和任务身份。
       security:
         - externalBearer: []
       parameters:
@@ -109,7 +109,7 @@ paths:
     post:
       tags: [external]
       summary: 恢复原工作流及任务身份
-      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      description: 按画布节点保存草稿指纹；依赖结果回写后解析 latest 引用，恢复继续原操作和任务身份。
       security:
         - externalBearer: []
       parameters:
@@ -126,7 +126,7 @@ paths:
     post:
       tags: [external]
       summary: 请求取消工作流
-      description: 仅支持已冻结报价的依赖排序，不支持未生成输出绑定；恢复继续原操作和任务身份。
+      description: 按画布节点保存草稿指纹；依赖结果回写后解析 latest 引用，恢复继续原操作和任务身份。
       security:
         - externalBearer: []
       parameters:
@@ -280,7 +280,7 @@ paths:
     get:
       tags: [external]
       summary: 查询外部创作合同与限额
-      description: contractVersion 为 external-authoring/1；未实现功能明确禁用。
+      description: contractVersion 为 external-authoring/2；未实现功能明确禁用。
       security:
         - externalBearer: []
       responses:
@@ -289,8 +289,8 @@ paths:
   /external/models:
     get:
       tags: [external]
-      summary: 查询有效逻辑模型
-      description: mode 可选 text、image、video、audio；不返回渠道密钥。
+      summary: 查询系统渠道模型
+      description: 与网页共用系统渠道目录；mode 可选 image、video、audio，仅按能力类型筛选。返回模型 id、modelSelection、能力规格和价格，不返回渠道密钥。
       security:
         - externalBearer: []
       responses:
@@ -299,7 +299,7 @@ paths:
   /external/models/{id}:
     get:
       tags: [external]
-      summary: 读取逻辑模型能力
+      summary: 读取系统渠道模型能力
       description: 按账号模型权限过滤。
       security:
         - externalBearer: []
@@ -557,26 +557,11 @@ paths:
         "206":
           description: Range 部分内容
         default: { $ref: "#/components/responses/Error" }
-  /external/generation/quotes:
-    post:
-      tags: [external]
-      summary: 冻结输入参考和报价
-      description: 只接受画布内托管逻辑模型草稿；返回 quoteId、有效期和整数微积分字符串。
-      security:
-        - externalBearer: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/ExternalQuoteRequest" }
-      responses:
-        "200": { $ref: "#/components/responses/Envelope" }
-        default: { $ref: "#/components/responses/Error" }
   /external/generations:
     post:
       tags: [external]
       summary: 在费用上限内幂等受理任务
-      description: operation、quote、任务、账单及节点绑定在准入事务中落库；同 quote 只生成一个任务。
+      description: 直接读取系统渠道模型草稿，operation、任务、账单及节点绑定在准入事务中落库；同 operation 只生成一个任务。
       security:
         - externalBearer: []
       requestBody:
@@ -6085,10 +6070,11 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [key, quoteId, dependsOn]
+            required: [key, canvasId, nodeId, dependsOn]
             properties:
               key: { type: string }
-              quoteId: { type: string }
+              canvasId: { type: string }
+              nodeId: { type: string }
               dependsOn: { type: array, items: { type: string } }
     ExternalWorkflowAction:
       type: object
@@ -6096,7 +6082,6 @@ components:
       required: [operationId]
       properties:
         operationId: { type: string }
-        maxChargeMicrocredits: { type: string, pattern: '^[0-9]+$' }
     ExternalObjectInput:
       {"type":"object","additionalProperties":true}
     ExternalOperationInput:
@@ -6121,10 +6106,8 @@ components:
       {"type":"object","additionalProperties":false,"required":["operationId","resourceId","key"],"properties":{"operationId":{"type":"string"},"resourceId":{"type":"string"},"key":{"type":"string"},"title":{"type":"string"},"position":{"type":"object","additionalProperties":true}}}
     ExternalUploadRequest:
       {"type":"object","additionalProperties":false,"required":["operationId","fileName","kind","size","sha256"],"properties":{"operationId":{"type":"string"},"canvasId":{"type":"string"},"fileName":{"type":"string"},"kind":{"type":"string","enum":["image","video","audio"]},"size":{"type":"integer","format":"int64","minimum":1},"sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"}}}
-    ExternalQuoteRequest:
-      {"type":"object","additionalProperties":false,"required":["canvasId"],"properties":{"operationId":{"type":"string"},"canvasId":{"type":"string"},"nodeId":{"type":"string"},"key":{"type":"string"}}}
     ExternalSubmitRequest:
-      {"type":"object","additionalProperties":false,"required":["operationId","quoteId","maxChargeMicrocredits"],"properties":{"operationId":{"type":"string"},"quoteId":{"type":"string"},"maxChargeMicrocredits":{"type":"string","pattern":"^[0-9]+$","description":"整数微积分十进制字符串；不能使用 JSON 浮点数。"}}}
+      {"type": "object", "additionalProperties": false, "required": ["operationId", "canvasId"], "oneOf": [{"required": ["nodeId"]}, {"required": ["key"]}], "properties": {"operationId": {"type": "string"}, "canvasId": {"type": "string"}, "nodeId": {"type": "string"}, "key": {"type": "string"}, "maxChargeMicrocredits": {"type": "string"}}}
     ExternalDramaCreate:
       {"type":"object","additionalProperties":false,"required":["operationId","input"],"properties":{"operationId":{"type":"string"},"input":{"type":"object","required":["name","chapters"],"properties":{"name":{"type":"string"},"start":{"type":"boolean","enum":[false]},"sourceFormat":{"type":"string","enum":["novel","script","storyboard"]},"chapters":{"type":"array","minItems":1,"items":{"type":"object","required":["text"],"properties":{"title":{"type":"string"},"text":{"type":"string"}}}},"settings":{"type":"object","additionalProperties":true},"budgetMicrocredits":{"type":"integer","format":"int64","minimum":0},"episodeMode":{"type":"string"},"selectedChapters":{"type":"array","items":{"type":"integer"}},"draft":{"type":"object","additionalProperties":true}}}}}
     ExternalDramaCommand:

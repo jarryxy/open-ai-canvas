@@ -194,43 +194,32 @@ func (a *App) generationCommand() (any, error) {
 		return nil, err
 	}
 	switch a.args.word(1) {
-	case "quote":
+	case "submit":
 		if body["canvasId"] == nil {
-			canvas, e := a.requireCanvas()
+			id, e := a.requireCanvas()
 			if e != nil {
 				return nil, e
 			}
-			body["canvasId"] = canvas
+			body["canvasId"] = id
 		}
-		for k, f := range map[string]string{"node": "nodeId", "key": "key"} {
-			if a.args.flag(k) != "" {
-				body[f] = a.args.flag(k)
+		for flag, field := range map[string]string{"node": "nodeId", "key": "key"} {
+			if v := a.args.flag(flag); v != "" {
+				body[field] = v
 			}
 		}
-		if body["nodeId"] == nil && body["key"] == nil {
-			return nil, client.Invalid("报价需 --node 或 --key")
+		if (body["nodeId"] == nil) == (body["key"] == nil) {
+			return nil, client.Invalid("提交需 --node 或 --key，二选一")
 		}
-		return a.write("POST", "/api/external/generation/quotes", body)
-	case "submit":
-		quote := a.args.flag("quote-id")
-		if quote == "" {
-			if q, ok := body["quoteId"].(string); ok {
-				quote = q
+		if v := a.args.flag("max-cost"); v != "" {
+			cost, e := microcredits(v)
+			if e != nil {
+				return nil, e
 			}
+			body["maxChargeMicrocredits"] = cost
 		}
-		if quote == "" {
-			return nil, client.Invalid("需要 --quote-id")
-		}
-		if a.args.flag("max-cost") == "" {
-			return nil, client.Invalid("需要明确 --max-cost 积分授权")
-		}
-		cost, e := microcredits(a.args.flag("max-cost"))
-		if e != nil {
-			return nil, e
-		}
-		return a.write("POST", "/api/external/generations", map[string]any{"quoteId": quote, "maxChargeMicrocredits": cost})
+		return a.write("POST", "/api/external/generations", body)
 	}
-	return nil, client.Invalid("使用 generation quote|submit")
+	return nil, client.Invalid("使用 generation submit")
 }
 func (a *App) taskCommand() (any, error) {
 	id, err := a.id("node", 2)

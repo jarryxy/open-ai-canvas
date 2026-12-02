@@ -5,7 +5,7 @@ description: 安装、浏览器授权、画布生成和任务恢复
 
 # 外部创作 CLI
 
-`yingce` 让 Codex 等外部 Agent 使用影策的画布、素材和任务服务。CLI 不调用另一套 LLM；Agent 编写内容，服务器校验权限、报价、持久化与生成。当前服务合同为 `external-authoring/1`，支持个人空间。团队授权、短剧收费放行、制作台正文双向同步和世界引擎导出尚未开放。
+`yingce` 让 Codex 等外部 Agent 使用影策的画布、素材和任务服务。CLI 不调用另一套 LLM；Agent 编写内容，服务器校验权限、计费、持久化与生成。当前服务合同为 `external-authoring/2`，支持个人空间。团队授权、短剧收费放行、制作台正文双向同步和世界引擎导出尚未开放。
 
 ## 安装与可用性检查
 
@@ -81,7 +81,7 @@ yingce node list --json
     "version": 1,
     "mode": "image",
     "prompt": "雨夜街头，人物撑伞回望",
-    "modelSelection": { "kind": "logical", "logicalModelId": "MODEL_ID" },
+    "modelSelection": { "kind": "channel", "channelId": "CHANNEL_ID", "modelKey": "MODEL_KEY" },
     "textInputMode": "prompt-only",
     "referenceBindings": []
   }
@@ -90,17 +90,16 @@ yingce node list --json
 
 先用 `model list --mode image` 和 `model describe MODEL_ID` 确认真实选项。上传素材返回 resourceId 与节点；把素材写入 generationSpec.referenceBindings 后才会成为生成参考，上传本身不自动改变其他节点的参考关系。`node update` 使用原 hash 或字段值防止覆盖网页改稿；`node connect/disconnect/arrange` 只操作明确对象。删除后不能复用同一稳定 key，改用新 key 创建新版。
 
-## 报价、提交与恢复
+## 直接提交与恢复
 
 ```bash
-yingce generation quote --key shots/01/image --json
-yingce generation submit --quote-id QUOTE_ID --max-cost 12.50 --json
+yingce generation submit --key shots/01/image --json
 yingce task wait TASK_ID --timeout 180s --json
 yingce task show TASK_ID --json
 yingce asset download RESOURCE_ID --output ./out/image.png
 ```
 
-`--max-cost` 为积分，最多六位小数；传给服务器的是整数微积分字符串。报价冻结模型、草稿、参考和价格。提交前发生变化、报价过期或上限不足时返回错误，不自动提高预算。submit 成功仅代表任务受理，任务完成与画布回写还需查询。
+提交直接读取节点草稿，使用当前系统渠道模型与价格冻结费用，不需要报价单。可选 `--max-cost` 为单次积分上限，最多六位小数；不传时按服务端当前计费规则执行。提交过程中草稿、参考或价格发生变化时返回冲突。submit 成功仅代表任务受理，任务完成与画布回写还需查询。
 
 | 现象 | 操作 |
 | --- | --- |
@@ -136,4 +135,6 @@ yingce drama export --drama PROJECT_ID --episode EPISODE_ID \
 
 `media tools` 先检查本机 ffmpeg/ffprobe 是否真正可执行；`media probe/frames/compose` 只使用明确的本地文件和受约束参数，不接受远程任意命令。本地 compose 只支持编码兼容输入的流复制合并，不能代替世界引擎渲染。
 
-工作流只支持已冻结 quote 的依赖排序，最多 100 项。resume 继续使用原 operation 和 task，价格/草稿变化进入待重新批准。尚未生成的上游产物不能在计划中伪装成已有下游参考；当前不支持自动把未知产物绑定进下游报价。完整阶段边界以 capabilities 和详细设计的实施状态为准。
+工作流计划使用 `items: [{key, canvasId, nodeId, dependsOn}]`，最多 100 项，保存节点草稿指纹，不创建报价或收费。`workflow run ID` 直接启动，无需报价和预算确认。依赖成功且结果回写完成后，下游按已有 referenceBindings 的 latest 规则解析产物。草稿变化时停止该步骤并要求重新规划；resume 保留原 operation 和 task 身份，不重复生成。完整阶段边界以 capabilities 和详细设计的实施状态为准。
+
+模型列表与网页共用系统渠道目录。`model list --mode video` 只筛选能力类型；参考素材要求在提交时校验。将条目的 `modelSelection` 原样写入生成草稿，`model describe` 使用条目的 `id`。CLI 与后端须配套升级；旧报价命令、报价 ID 不再接受。

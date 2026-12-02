@@ -70,11 +70,7 @@ func TestExternalWritebackBindsGeneratedAssetAndAllowsOrdinarySave(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	quote, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: canvasID, NodeID: nodeID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	submission, err := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "generate-replacement", QuoteID: quote.ID, MaxChargeMicrocredits: quote.MaxChargeMicrocredits})
+	submission, err := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "generate-replacement", CanvasID: canvasID, NodeID: nodeID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,11 +173,7 @@ func TestExternalWritebackRejectsUnreadyOrMismatchedMedia(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			s, db, p, c, n := externalGenerationFixture(t)
 			ctx := context.Background()
-			q, err := s.ExternalGenerationQuote(ctx, p, ExternalQuoteRequest{CanvasID: c, NodeID: n})
-			if err != nil {
-				t.Fatal(err)
-			}
-			r, err := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "bad-output", QuoteID: q.ID, MaxChargeMicrocredits: q.MaxChargeMicrocredits})
+			r, err := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: "bad-output", CanvasID: c, NodeID: n})
 			if err != nil {
 				t.Fatal(err)
 			}

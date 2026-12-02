@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"math"
-	"strconv"
 	"time"
 
 	"gorm.io/gorm"
@@ -17,7 +15,8 @@ import (
 
 type ExternalWorkflowPlanItem struct {
 	Key       string   `json:"key"`
-	QuoteID   string   `json:"quoteId"`
+	CanvasID  string   `json:"canvasId"`
+	NodeID    string   `json:"nodeId"`
 	DependsOn []string `json:"dependsOn"`
 }
 type ExternalWorkflowPlanRequest struct {
@@ -25,33 +24,30 @@ type ExternalWorkflowPlanRequest struct {
 	Items       []ExternalWorkflowPlanItem `json:"items"`
 }
 type ExternalWorkflowActionRequest struct {
-	OperationID           string `json:"operationId"`
-	MaxChargeMicrocredits string `json:"maxChargeMicrocredits,omitempty"`
+	OperationID string `json:"operationId"`
 }
 type ExternalWorkflowItemView struct {
-	Key                   string   `json:"key"`
-	QuoteID               string   `json:"quoteId"`
-	DependsOn             []string `json:"dependsOn"`
-	Status                string   `json:"status"`
-	OperationID           string   `json:"operationId"`
-	TaskID                string   `json:"taskId,omitempty"`
-	Reason                string   `json:"reason,omitempty"`
-	MaxChargeMicrocredits string   `json:"maxChargeMicrocredits"`
+	Key         string   `json:"key"`
+	CanvasID    string   `json:"canvasId"`
+	NodeID      string   `json:"nodeId"`
+	DependsOn   []string `json:"dependsOn"`
+	Status      string   `json:"status"`
+	OperationID string   `json:"operationId"`
+	TaskID      string   `json:"taskId,omitempty"`
+	Reason      string   `json:"reason,omitempty"`
 }
 type ExternalWorkflowView struct {
-	ID                    string                     `json:"id"`
-	Status                string                     `json:"status"`
-	EstimatedMicrocredits string                     `json:"estimatedMicrocredits"`
-	MaxChargeMicrocredits string                     `json:"maxChargeMicrocredits"`
-	Items                 []ExternalWorkflowItemView `json:"items"`
+	ID     string                     `json:"id"`
+	Status string                     `json:"status"`
+	Items  []ExternalWorkflowItemView `json:"items"`
 }
 
 func externalWorkflowView(row *model.AuthoringWorkflow, items []model.AuthoringWorkflowItem) ExternalWorkflowView {
-	v := ExternalWorkflowView{ID: row.ID, Status: row.Status, EstimatedMicrocredits: strconv.FormatInt(row.EstimatedMicrocredits, 10), MaxChargeMicrocredits: strconv.FormatInt(row.MaxChargeMicrocredits, 10), Items: []ExternalWorkflowItemView{}}
+	v := ExternalWorkflowView{ID: row.ID, Status: row.Status, Items: []ExternalWorkflowItemView{}}
 	for _, i := range items {
 		deps := []string{}
 		_ = json.Unmarshal([]byte(i.DependsJSON), &deps)
-		v.Items = append(v.Items, ExternalWorkflowItemView{Key: i.Key, QuoteID: i.QuoteID, DependsOn: deps, Status: i.Status, OperationID: i.OperationID, TaskID: i.TaskID, Reason: i.Reason, MaxChargeMicrocredits: strconv.FormatInt(i.MaxChargeMicrocredits, 10)})
+		v.Items = append(v.Items, ExternalWorkflowItemView{Key: i.Key, CanvasID: i.CanvasID, NodeID: i.NodeID, DependsOn: deps, Status: i.Status, OperationID: i.OperationID, TaskID: i.TaskID, Reason: i.Reason})
 	}
 	return v
 }
@@ -63,17 +59,17 @@ func validateExternalWorkflow(req ExternalWorkflowPlanRequest) error {
 		return kernel.BadAuthRequest("工作流必须包含 1–100 项")
 	}
 	byKey := map[string]ExternalWorkflowPlanItem{}
-	quotes := map[string]bool{}
+	nodes := map[string]bool{}
 	for _, item := range req.Items {
 		key, err := authoring.NormalizeKey(item.Key)
 		if err != nil || key != item.Key {
 			return kernel.BadAuthRequest("工作流 key 必须是规范化稳定 key")
 		}
-		if _, exists := byKey[item.Key]; exists || quotes[item.QuoteID] || item.QuoteID == "" {
-			return kernel.BadAuthRequest("工作流 key 和 quoteId 必须有效且唯一")
+		if _, exists := byKey[item.Key]; exists || nodes[item.CanvasID+":"+item.NodeID] || item.CanvasID == "" || item.NodeID == "" {
+			return kernel.BadAuthRequest("工作流 key 和画布节点必须有效且唯一")
 		}
 		byKey[item.Key] = item
-		quotes[item.QuoteID] = true
+		nodes[item.CanvasID+":"+item.NodeID] = true
 	}
 	states := map[string]int{}
 	var visit func(string) error
@@ -154,27 +150,23 @@ func (s *Service) ExternalPlanWorkflow(ctx context.Context, p *ExternalPrincipal
 		row := model.AuthoringWorkflow{ID: kernel.NewID(), UserID: p.UserID, GrantID: p.GrantID, ClientID: p.ClientID, Status: "planned"}
 		items := make([]model.AuthoringWorkflowItem, 0, len(req.Items))
 		for _, item := range req.Items {
-			q, err := tx.AuthoringQuote(p.UserID, item.QuoteID)
+			for _, scope := range []string{"generation.submit", "canvas.write"} {
+				if err := s.ExternalAuthorizeRepository(ctx, tx, p, scope, item.CanvasID); err != nil {
+					return err
+				}
+			}
+			project, err := tx.CanvasProjectForUser(p.UserID, item.CanvasID)
 			if err != nil {
-				return externalNotFound(err)
-			}
-			if q.GrantID != p.GrantID {
-				return kernel.Forbidden("工作流必须使用当前客户端授权创建的报价")
-			}
-			if err := s.ExternalAuthorizeRepository(ctx, tx, p, "generation.submit", q.CanvasID); err != nil {
 				return err
 			}
-			if err := s.ExternalAuthorizeRepository(ctx, tx, p, "canvas.write", q.CanvasID); err != nil {
+			spec, err := externalNodeSpec(project, item.NodeID)
+			if err != nil {
 				return err
 			}
-			if !q.ExpiresAt.After(time.Now()) || q.TaskID != "" {
-				return authoring.Conflict("quote_expired", "工作流报价已过期或已使用，请重新规划")
+			if err = spec.Validate(); err != nil {
+				return err
 			}
-			if q.AmountMicrocredits < 0 || row.EstimatedMicrocredits > math.MaxInt64-q.AmountMicrocredits {
-				return kernel.BadAuthRequest("工作流费用超出范围")
-			}
-			row.EstimatedMicrocredits += q.AmountMicrocredits
-			items = append(items, model.AuthoringWorkflowItem{WorkflowID: row.ID, Key: item.Key, QuoteID: q.ID, CanvasID: q.CanvasID, DependsJSON: string(authoring.Raw(item.DependsOn)), MaxChargeMicrocredits: q.AmountMicrocredits, OperationID: "wf_" + authoring.Hash([]string{row.ID, item.Key}), Status: "pending"})
+			items = append(items, model.AuthoringWorkflowItem{WorkflowID: row.ID, Key: item.Key, CanvasID: item.CanvasID, NodeID: item.NodeID, SpecHash: creationHash(spec), DependsJSON: string(authoring.Raw(item.DependsOn)), OperationID: "wf_" + authoring.Hash([]string{row.ID, item.Key}), Status: "pending"})
 		}
 		if err := tx.Create(&row); err != nil {
 			return err
@@ -252,24 +244,16 @@ func (s *Service) ExternalWorkflowAction(ctx context.Context, p *ExternalPrincip
 		}
 		switch action {
 		case "run":
-			limit, err := strconv.ParseInt(req.MaxChargeMicrocredits, 10, 64)
-			if err != nil || limit < 0 || strconv.FormatInt(limit, 10) != req.MaxChargeMicrocredits {
-				return kernel.BadAuthRequest("费用上限必须是非负微积分整数字符串")
-			}
 			if row.Status != "planned" {
 				return authoring.Conflict("workflow_conflict", "工作流已启动，请恢复原任务")
 			}
-			if row.EstimatedMicrocredits > limit {
-				return authoring.Conflict("cost_limit_exceeded", "工作流报价总额超过预算")
-			}
-			row.MaxChargeMicrocredits = limit
 			row.Status = "running"
 		case "resume":
 			if row.Status == "planned" {
-				return authoring.Conflict("cost_approval_required", "工作流尚未批准预算，请先 run")
+				return authoring.Conflict("workflow_not_started", "工作流尚未启动，请先 run")
 			}
 			if row.Status == "waiting_approval" {
-				return authoring.Conflict("quote_expired", "报价或输入已变化，请检查原任务后显式重新规划未开始项")
+				return authoring.Conflict("workflow_conflict", "输入或模型状态已变化，请检查原任务后显式重新规划未开始项")
 			}
 		case "cancel":
 			if row.Status != "succeeded" && row.Status != "failed" && row.Status != "cancelled" {
@@ -286,7 +270,7 @@ func (s *Service) ExternalWorkflowAction(ctx context.Context, p *ExternalPrincip
 }
 
 // ResumeExternalWorkflows resumes the same item operation identities. Unknown admission
-// replays only its original quote and operation; it never invents a new paid attempt.
+// replays only its original node and operation; it never invents a new paid attempt.
 func (s *Service) ResumeExternalWorkflows(ctx context.Context, limit int) error {
 	if limit < 1 || limit > 100 {
 		limit = 20
@@ -349,7 +333,18 @@ func (s *Service) resumeExternalWorkflow(ctx context.Context, row model.Authorin
 			}
 			switch task.Status {
 			case model.TaskStatusSucceeded:
-				item.Status = "succeeded"
+				result, e := s.ExternalTask(ctx, p, item.TaskID)
+				if e != nil {
+					return e
+				}
+				if result.WritebackState == "applied" {
+					item.Status = "succeeded"
+				} else if result.WritebackState == "detached" {
+					item.Status = "failed"
+					item.Reason = "writeback_detached"
+				} else {
+					item.Status = "running"
+				}
 			case model.TaskStatusFailed:
 				item.Status = "failed"
 			case model.TaskStatusCancelled:
@@ -408,7 +403,7 @@ func (s *Service) resumeExternalWorkflow(ctx context.Context, row model.Authorin
 					if err := s.repo.UpdateAuthoringWorkflowItem(row.UserID, owner, item); err != nil {
 						return err
 					}
-					receipt, submitErr := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: item.OperationID, QuoteID: item.QuoteID, MaxChargeMicrocredits: strconv.FormatInt(item.MaxChargeMicrocredits, 10)})
+					receipt, submitErr := s.ExternalGenerationSubmit(ctx, p, ExternalSubmitRequest{OperationID: item.OperationID, CanvasID: item.CanvasID, NodeID: item.NodeID, ExpectedSpecHash: item.SpecHash})
 					if submitErr == nil {
 						item.TaskID = receipt.TaskID
 						item.Status = "running"

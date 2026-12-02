@@ -375,7 +375,6 @@ func migrations() []tableMigration {
 		migrateTable[model.CanvasObjectKey]("canvas_object_keys"),
 		migrateTable[model.ExternalUploadSession]("external_upload_sessions"),
 		migrateTable[model.ExternalUploadChunk]("external_upload_chunks"),
-		migrateTable[model.AuthoringQuote]("authoring_quotes"),
 		migrateTable[model.AuthoringGeneration]("authoring_generations"),
 		migrateTable[model.AuthoringWorkflow]("authoring_workflows"),
 		migrateTable[model.AuthoringWorkflowItem]("authoring_workflow_items"),

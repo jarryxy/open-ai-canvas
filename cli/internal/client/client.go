@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-const Contract = "external-authoring/1"
+const Contract = "external-authoring/2"
 
 type Error struct {
 	Code           int    `json:"code"`

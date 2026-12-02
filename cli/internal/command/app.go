@@ -23,7 +23,7 @@ type args struct {
 }
 
 var boolFlags = map[string]bool{"json": true, "non-interactive": true, "allow-local-http": true, "no-browser": true, "no-wait": true, "local-only": true, "help": true}
-var valueFlags = map[string]bool{"profile": true, "server": true, "space": true, "canvas": true, "timeout": true, "input-file": true, "operation-id": true, "credential-store": true, "scopes": true, "device-label": true, "title": true, "project": true, "drama": true, "key": true, "type": true, "node": true, "expected-hash": true, "source": true, "target": true, "connection": true, "output": true, "mode": true, "cursor": true, "limit": true, "quote-id": true, "max-cost": true, "poll-interval": true, "kind": true, "prompt-file": true, "older-than": true, "format": true, "episode": true, "fps": true, "max-frames": true, "resolution-file": true}
+var valueFlags = map[string]bool{"profile": true, "server": true, "space": true, "canvas": true, "timeout": true, "input-file": true, "operation-id": true, "credential-store": true, "scopes": true, "device-label": true, "title": true, "project": true, "drama": true, "key": true, "type": true, "node": true, "expected-hash": true, "source": true, "target": true, "connection": true, "output": true, "mode": true, "cursor": true, "limit": true, "max-cost": true, "poll-interval": true, "kind": true, "prompt-file": true, "older-than": true, "format": true, "episode": true, "fps": true, "max-frames": true, "resolution-file": true}
 
 func parse(argv []string) (args, error) {
 	a := args{Flags: map[string]string{}}
@@ -431,15 +431,15 @@ func microcredits(raw string) (string, error) {
 
 func help() any {
 	return map[string]any{
-		"commands":    []string{"version", "doctor", "schema", "capabilities", "auth login|wait|status|logout|grants list|grants revoke", "workspace bind|show", "canvas list|create|show|use", "node list|show|create|update|delete|connections|connect|disconnect|arrange", "asset upload|list|download", "model list|describe", "generation quote|submit", "task show|wait|cancel", "operation show|list|resume", "state prune", "drama init|list|status|pause|export|diff|pull|push", "drama episode|cast|chapter|shot list|show", "drama cast create|update", "drama episode|chapter update", "workflow plan|quote|run|status|resume|cancel", "media tools|probe|frames|compose"},
+		"commands":    []string{"version", "doctor", "schema", "capabilities", "auth login|wait|status|logout|grants list|grants revoke", "workspace bind|show", "canvas list|create|show|use", "node list|show|create|update|delete|connections|connect|disconnect|arrange", "asset upload|list|download", "model list|describe", "generation submit", "task show|wait|cancel", "operation show|list|resume", "state prune", "drama init|list|status|pause|export|diff|pull|push", "drama episode|cast|chapter|shot list|show", "drama cast create|update", "drama episode|chapter update", "workflow plan|run|status|resume|cancel", "media tools|probe|frames|compose"},
 		"globalFlags": []string{"--server HTTPS_ORIGIN", "--profile NAME", "--canvas ID", "--json", "--non-interactive", "--timeout 180s", "--allow-local-http"},
 		"auth":        "auth login --server ORIGIN [--credential-store file] [--no-browser] [--no-wait]",
 		"write":       "--input-file JSON --operation-id ID (optional; stored before sending)",
-		"generation":  "generation quote --node ID; generation submit --quote-id ID --max-cost POINTS",
+		"generation":  "generation submit --node ID [--max-cost POINTS]",
 		"sync":        "drama diff|push|pull uses syncMode=canvas text-file entries; no implicit remote deletes",
-		"scope":       "个人空间；短剧只读和草稿操作；工作流只支持已冻结报价的依赖排序；不开放计费 release 和预演导出",
+		"scope":       "个人空间；短剧只读和草稿操作；工作流按节点草稿和依赖直接提交；不开放计费 release 和预演导出",
 	}
 }
 func schema() any {
-	return map[string]any{"schemaVersion": 1, "contractVersion": client.Contract, "nodeCreate": map[string]any{"kind": "node.create", "key": "shots/01/image", "nodeType": "image", "title": "第一镜", "generationSpec": map[string]any{"version": 1, "mode": "image", "prompt": "雨夜街头", "modelSelection": map[string]string{"kind": "logical", "logicalModelId": "从 model list 选择"}}}, "nodeUpdate": map[string]any{"nodeId": "ID", "patch": map[string]any{"title": "新标题"}, "expectedFields": map[string]any{"title": "原标题"}}, "generationSubmit": map[string]string{"operationId": "op_...", "quoteId": "quote_...", "maxChargeMicrocredits": "12500000"}, "note": "模型选项与动作以 capabilities/model describe 返回为准；schema 示例不是默认生成参数"}
+	return map[string]any{"schemaVersion": 1, "contractVersion": client.Contract, "nodeCreate": map[string]any{"kind": "node.create", "key": "shots/01/image", "nodeType": "image", "title": "第一镜", "generationSpec": map[string]any{"version": 1, "mode": "image", "prompt": "雨夜街头", "modelSelection": map[string]string{"kind": "channel", "channelId": "从 model list 选择", "modelKey": "从 model list 选择"}}}, "nodeUpdate": map[string]any{"nodeId": "ID", "patch": map[string]any{"title": "新标题"}, "expectedFields": map[string]any{"title": "原标题"}}, "generationSubmit": map[string]string{"operationId": "op_...", "canvasId": "CANVAS_ID", "nodeId": "NODE_ID"}, "note": "模型选项与动作以 capabilities/model describe 返回为准；schema 示例不是默认生成参数"}
 }

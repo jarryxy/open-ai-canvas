@@ -5,7 +5,7 @@ description: 使用影策 yingce CLI 在画布中组织短剧设定、剧本、�
 
 # 影策短剧创作
 
-先运行 `yingce capabilities --json` 与 `yingce --help`。当前发行版支持制作台作品读取、草稿创建和受版本检查的编辑，以及画布文本文件的三方同步；这些是不同入口。不要调用尚未开放的制作台计费 `release`，也不把画布文本同步说成制作台同步。工作流只能排序已经冻结的报价，不能把未来生成素材引用提前定价。
+先运行 `yingce capabilities --json` 与 `yingce --help`。当前发行版支持制作台作品读取、草稿创建和受版本检查的编辑，以及画布文本文件的三方同步；这些是不同入口。不要调用尚未开放的制作台计费 `release`，也不把画布文本同步说成制作台同步。工作流按画布节点和依赖执行，下游在上游结果回写后解析 latest 引用。
 
 ## 创作组织
 
@@ -16,8 +16,8 @@ description: 使用影策 yingce CLI 在画布中组织短剧设定、剧本、�
 1. 先保存设定和本集剧本为文本节点，保留人物关系、事件因果及本集承接。段落拆分服务于实际叙事，不为了填满固定镜头数。
 2. 上传用户已有角色、场景和道具素材。角色名称、服装、发型、道具和场景方位建立明确引用，每个镜头只使用需要的参考。
 3. 每镜明确画面动作、景别、机位、时长、声音与承接关系，再保存图片或视频节点的 `generationSpec`。同一角色跨镜使用同一批准的参考资产。
-4. 逐镜报价并在用户已有授权范围内提交。上游参考未生成时不猜测其 resource ID，不伪造整集固定报价。
-5. 下载并审片，检查动作是否可见、台词与口型、角色身份、时空连续性和片尾动作。重拍先明确改动范围，只改受影响节点，再重新报价；保留已通过素材。
+4. 在用户已有授权范围内直接逐镜提交。上游参考未生成时不猜测其 resource ID，不伪造整集固定报价。
+5. 下载并审片，检查动作是否可见、台词与口型、角色身份、时空连续性和片尾动作。重拍先明确改动范围，只改受影响节点，再提交；保留已通过素材。
 
 ## CLI 使用与恢复
 
@@ -30,8 +30,7 @@ yingce canvas list --json
 yingce workspace bind --canvas CANVAS_ID
 yingce asset upload ./hero.png --key cast/hero/base --json
 yingce node create --input-file ./shot-node.json --json
-yingce generation quote --key shots/01/001/video --json
-yingce generation submit --quote-id QUOTE_ID --max-cost 预算积分 --json
+yingce generation submit --key shots/01/001/video --json
 yingce task wait TASK_ID --timeout 180s --output ./out/E01 --json
 ```
 

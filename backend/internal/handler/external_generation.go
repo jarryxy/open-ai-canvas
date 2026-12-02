@@ -68,25 +68,6 @@ func RegisterExternalGenerationRoutes(api *gin.RouterGroup, svc *service.Service
 		}
 		failService(c, service.NotFound("模型不存在或不可用"))
 	})
-	r.POST("/generation/quotes", func(c *gin.Context) {
-		p, okp := RequireExternalPrincipal(c, svc)
-		if !okp {
-			return
-		}
-		if !enforceRateLimit(c, "external-quote:"+p.UserID, 30, time.Minute) {
-			return
-		}
-		var req service.ExternalQuoteRequest
-		if !externalGenerationBody(c, &req) {
-			return
-		}
-		v, err := svc.ExternalGenerationQuote(c.Request.Context(), p, req)
-		if err != nil {
-			failService(c, err)
-			return
-		}
-		ok(c, v)
-	})
 	r.POST("/generations", func(c *gin.Context) {
 		p, okp := RequireExternalPrincipal(c, svc)
 		if !okp {

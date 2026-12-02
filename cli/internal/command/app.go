@@ -23,6 +23,9 @@ type args struct {
 }
 
 var boolFlags = map[string]bool{"json": true, "non-interactive": true, "allow-local-http": true, "no-browser": true, "no-wait": true, "local-only": true, "help": true}
+
+func init() { valueFlags["x"] = true; valueFlags["y"] = true }
+
 var valueFlags = map[string]bool{"profile": true, "server": true, "space": true, "canvas": true, "timeout": true, "input-file": true, "operation-id": true, "credential-store": true, "scopes": true, "device-label": true, "title": true, "project": true, "drama": true, "key": true, "type": true, "node": true, "expected-hash": true, "source": true, "target": true, "connection": true, "output": true, "mode": true, "cursor": true, "limit": true, "max-cost": true, "poll-interval": true, "kind": true, "prompt-file": true, "older-than": true, "format": true, "episode": true, "fps": true, "max-frames": true, "resolution-file": true}
 
 func parse(argv []string) (args, error) {

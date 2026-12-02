@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,19 +28,40 @@ type uploadView struct {
 	SHA256     string `json:"sha256"`
 }
 type uploadResume struct {
-	OperationID string `json:"operationId"`
-	Server      string `json:"server"`
-	Subject     string `json:"subject"`
-	SHA256      string `json:"sha256"`
-	Size        int64  `json:"size"`
-	FileName    string `json:"fileName"`
-	CanvasID    string `json:"canvasId"`
-	Key         string `json:"key"`
-	Title       string `json:"title"`
-	Kind        string `json:"kind"`
-	UploadID    string `json:"uploadId"`
-	ResourceID  string `json:"resourceId"`
+	Position    *uploadPosition `json:"position,omitempty"`
+	OperationID string          `json:"operationId"`
+	Server      string          `json:"server"`
+	Subject     string          `json:"subject"`
+	SHA256      string          `json:"sha256"`
+	Size        int64           `json:"size"`
+	FileName    string          `json:"fileName"`
+	CanvasID    string          `json:"canvasId"`
+	Key         string          `json:"key"`
+	Title       string          `json:"title"`
+	Kind        string          `json:"kind"`
+	UploadID    string          `json:"uploadId"`
+	ResourceID  string          `json:"resourceId"`
 }
+type uploadPosition struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+}
+
+func parseUploadPosition(x, y string) (*uploadPosition, error) {
+	if x == "" && y == "" {
+		return nil, nil
+	}
+	if x == "" || y == "" {
+		return nil, client.Invalid("--x 与 --y 必须同时提供")
+	}
+	px, ex := strconv.ParseFloat(x, 64)
+	py, ey := strconv.ParseFloat(y, 64)
+	if ex != nil || ey != nil || math.IsNaN(px) || math.IsNaN(py) || math.IsInf(px, 0) || math.IsInf(py, 0) || math.Abs(px) > 1e6 || math.Abs(py) > 1e6 {
+		return nil, client.Invalid("坐标必须是画布范围内的有限数值")
+	}
+	return &uploadPosition{X: px, Y: py}, nil
+}
+
 type resource struct {
 	ID       string `json:"id"`
 	Size     int64  `json:"size"`
@@ -75,6 +97,10 @@ func (a *App) assetCommand() (any, error) {
 }
 
 func (a *App) upload() (any, error) {
+	position, err := parseUploadPosition(a.args.flag("x"), a.args.flag("y"))
+	if err != nil {
+		return nil, err
+	}
 	file := a.args.word(2)
 	if file == "" {
 		return nil, client.Invalid("asset upload 需要本地文件路径")
@@ -136,8 +162,12 @@ func (a *App) upload() (any, error) {
 		title = filepath.Base(file)
 	}
 	r := uploadResume{OperationID: op, Server: a.server, Subject: subject, SHA256: hash, Size: info.Size(), FileName: filepath.Base(file), CanvasID: canvas, Key: key, Title: title, Kind: kind}
+	r.Position = position
 	var old uploadResume
 	if e := a.store.Read(name, &old); e == nil {
+		if (old.Position == nil) != (r.Position == nil) || (old.Position != nil && r.Position != nil && *old.Position != *r.Position) {
+			return nil, &client.Error{Status: 409, Reason: "operation_conflict", Message: "不能为同一上传操作修改坐标", OperationID: op}
+		}
 		if old.Server != r.Server || old.Subject != r.Subject || old.SHA256 != r.SHA256 || old.Size != r.Size || old.CanvasID != r.CanvasID || old.Key != r.Key || old.Kind != r.Kind || old.Title != r.Title {
 			return nil, &client.Error{Status: 409, Reason: "operation_conflict", Message: "不能将不同文件或目标用于同一上传操作", OperationID: op}
 		}
@@ -226,7 +256,11 @@ func (a *App) upload() (any, error) {
 		}
 	}
 	a.args.Flags["operation-id"] = op + "_import"
-	receipt, err := a.write("POST", "/api/external/canvases/"+escape(canvas)+"/imports", map[string]any{"resourceId": r.ResourceID, "key": r.Key, "title": r.Title})
+	body := map[string]any{"resourceId": r.ResourceID, "key": r.Key, "title": r.Title}
+	if r.Position != nil {
+		body["position"] = r.Position
+	}
+	receipt, err := a.write("POST", "/api/external/canvases/"+escape(canvas)+"/imports", body)
 	if err != nil {
 		return nil, err
 	}

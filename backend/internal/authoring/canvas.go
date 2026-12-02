@@ -68,11 +68,12 @@ type Receipt struct {
 }
 type Binding struct{ Key, NodeID string }
 type Plan struct {
-	Operations    []canvas.CanvasOperation
-	Bindings      []Binding
-	DeletedIDs    []string
-	NodeIDs       []string
-	ConnectionIDs []string
+	AutomaticNodeIDs []string
+	Operations       []canvas.CanvasOperation
+	Bindings         []Binding
+	DeletedIDs       []string
+	NodeIDs          []string
+	ConnectionIDs    []string
 }
 
 func Hash(v any) string {
@@ -250,6 +251,9 @@ func Compile(doc map[string]any, req CommandsRequest, keys map[string]string, ne
 				return plan, err
 			}
 			id := newID()
+			if c.Position == nil {
+				plan.AutomaticNodeIDs = append(plan.AutomaticNodeIDs, id)
+			}
 			m := d.CreateMetadata(c.Content)
 			if c.GenerationSpec != nil {
 				m["generationSpec"] = c.GenerationSpec

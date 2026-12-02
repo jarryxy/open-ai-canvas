@@ -356,6 +356,9 @@ func (s *Service) externalApplyCanvasCommands(ctx context.Context, p *ExternalPr
 				plan.Operations[i].Node = authoring.Raw(n)
 			}
 		}
+		if err := authoring.PlaceAutomaticNodes(doc, &plan); err != nil {
+			return err
+		}
 		// Leases and mutation share the canvas row transaction, so an active editor cannot be displaced.
 		proofs := []model.CanvasEditProof{}
 		seen := map[string]bool{}

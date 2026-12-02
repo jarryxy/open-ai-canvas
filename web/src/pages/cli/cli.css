@@ -1,18 +1,15 @@
 .cli-page {
+    height: 100%;
+    overflow-y: auto;
     max-width: 1100px;
     margin: 0 auto;
     padding: 24px 28px 48px;
     color: var(--foreground);
 }
-.cli-back,
 .cli-page a {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-}
-.cli-back {
-    font-size: 13px;
-    color: var(--muted-foreground);
 }
 .cli-hero {
     text-align: center;

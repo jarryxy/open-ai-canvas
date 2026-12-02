@@ -1,7 +1,7 @@
 import { App, Button } from "antd";
 import copy from "copy-to-clipboard";
-import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Copy, Download, KeyRound, Terminal, Workflow } from "lucide-react";
-import { Link, useLocation } from "react-router";
+import { ArrowUpRight, Check, Clapperboard, Copy, Download, KeyRound, Terminal, Workflow } from "lucide-react";
+import { Link } from "react-router";
 import { cliAgentInstruction, cliInstallCommands } from "./install-instructions";
 import "./cli.css";
 
@@ -12,8 +12,6 @@ const cards = [
 
 export default function CliPage() {
     const { message } = App.useApp();
-    const { state } = useLocation();
-    const from = typeof state?.from === "string" && state.from.startsWith("/") && !state.from.startsWith("//") && !state.from.startsWith("/cli") ? state.from : "/";
     const origin = window.location.origin;
     const commands = cliInstallCommands(origin);
     const copyText = async (text: string) => {
@@ -26,10 +24,6 @@ export default function CliPage() {
     };
     return (
         <main className="cli-page">
-            <Link to={from} className="cli-back">
-                <ArrowLeft className="size-4" />
-                返回工作台
-            </Link>
             <div className="cli-hero">
                 <div className="cli-hero-mark">
                     <Terminal aria-hidden />

@@ -7,6 +7,7 @@ import { klingV4Spec } from "./kling-v4-official/protocol.mjs";
 import { manchuangSeedanceSpec } from "./manchuang-seedance/protocol.mjs";
 import { videoOrderSpec } from "./video-order-v1/protocol.mjs";
 import { naonaoVideoSpec } from "./naonao/protocol.mjs";
+import { apimartSpecs } from "./apimart/protocol.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const scopes = ["admin.system-channel", "user.custom-channel", "canvas", "creation", "agent"];
@@ -101,6 +102,7 @@ add(klingV4Spec({ ref, omit, coalesce, addNumbers, multiply, map, filter, eq, ne
 add(manchuangSeedanceSpec({ ref, omit, coalesce, map, filter, eq, gt, len, trim, sorted, bearer, jsonCreate, asyncResponse }));
 add(videoOrderSpec({ ref, omit, coalesce, map, filter, eq, gt, gte, lte, and, len, trim, conditional, sorted, bearer, jsonCreate }));
 add(naonaoVideoSpec({ ref, omit, coalesce, map, filter, eq, gt, lte, len, conditional, sorted, bearer, jsonCreate, asyncResponse }));
+add(apimartSpecs({ ref, omit, coalesce, map, filter, eq, ne, gt, gte, lte, and, len, lower, conditional, sorted, bearer, jsonCreate }));
 
 add({
   id: "openai-images", providerId: "openai-image", name: "OpenAI Images", vendor: "OpenAI", capability: "image",

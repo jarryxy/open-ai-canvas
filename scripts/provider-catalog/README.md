@@ -2,6 +2,26 @@
 
 `catalog.json` 是准备发布到自托管目录的真实目录；`catalog.example.json` 仅作格式示例。
 
+## ApiMart
+
+ApiMart 长期展示，包含 5 个图片模型和 10 个视频模型。Base URL 为 `https://api.apimart.ai`，Key 在 [ApiMart API Key](https://apimart.ai/keys) 创建。先发布并加载 `apimart.yingce-plugin` 1.0.0（`apimart-image`、`apimart-video` 两个 Provider），再发布静态目录；只修改本仓库不会更新线上目录或已安装渠道。
+
+图片：`gpt-image-2`、`seedream-5-5`、`seedream-5-0-pro`、`gemini-nano-banana-2.1`、`gemini-nano-banana-2.1-ext`。视频：`magi-2`、`seedance-2.5`、`seedance-2.5-flash`、`seedance-2.0`、`MiniMax-H3`、`MiniMax-H3-Max`、`MiniMax-H3-Lite`、`wan3.0-video`、`muse-video-ext`、`grok-imagine-1.5-video-apimart`。
+
+目录的 `modelKey` 保留上述名称；按当前官方文档，Flash 的 `providerModelKey` 使用 `seedance-2-5-flash`（带点写法不受支持），Grok 使用 `grok-imagine-1.5-video-ext`（价格接口仍返回 canonical 名 `grok-imagine-1.5-video-apimart`）。模型能力以 [ApiMart 文档](https://docs.apimart.ai/cn) 为依据，所有生成都异步查询 `GET /v1/tasks/{task_id}`。不复用 OpenAI 同步图片协议。
+
+价格来自公开 `GET https://api.apimart.ai/api/pricing/model?model=<上游模型名>` 的标价字段（`resolution_prices`、`billing_tiers`、`input_image_price`），暂按固定 **1 美元 = 7 元**折算；这是目录配置假设，不是实时汇率，也不使用会员或账户专属折扣。Seedream 普通生成使用 `image_usage`，包含输入图片费用和按实际输出像素分档；Seedance 2.5 / Flash 使用 token 档并配置参考视频 token 价。Nano banana 官方版按分辨率的预扣单价估算，不能完整表示上游文本/图片分别计价的 token 账单。Seedance 2.0 和 H3 系列当前仅配置输出秒价，参考视频与超免费张数图片附加费未纳入目录；安装前应按实际账户报价和使用方式调整，不能将这些成本配置视为完整上游实扣金额。
+
+本次开放普通文生图/参考图编辑、文生视频、首尾帧和多模态参考（按模型差异）；未开放图片拆层、蒙版、视频编辑/延长或 Draft。Muse 只支持文生/参考图；图片不是精确首帧。Nano banana 参考图 100 张是宿主上限，不是官方保证；Ext 图片合计 60 MB、Muse 图片合计 11 MiB 等限制仍由上游校验。真实 Key 鉴权、生成、媒体转存及账单待联调。
+
+## 其他服务商
+
+DeepSeek 条目长期展示，接入 `deepseek-flash` 和 `deepseek-v4-pro`，通过现有 `chat-completion` 协议调用 `https://api.deepseek.com/chat/completions`。依据 [官方模型与价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) 配置 1M 上下文、384K 最大输出；[思考模式](https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/) 支持 off/low/high/max，默认 high。
+
+DeepSeek 目录价格采用高峰价（人民币元/百万 token）：Flash 输入 2、输出 8、缓存命中 0.04；V4 Pro 输入 9、输出 27、缓存命中 0.30。官方空闲时段半价，当前目录不支持自动按时段切价，安装后的价格仍按固定配置计算。高峰为北京时间工作日（不含中国法定节假日）9:00–12:00、14:00–18:00，其余为空闲时段。
+
+Flash 开启图片输入，按应用现有能力配置上限限制为 100 张、单图 32 MiB；官方最多 600 张，另有请求体 48 MiB、图片总大小及像素限制，不能将本地单图校验视为完整上游校验，详见 [图像理解](https://api-docs.deepseek.com/zh-cn/guides/vision/)。V4 Pro 不开启图片或视频输入。提示词字符上限采用应用允许的 1000000 字符，与 token 上限分别约束。真实密钥、流式输出、工具调用和账单仍需联调。
+
 默认目录为 `https://drama-providercatalog.yuencode.cn/v1/catalog.json`，默认 Logo 根地址为 `https://drama-providercatalog.yuencode.cn`。后端支持 `CANVAS_PROVIDER_CATALOG_URL` 和 `CANVAS_PROVIDER_CATALOG_LOGO_BASE` 覆盖；未填或空白使用默认值。请填写包含 `https://` 的完整 URL。`CANVAS_PROVIDER_CATALOG_DISABLED=1` 关闭目录读取，不影响已安装渠道。Compose 已透传这三个变量，修改后重新创建后端容器；宿主机运行需重启后端进程。
 
 缓存记录绑定目录 URL 和 Logo 根地址，切换任一地址时不会加载另一来源的旧快照；旧版无来源标记的缓存也会重新拉取。代码配置变更不会自动部署静态站点，须另行将 JSON 和 Logo 发布到目标域名。

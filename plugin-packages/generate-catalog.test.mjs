@@ -15,7 +15,7 @@ const normalize = (value) => value.replace(/\r\n?/g, "\n").trimEnd();
 async function fixture(t) {
   const temp = await mkdtemp(join(tmpdir(), "yingce-catalog-"));
   t.after(() => rm(temp, { recursive: true, force: true }));
-  for (const name of ["generate-catalog.mjs", "embed-documentation.mjs", "package-directories.mjs", "kling-v4-official/protocol.mjs", "kling-v4-official/video-modes.json", "manchuang-seedance/protocol.mjs", "naonao/protocol.mjs", "video-order-v1/protocol.mjs"]) {
+  for (const name of ["generate-catalog.mjs", "embed-documentation.mjs", "package-directories.mjs", "kling-v4-official/protocol.mjs", "kling-v4-official/video-modes.json", "manchuang-seedance/protocol.mjs", "naonao/protocol.mjs", "video-order-v1/protocol.mjs", "apimart/protocol.mjs"]) {
     await cp(join(root, name), join(temp, name));
   }
   const ids = [];
@@ -140,4 +140,10 @@ test("Seedream regeneration preserves the published layer decomposition contract
   const provider = regenerated.contributes.providers[0];
   assert.ok(provider.create.body.layer_decomposition_options);
   assert.ok(provider.imageParameters.some((parameter) => parameter.name === "layerDecomposition"));
+});
+
+test("ApiMart regeneration preserves the published image and video protocols", async (t) => {
+  const { temp } = await fixture(t);
+  generate(temp, ["apimart"]);
+  assert.deepEqual(await json(join(temp, "apimart", "manifest.json")), await json(join(root, "apimart", "manifest.json")));
 });

@@ -13,11 +13,19 @@ func TestMetasoCatalogBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	catalog, warnings, err := providercatalog.Parse(body, providercatalog.DefaultLogoBase)
-	if err != nil || len(warnings) > 0 || len(catalog.Providers) != 2 {
+	if err != nil || len(warnings) > 0 {
 		t.Fatalf("parse: %v, %v", err, warnings)
 	}
 	svc, _ := newChannelModelTestService(t)
-	entry := catalog.Providers[0].Models[0]
+	var entry providercatalog.Model
+	for _, provider := range catalog.Providers {
+		if provider.ID == "metaso" && len(provider.Models) > 0 {
+			entry = provider.Models[0]
+		}
+	}
+	if entry.ModelKey == "" {
+		t.Fatal("missing metaso catalog entry")
+	}
 	item, tiers, err := svc.buildCatalogChannelModel(&model.ModelChannel{ID: "test"}, entry, 3000, 0)
 	if err != nil {
 		t.Fatal(err)

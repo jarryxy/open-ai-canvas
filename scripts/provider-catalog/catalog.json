@@ -3,6 +3,11 @@
   "updatedAt": "2026-12-02T00:00:00+08:00",
   "tags": [
     {
+      "id": "text",
+      "label": "文本",
+      "tone": "cyan"
+    },
+    {
       "id": "video",
       "label": "视频",
       "tone": "blue"
@@ -14,6 +19,1464 @@
     }
   ],
   "providers": [
+    {
+      "id": "apimart",
+      "name": "ApiMart",
+      "tags": [
+        "image",
+        "video"
+      ],
+      "summary": "5 个图像模型与 10 个视频模型，统一异步任务接口",
+      "website": "https://apimart.ai",
+      "rank": 40,
+      "startsAt": "2026-12-02T00:00:00+08:00",
+      "permanent": true,
+      "connection": {
+        "baseUrl": "https://api.apimart.ai"
+      },
+      "keyGuide": {
+        "url": "https://apimart.ai/keys",
+        "steps": [
+          "登录 ApiMart 并创建 API Key，确认所选模型可用及余额充足",
+          "目录采用公开美元标价，按固定 1 美元 = 7 元折算；安装前按账户实际报价调整",
+          "Nano banana 官方版为预扣价估算；部分视频参考素材附加费未计入，详见模型说明"
+        ]
+      },
+      "models": [
+        {
+          "modelKey": "gpt-image-2",
+          "providerModelKey": "gpt-image-2",
+          "displayName": "gpt-image-2",
+          "channelLabel": "gpt-image-2",
+          "icon": "openai",
+          "description": "ApiMart 异步图片；公开美元标价按固定 1:7 折算人民币，非账户折扣价。",
+          "capability": "image",
+          "protocol": "apimart-image",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 15,
+                "maxImageBytes": 20971520,
+                "maskSupported": false
+              },
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅比例",
+                  "type": "string",
+                  "binding": "aspectRatio",
+                  "encoding": "ratio",
+                  "pricing": true,
+                  "values": [
+                    "auto",
+                    "1:1",
+                    "4:3",
+                    "3:4",
+                    "16:9",
+                    "9:16",
+                    "3:2",
+                    "2:3",
+                    "2:1",
+                    "1:2",
+                    "21:9",
+                    "5:4",
+                    "4:5",
+                    "3:1",
+                    "1:3",
+                    "9:21"
+                  ],
+                  "default": "1:1"
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "binding": "resolution",
+                  "pricing": true,
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "binding": "imageCount",
+                  "min": 1,
+                  "max": 1,
+                  "step": 1,
+                  "default": 1
+                }
+              ],
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "imageResolution": "1k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 1.47504
+            },
+            {
+              "selector": {
+                "imageResolution": "2k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 2.99712
+            },
+            {
+              "selector": {
+                "imageResolution": "4k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 4.98099
+            }
+          ]
+        },
+        {
+          "modelKey": "seedream-5-5",
+          "providerModelKey": "seedream-5-5",
+          "displayName": "seedream-5-5",
+          "channelLabel": "seedream-5-5",
+          "icon": "doubao",
+          "description": "ApiMart 异步图片；公开美元标价按固定 1:7 折算人民币，非账户折扣价。支持普通生成与参考图编辑，未开放拆层。",
+          "capability": "image",
+          "protocol": "apimart-image",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 10,
+                "maxImageBytes": 31457280,
+                "maskSupported": false
+              },
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅比例",
+                  "type": "string",
+                  "binding": "aspectRatio",
+                  "encoding": "ratio",
+                  "pricing": true,
+                  "values": [
+                    "auto",
+                    "1:1",
+                    "4:3",
+                    "3:4",
+                    "16:9",
+                    "9:16",
+                    "3:2",
+                    "2:3",
+                    "2:1",
+                    "1:2",
+                    "21:9"
+                  ],
+                  "default": "1:1"
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "binding": "resolution",
+                  "pricing": true,
+                  "values": [
+                    "1k",
+                    "1.5k",
+                    "2k"
+                  ],
+                  "default": "2k"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "binding": "imageCount",
+                  "min": 1,
+                  "max": 1,
+                  "step": 1,
+                  "default": 1
+                }
+              ],
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "billingMode": "image_usage",
+              "imagePricing": {
+                "inputPriceMicrocredits": 56000,
+                "freeInputImages": 0,
+                "outputTiers": [
+                  {
+                    "maxPixels": 2610000,
+                    "unitPriceMicrocredits": 126000
+                  },
+                  {
+                    "maxPixels": 0,
+                    "unitPriceMicrocredits": 224000
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "modelKey": "seedream-5-0-pro",
+          "providerModelKey": "seedream-5-0-pro",
+          "displayName": "seedream-5-0-pro",
+          "channelLabel": "seedream-5-0-pro",
+          "icon": "doubao",
+          "description": "ApiMart 异步图片；公开美元标价按固定 1:7 折算人民币，非账户折扣价。支持普通生成与参考图编辑，未开放拆层。",
+          "capability": "image",
+          "protocol": "apimart-image",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 10,
+                "maxImageBytes": 31457280,
+                "maskSupported": false
+              },
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅比例",
+                  "type": "string",
+                  "binding": "aspectRatio",
+                  "encoding": "ratio",
+                  "pricing": true,
+                  "values": [
+                    "auto",
+                    "1:1",
+                    "4:3",
+                    "3:4",
+                    "16:9",
+                    "9:16",
+                    "3:2",
+                    "2:3",
+                    "2:1",
+                    "1:2",
+                    "21:9"
+                  ],
+                  "default": "1:1"
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "binding": "resolution",
+                  "pricing": true,
+                  "values": [
+                    "1k",
+                    "1.5k",
+                    "2k"
+                  ],
+                  "default": "1k"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "binding": "imageCount",
+                  "min": 1,
+                  "max": 1,
+                  "step": 1,
+                  "default": 1
+                }
+              ],
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "billingMode": "image_usage",
+              "imagePricing": {
+                "inputPriceMicrocredits": 21000,
+                "freeInputImages": 1,
+                "outputTiers": [
+                  {
+                    "maxPixels": 2601124,
+                    "unitPriceMicrocredits": 315000
+                  },
+                  {
+                    "maxPixels": 0,
+                    "unitPriceMicrocredits": 630000
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "modelKey": "gemini-nano-banana-2.1",
+          "providerModelKey": "gemini-nano-banana-2.1",
+          "displayName": "gemini-nano-banana-2.1",
+          "channelLabel": "gemini-nano-banana-2.1",
+          "icon": "gemini",
+          "description": "ApiMart 异步图片；公开美元标价按固定 1:7 折算人民币，非账户折扣价。目录按分辨率预扣价估算每张成本；官方按实际分模态 token 结算，二者不等价。参考图 100 张为宿主上限。",
+          "capability": "image",
+          "protocol": "apimart-image",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 100,
+                "maxImageBytes": 20971520,
+                "maskSupported": false
+              },
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅比例",
+                  "type": "string",
+                  "binding": "aspectRatio",
+                  "encoding": "ratio",
+                  "pricing": true,
+                  "values": [
+                    "auto",
+                    "1:4",
+                    "4:1",
+                    "1:8",
+                    "8:1",
+                    "1:1",
+                    "2:3",
+                    "3:2",
+                    "3:4",
+                    "4:3",
+                    "4:5",
+                    "5:4",
+                    "9:16",
+                    "16:9",
+                    "21:9"
+                  ],
+                  "default": "1:1"
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "binding": "resolution",
+                  "pricing": true,
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "binding": "imageCount",
+                  "min": 1,
+                  "max": 4,
+                  "step": 1,
+                  "default": 1
+                }
+              ],
+              "maxOutputs": 4
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "imageResolution": "1k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.2352
+            },
+            {
+              "selector": {
+                "imageResolution": "2k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.3528
+            },
+            {
+              "selector": {
+                "imageResolution": "4k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.7938
+            }
+          ]
+        },
+        {
+          "modelKey": "gemini-nano-banana-2.1-ext",
+          "providerModelKey": "gemini-nano-banana-2.1-ext",
+          "displayName": "gemini-nano-banana-2.1-ext",
+          "channelLabel": "gemini-nano-banana-2.1-ext",
+          "icon": "gemini",
+          "description": "ApiMart 异步图片；公开美元标价按固定 1:7 折算人民币，非账户折扣价。极端比例仅 1K；参考图合计不超过 60 MB，100 张为宿主上限。",
+          "capability": "image",
+          "protocol": "apimart-image",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 100,
+                "maxImageBytes": 41943040,
+                "maskSupported": false
+              },
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅比例",
+                  "type": "string",
+                  "binding": "aspectRatio",
+                  "encoding": "ratio",
+                  "pricing": true,
+                  "values": [
+                    "auto",
+                    "1:4",
+                    "4:1",
+                    "1:8",
+                    "8:1",
+                    "1:1",
+                    "2:3",
+                    "3:2",
+                    "3:4",
+                    "4:3",
+                    "4:5",
+                    "5:4",
+                    "9:16",
+                    "16:9",
+                    "21:9"
+                  ],
+                  "default": "1:1"
+                },
+                {
+                  "name": "imageResolution",
+                  "label": "分辨率",
+                  "type": "string",
+                  "binding": "resolution",
+                  "pricing": true,
+                  "values": [
+                    "1k",
+                    "2k",
+                    "4k"
+                  ],
+                  "default": "1k"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "binding": "imageCount",
+                  "min": 1,
+                  "max": 1,
+                  "step": 1,
+                  "default": 1
+                }
+              ],
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "imageResolution": "1k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.2352
+            },
+            {
+              "selector": {
+                "imageResolution": "2k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.3528
+            },
+            {
+              "selector": {
+                "imageResolution": "4k"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.7938
+            }
+          ]
+        },
+        {
+          "modelKey": "magi-2",
+          "providerModelKey": "magi-2",
+          "displayName": "magi-2",
+          "channelLabel": "magi-2",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 15000,
+                "minImages": 0,
+                "maxImages": 10,
+                "maxImageBytes": 31457280,
+                "maxVideos": 5,
+                "maxVideoBytes": 52428800,
+                "maxTotalVideoDurationSeconds": 30,
+                "maxAudios": 5,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 30
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "1080p"
+              ],
+              "defaultResolution": "1080p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.56
+            }
+          ]
+        },
+        {
+          "modelKey": "seedance-2.5",
+          "providerModelKey": "seedance-2.5",
+          "displayName": "seedance-2.5",
+          "channelLabel": "seedance-2.5",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 30,
+                "maxImageBytes": 31457280,
+                "maxVideos": 10,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 30,
+                "maxAudios": 10,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 30
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9",
+                "adaptive"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p",
+                "4k"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 87.5,
+              "referenceVideoOutputPerMillion": 52.5
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 87.5,
+              "referenceVideoOutputPerMillion": 52.5
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 96.25,
+              "referenceVideoOutputPerMillion": 57.47
+            },
+            {
+              "selector": {
+                "vquality": "4k"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 38.7499,
+              "referenceVideoOutputPerMillion": 23.7503
+            }
+          ],
+          "icon": "doubao",
+          "referenceVideoBilling": true
+        },
+        {
+          "modelKey": "seedance-2.5-flash",
+          "providerModelKey": "seedance-2-5-flash",
+          "displayName": "seedance-2.5-flash",
+          "channelLabel": "seedance-2.5-flash",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。上游模型名使用连字符 seedance-2-5-flash。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 10,
+                "maxImageBytes": 31457280,
+                "maxVideos": 5,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 30,
+                "maxAudios": 5,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 30
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 30,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9",
+                "adaptive"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 46.00008,
+              "referenceVideoOutputPerMillion": 28
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "token",
+              "outputPerMillion": 46.00008,
+              "referenceVideoOutputPerMillion": 28
+            }
+          ],
+          "icon": "doubao",
+          "referenceVideoBilling": true
+        },
+        {
+          "modelKey": "seedance-2.0",
+          "providerModelKey": "seedance-2.0",
+          "displayName": "seedance-2.0",
+          "channelLabel": "seedance-2.0",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。目录仅计输出时长；参考视频及超免费张数图片的上游附加费尚未纳入。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 4000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 209715200,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9",
+                "adaptive"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p",
+                "4k"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 1.19
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 2.59
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 2.59
+            },
+            {
+              "selector": {
+                "vquality": "4k"
+              },
+              "billingMode": "per_second",
+              "cost": 5.46
+            }
+          ],
+          "icon": "doubao"
+        },
+        {
+          "modelKey": "MiniMax-H3",
+          "providerModelKey": "MiniMax-H3",
+          "displayName": "MiniMax-H3",
+          "channelLabel": "MiniMax-H3",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。目录仅计输出时长；参考视频及超免费张数图片的上游附加费尚未纳入。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 7000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "768p",
+                "2k"
+              ],
+              "defaultResolution": "768p",
+              "generateAudio": {
+                "supported": false,
+                "default": true
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "768p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.56
+            },
+            {
+              "selector": {
+                "vquality": "1440p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.91
+            }
+          ],
+          "icon": "minimax"
+        },
+        {
+          "modelKey": "MiniMax-H3-Max",
+          "providerModelKey": "MiniMax-H3-Max",
+          "displayName": "MiniMax-H3-Max",
+          "channelLabel": "MiniMax-H3-Max",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。目录仅计输出时长；参考视频及超免费张数图片的上游附加费尚未纳入。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 7000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 5,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "768p",
+                "1080p"
+              ],
+              "defaultResolution": "768p",
+              "generateAudio": {
+                "supported": false,
+                "default": true
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.28
+            },
+            {
+              "selector": {
+                "vquality": "768p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.56
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 1.12
+            }
+          ],
+          "icon": "minimax"
+        },
+        {
+          "modelKey": "MiniMax-H3-Lite",
+          "providerModelKey": "MiniMax-H3-Lite",
+          "displayName": "MiniMax-H3-Lite",
+          "channelLabel": "MiniMax-H3-Lite",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。目录仅计输出时长；参考视频及超免费张数图片的上游附加费尚未纳入。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 7000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 31457280,
+                "maxVideos": 3,
+                "maxVideoBytes": 52428800,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 3,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 4,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "768p"
+              ],
+              "defaultResolution": "768p",
+              "generateAudio": {
+                "supported": false,
+                "default": true
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.175
+            },
+            {
+              "selector": {
+                "vquality": "768p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.28
+            }
+          ],
+          "icon": "minimax"
+        },
+        {
+          "modelKey": "wan3.0-video",
+          "providerModelKey": "wan3.0-video",
+          "displayName": "wan3.0-video",
+          "channelLabel": "wan3.0-video",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 20000,
+                "minImages": 0,
+                "maxImages": 10,
+                "maxImageBytes": 31457280,
+                "maxVideos": 5,
+                "maxVideoBytes": 104857600,
+                "maxTotalVideoDurationSeconds": 15,
+                "maxAudios": 5,
+                "maxAudioBytes": 15728640,
+                "maxTotalAudioDurationSeconds": 15
+              },
+              "duration": {
+                "selection": "range",
+                "min": 2,
+                "max": 30,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "21:9",
+                "adaptive"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": true,
+                "default": true
+              },
+              "watermark": {
+                "supported": true,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video",
+                "audio_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.2919
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.5831
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 1.1669
+            }
+          ],
+          "icon": "qwen"
+        },
+        {
+          "modelKey": "muse-video-ext",
+          "providerModelKey": "muse-video-ext",
+          "displayName": "muse-video-ext",
+          "channelLabel": "muse-video-ext",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。仅文生/参考图，非首帧控制；图片合计≤11 MiB由上游校验。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 9,
+                "maxImageBytes": 11534336,
+                "maxVideos": 0,
+                "maxVideoBytes": 0,
+                "maxTotalVideoDurationSeconds": 0,
+                "maxAudios": 0,
+                "maxAudioBytes": 0,
+                "maxTotalAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "range",
+                "min": 2,
+                "max": 10,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "3:2",
+                "2:3"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "720p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": false,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.02058
+            }
+          ]
+        },
+        {
+          "modelKey": "grok-imagine-1.5-video-apimart",
+          "providerModelKey": "grok-imagine-1.5-video-ext",
+          "displayName": "grok-imagine-1.5-video-apimart",
+          "channelLabel": "grok-imagine-1.5-video-apimart",
+          "description": "ApiMart 异步视频；公开美元标价按固定 1:7 折算人民币，非账户折扣价。上游使用文档要求的 ext 名称；1080P 仅文生或仅首帧。",
+          "capability": "video",
+          "protocol": "apimart-video",
+          "capabilityConfig": {
+            "version": 1,
+            "video": {
+              "references": {
+                "promptMaxChars": 8000,
+                "minImages": 0,
+                "maxImages": 14,
+                "maxImageBytes": 31457280,
+                "maxVideos": 0,
+                "maxVideoBytes": 0,
+                "maxTotalVideoDurationSeconds": 0,
+                "maxAudios": 0,
+                "maxAudioBytes": 0,
+                "maxTotalAudioDurationSeconds": 0
+              },
+              "duration": {
+                "selection": "range",
+                "min": 1,
+                "max": 15,
+                "step": 1,
+                "default": 5
+              },
+              "ratios": [
+                "16:9",
+                "9:16",
+                "1:1",
+                "4:3",
+                "3:4",
+                "3:2",
+                "2:3"
+              ],
+              "defaultRatio": "16:9",
+              "resolutions": [
+                "480p",
+                "720p",
+                "1080p"
+              ],
+              "defaultResolution": "720p",
+              "generateAudio": {
+                "supported": false,
+                "default": true
+              },
+              "watermark": {
+                "supported": false,
+                "default": false
+              },
+              "operations": [
+                "text_to_video",
+                "image_to_video",
+                "reference_to_video"
+              ],
+              "defaultOperation": "text_to_video"
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "vquality": "480p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.56
+            },
+            {
+              "selector": {
+                "vquality": "720p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.98
+            },
+            {
+              "selector": {
+                "vquality": "1080p"
+              },
+              "billingMode": "per_second",
+              "cost": 0.30625
+            }
+          ],
+          "icon": "grok"
+        }
+      ]
+    },
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "tags": [
+        "text"
+      ],
+      "summary": "DeepSeek 官方直连，Flash 与 V4 Pro，支持思考模式",
+      "website": "https://www.deepseek.com",
+      "rank": 30,
+      "startsAt": "2026-12-02T00:00:00+08:00",
+      "permanent": true,
+      "connection": {
+        "baseUrl": "https://api.deepseek.com"
+      },
+      "keyGuide": {
+        "url": "https://platform.deepseek.com/api_keys",
+        "steps": [
+          "登录 DeepSeek 开放平台，创建 API Key",
+          "复制 API Key 后粘贴到左侧，确认账户余额充足"
+        ]
+      },
+      "models": [
+        {
+          "modelKey": "deepseek-flash",
+          "providerModelKey": "deepseek-flash",
+          "displayName": "DeepSeek Flash",
+          "channelLabel": "deepseek-flash",
+          "icon": "deepseek",
+          "description": "1M 上下文，最大输出 384K；支持图像理解。目录按高峰价配置，官方空闲时段半价，不自动切价。",
+          "capability": "text",
+          "protocol": "chat-completion",
+          "capabilityConfig": {
+            "version": 1,
+            "text": {
+              "streaming": true,
+              "contextWindowTokens": 1048576,
+              "maxOutputTokens": 393216,
+              "references": {
+                "promptMaxChars": 1000000,
+                "maxImages": 100,
+                "maxImageBytes": 33554432,
+                "maxVideos": 0,
+                "maxVideoBytes": 0
+              },
+              "thinking": {
+                "preset": "deepseek",
+                "mode": "levels",
+                "levels": [
+                  "off",
+                  "low",
+                  "high",
+                  "max"
+                ],
+                "default": "high",
+                "switch": {
+                  "kind": "thinking-type",
+                  "onValue": "enabled"
+                },
+                "intensity": {
+                  "kind": "effort",
+                  "field": "reasoning_effort"
+                }
+              }
+            }
+          },
+          "priceTiers": [
+            {
+              "billingMode": "token",
+              "inputPerMillion": 2,
+              "outputPerMillion": 8,
+              "cachedPerMillion": 0.04
+            }
+          ]
+        },
+        {
+          "modelKey": "deepseek-v4-pro",
+          "providerModelKey": "deepseek-v4-pro",
+          "displayName": "DeepSeek V4 Pro",
+          "channelLabel": "deepseek-v4-pro",
+          "icon": "deepseek",
+          "description": "1M 上下文，最大输出 384K；仅文本输入。目录按高峰价配置，官方空闲时段半价，不自动切价。",
+          "capability": "text",
+          "protocol": "chat-completion",
+          "capabilityConfig": {
+            "version": 1,
+            "text": {
+              "streaming": true,
+              "contextWindowTokens": 1048576,
+              "maxOutputTokens": 393216,
+              "references": {
+                "promptMaxChars": 1000000,
+                "maxImages": 0,
+                "maxImageBytes": 0,
+                "maxVideos": 0,
+                "maxVideoBytes": 0
+              },
+              "thinking": {
+                "preset": "deepseek",
+                "mode": "levels",
+                "levels": [
+                  "off",
+                  "low",
+                  "high",
+                  "max"
+                ],
+                "default": "high",
+                "switch": {
+                  "kind": "thinking-type",
+                  "onValue": "enabled"
+                },
+                "intensity": {
+                  "kind": "effort",
+                  "field": "reasoning_effort"
+                }
+              }
+            }
+          },
+          "priceTiers": [
+            {
+              "billingMode": "token",
+              "inputPerMillion": 9,
+              "outputPerMillion": 27,
+              "cachedPerMillion": 0.3
+            }
+          ]
+        }
+      ]
+    },
     {
       "id": "metaso",
       "name": "秘塔",

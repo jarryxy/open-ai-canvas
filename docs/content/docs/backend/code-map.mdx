@@ -79,6 +79,8 @@ description: 从产品功能快速定位主要代码入口
 
 ## 渠道配置与媒体参数
 
+- ApiMart：`scripts/provider-catalog/catalog.json` 保存 15 个模型及能力/报价；`plugin-packages/apimart/protocol.mjs` 是两个声明式 Provider 的生成源，`generate-catalog.mjs apimart` 生成 manifest/接口文档，`build-packages.sh --protocol apimart` 打包；协议合同测试在 `backend/internal/protocol/apimart_test.go`，目录安装测试在 `backend/internal/app/provider_catalog_apimart_test.go`。
+
 - 网站与 Key 管理：`web/src/pages/admin/channels/`；统一批量弹窗与模板库：`pages/admin/components/channel-model-batch-*`、`capability-template-panel.tsx`、`pricing-template-panel.tsx`、`saved-*-templates.ts`。业务 API 在 `services/api/channel-websites.ts`、`wallet.ts`。
 - 后端：`handler/channel_websites.go`、`channel_model_batch.go` → `app/channel_websites.go`、`channel_model_batch*.go`；网站模型在 `model/channel_website.go`，Schema 97 在 `database/migration_channel_websites.go`。
 - 后台请求协议工作台：`web/src/pages/admin/request-protocols/`（`protocols-page.tsx`、`protocol-editor.tsx`、`protocol-form.ts`）与 `web/src/services/api/request-protocols.ts`；后端 `handler/request_protocols.go` → `app/request_protocol_management.go` → `protocol_plugins.go` 与 `repository/request_protocols.go`。直接复用 `.yingce-plugin` 归档与 `channel_model_batch.go` 的 `protocolRelease` 批量绑定。

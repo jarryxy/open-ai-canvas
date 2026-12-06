@@ -4,7 +4,9 @@
 
 ## 优云智算
 
-长期展示 `MiniMax-H3`，Base URL 为 `https://cp.compshare.cn`，使用独立 `compshare-minimax-video` 协议。先发布并加载 `compshare-minimax-video.yingce-plugin` 1.0.0，再发布静态目录；不会自动更新已安装渠道。
+长期展示 `MiniMax-H3`，Base URL 为 `https://cp.compshare.cn`，使用独立 `compshare-minimax-video` 协议。先发布并加载 `compshare-minimax-video.yingce-plugin` 1.0.1，再发布静态目录；不会自动更新已安装渠道。1.0.1 修正创建与轮询为域名根路径请求，避免通用拼接误加 `/v1`；已安装渠道如固定了旧协议版本，需切换到新版后再测试。
+
+安装向导通过只读 `GET /minimax/v2/query/point_usage_summary` 验证 H3 专属密钥，不使用通用 `/models`。零余额可以通过鉴权；验证结果不表示额度足够或已经验证生成权限。此验证修复需要部署新版后端与前端，仅更新静态目录或协议插件不会生效。
 
 依据 [MiniMax H3 视频任务 API](https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api)，在[视频工作台](https://www.compshare.cn/video-studio)左侧 API 入口创建 `sk-ml-` 专属 Key，普通控制台或模型服务 Key 不可替代。创建 `POST /minimax/v2/video_generation`，轮询 `GET /minimax/v2/query/video_generation/{task_id}`，成功读取 `task.content.url`；`blocked` 按失败终态处理，保留具体错误。
 

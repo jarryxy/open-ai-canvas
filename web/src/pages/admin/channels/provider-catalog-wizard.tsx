@@ -371,7 +371,10 @@ export function ProviderCatalogWizard({ open, onClose, onCustom, onInstalled }: 
                     <span className="pcw-formula">售价 = 成本 × (1 + 加价率) · 1 元 = 1 积分</span>
                     {verified ? (
                         <span className="pcw-verified">
-                            <Check className="size-3.5" /> 鉴权成功 · 上游列表包含 {verified.availableModels.length}/{current.models.length} 个推荐模型（调用权限以实际请求为准）
+                            <Check className="size-3.5" />
+                            {verified.verificationMethod === "balance"
+                                ? "密钥验证通过 · H3 余额接口可访问（生成权限与可用额度以实际请求为准）"
+                                : `鉴权成功 · 上游列表包含 ${verified.availableModels.length}/${current.models.length} 个推荐模型（调用权限以实际请求为准）`}
                         </span>
                     ) : (
                         <span className="pcw-unverified">未验证 · 渠道将默认停用</span>

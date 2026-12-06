@@ -53,6 +53,7 @@ export type ProviderCatalogView = {
 };
 
 export type ProviderCatalogVerifyResult = {
+    verificationMethod: "models" | "balance";
     upstreamModelCount: number;
     availableModels: string[];
     missingModels: string[];

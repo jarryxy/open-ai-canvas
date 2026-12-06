@@ -65,7 +65,7 @@ type Provider struct {
 	Models     []Model    `json:"models"`
 }
 
-// Connection 只描述 OpenAI 兼容的 Base URL；验证固定请求 GET {baseUrl}/models。
+// Connection 描述渠道 Base URL；密钥验证端点由应用按服务商选择。
 type Connection struct {
 	BaseURL string `json:"baseUrl"`
 }

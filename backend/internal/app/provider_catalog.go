@@ -73,6 +73,7 @@ type ProviderCatalogVerifyRequest struct {
 }
 
 type ProviderCatalogVerifyResult struct {
+	VerificationMethod string   `json:"verificationMethod"`
 	UpstreamModelCount int      `json:"upstreamModelCount"`
 	AvailableModels    []string `json:"availableModels"`
 	MissingModels      []string `json:"missingModels"`
@@ -215,6 +216,9 @@ func (s *Service) VerifyProviderCatalogKey(ctx context.Context, actor *model.Use
 	if apiKey == "" {
 		return nil, BadAuthRequest("请填写 API Key")
 	}
+	if provider.ID == "compshare" {
+		return verifyCompShareCatalogKey(ctx, provider.Connection.BaseURL, apiKey)
+	}
 	models, err := s.FetchChannelModels(ctx, actor, ChannelModelsRequest{BaseURL: provider.Connection.BaseURL, APIKey: apiKey, APIFormat: "openai"})
 	if err != nil {
 		return nil, err
@@ -223,7 +227,7 @@ func (s *Service) VerifyProviderCatalogKey(ctx context.Context, actor *model.Use
 	for _, name := range models {
 		upstream[channelModelCatalogKey(name)] = true
 	}
-	result := &ProviderCatalogVerifyResult{UpstreamModelCount: len(models), AvailableModels: []string{}, MissingModels: []string{}}
+	result := &ProviderCatalogVerifyResult{VerificationMethod: "models", UpstreamModelCount: len(models), AvailableModels: []string{}, MissingModels: []string{}}
 	for _, entry := range provider.Models {
 		if upstream[channelModelCatalogKey(entry.ProviderModelKey)] {
 			result.AvailableModels = append(result.AvailableModels, entry.ModelKey)
@@ -232,6 +236,35 @@ func (s *Service) VerifyProviderCatalogKey(ctx context.Context, actor *model.Use
 		}
 	}
 	return result, nil
+}
+
+func verifyCompShareCatalogKey(ctx context.Context, baseURL, apiKey string) (*ProviderCatalogVerifyResult, error) {
+	target := strings.TrimRight(baseURL, "/") + "/minimax/v2/query/point_usage_summary"
+	if _, err := ValidateOutboundURLWithProxy(target, ""); err != nil {
+		return nil, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	if err != nil {
+		return nil, BadAuthRequest("优云智算服务地址无效")
+	}
+	request.Header.Set("Authorization", "Bearer "+apiKey)
+	request.Header.Set("Accept", "application/json")
+	data, _, err := doBinary(request)
+	if err != nil {
+		return nil, channelModelsUpstreamError(err)
+	}
+	// 余额为零仍代表鉴权成功；只有完整余额响应才能确认通过，避免把 200 错误信封当成功。
+	var payload struct {
+		Total     *float64        `json:"total_points"`
+		Reserved  *float64        `json:"reserved_points"`
+		Available *float64        `json:"available_points"`
+		RetCode   int             `json:"RetCode"`
+		Error     json.RawMessage `json:"error"`
+	}
+	if err := json.Unmarshal(data, &payload); err != nil || payload.RetCode != 0 || (len(payload.Error) > 0 && string(payload.Error) != "null") || payload.Total == nil || payload.Reserved == nil || payload.Available == nil {
+		return nil, NewAppError(http.StatusBadGateway, "优云智算余额验证失败，未返回有效余额信息，请检查 H3 专属 API Key 和服务状态")
+	}
+	return &ProviderCatalogVerifyResult{VerificationMethod: "balance", AvailableModels: []string{}, MissingModels: []string{}}, nil
 }
 
 func (s *Service) InstallProviderCatalog(ctx context.Context, actor *model.User, providerID string, req ProviderCatalogInstallRequest) (*PublicModelChannel, error) {

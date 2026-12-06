@@ -18,7 +18,7 @@ export function compshareMiniMaxSpec({ ref, omit, coalesce, map, filter, eq, ne,
     type: `${kind}_url`, [`${kind}_url`]: { url: ref("media.value") }, role
   });
   return {
-    id, providerId: id, version: "1.0.0", name: "优云智算 MiniMax H3", vendor: "优云智算", capability: "video",
+    id, providerId: id, version: "1.0.1", name: "优云智算 MiniMax H3", vendor: "优云智算", capability: "video",
     baseUrl: "https://cp.compshare.cn", auth: bearer, requiresPublicMediaUrls: true,
     videoReferences: { layout: "content", token: "<Picture {n}>", dramaTailFrame: "parallel-only" },
     params: [
@@ -63,8 +63,8 @@ export function compshareMiniMaxSpec({ ref, omit, coalesce, map, filter, eq, ne,
       aigc_watermark: ref("request.output.watermark"),
       use_context_ir: optimize,
       skill_id: omit(option("skill_id"))
-    }),
-    poll: { method: "GET", path: "/minimax/v2/query/video_generation/{{taskId}}" },
+    }, { originPath: true }),
+    poll: { method: "GET", path: "/minimax/v2/query/video_generation/{{taskId}}", originPath: true },
     response: {
       taskId: coalesce(ref("response.task.id"), ref("response.task_id"), ref("taskId")),
       status: conditional(eq(status, "blocked"), "failed", conditional(oneOf(status, ["scheduled", "moderating", "queued"]), "pending", coalesce(status, "pending"))),

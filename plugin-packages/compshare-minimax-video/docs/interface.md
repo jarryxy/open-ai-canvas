@@ -51,8 +51,10 @@
 | `create.body.aigc_watermark` | `{"$ref":"request.output.watermark"}` |
 | `create.body.use_context_ir` | `{"$coalesce":[{"$ref":"request.providerOptions.compshare-minimax-video.use_context_ir"},false]}` |
 | `create.body.skill_id` | `{"$omitEmpty":{"$ref":"request.providerOptions.compshare-minimax-video.skill_id"}}` |
+| `create.originPath` | `true` |
 | `poll.method` | `"GET"` |
 | `poll.path` | `"/minimax/v2/query/video_generation/{{taskId}}"` |
+| `poll.originPath` | `true` |
 
 ## Provider 扩展键
 
@@ -93,7 +95,7 @@
   "apiVersion": "yingce.plugin/v2",
   "id": "compshare-minimax-video",
   "name": "优云智算 MiniMax H3",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "优云智算 / 影策",
   "description": "优云智算 MiniMax H3 独立请求协议插件。",
   "documentation": "<当前插件的完整 documentation，由 README.md 与 docs/interface.md 拼接而成；为避免 JSON 递归，此处不重复展开正文。>",
@@ -1212,11 +1214,13 @@
                 "$ref": "request.providerOptions.compshare-minimax-video.skill_id"
               }
             }
-          }
+          },
+          "originPath": true
         },
         "poll": {
           "method": "GET",
-          "path": "/minimax/v2/query/video_generation/{{taskId}}"
+          "path": "/minimax/v2/query/video_generation/{{taskId}}",
+          "originPath": true
         },
         "response": {
           "taskId": {

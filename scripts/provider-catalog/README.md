@@ -2,6 +2,16 @@
 
 `catalog.json` 是准备发布到自托管目录的真实目录；`catalog.example.json` 仅作格式示例。
 
+## 优云智算
+
+长期展示 `MiniMax-H3`，Base URL 为 `https://cp.compshare.cn`，使用独立 `compshare-minimax-video` 协议。先发布并加载 `compshare-minimax-video.yingce-plugin` 1.0.0，再发布静态目录；不会自动更新已安装渠道。
+
+依据 [MiniMax H3 视频任务 API](https://www.compshare.cn/docs/minimax-h3/api/minimax-h3-video-api)，在[视频工作台](https://www.compshare.cn/video-studio)左侧 API 入口创建 `sk-ml-` 专属 Key，普通控制台或模型服务 Key 不可替代。创建 `POST /minimax/v2/video_generation`，轮询 `GET /minimax/v2/query/video_generation/{task_id}`，成功读取 `task.content.url`；`blocked` 按失败终态处理，保留具体错误。
+
+支持 4–30 秒、480P/768P/1080P/2K/4K，默认 5 秒、768P、16:9、有声音。声音开关反向映射到 `mute_audio`，水印映射到 `aigc_watermark`。首帧和尾帧各最多 1 张，可单独使用尾帧，不能与参考图/视频/音频混用；参考素材最多 9/3/3 个，合计最多 12 个。参考视频与音频每段 2–15.08 秒且各类合计不超过 15.08 秒，图片尺寸、媒体时长合计与总请求体限制仍由上游最终校验。图片提示词标签为 `<Picture N>`，视频、音频分别为 `<Video N>`、`<Audio N>`。1080P 在 16–30 秒时及 2K/4K 使用后置超分，可能降级至 768P。
+
+按用户指定，所有分辨率统一配置 **0.5 元/输出秒**，这不是优云积分到人民币的兑换率，不包含参考视频输入或提示词优化附加费用。默认关闭 `use_context_ir`；可通过 `providerOptions.compshare-minimax-video.use_context_ir` 开启，引用 `skill_id` 时必须同时开启。官方建议开启优化，但每条任务加收 5 优云积分。真实 Key 鉴权、生成、媒体转存与账单待联调。
+
 ## OpenAI 官方
 
 长期展示 `gpt-6-astra`、`gpt-6-sol`、`gpt-6.1-sol`、`gpt-6.2-astra` 和 `gpt-image-2.6-sunburst`。Base URL 为 `https://api.openai.com/v1`，使用 [OpenAI 项目 API Key](https://platform.openai.com/api-keys)。文本复用 `openai-response` 协议调用 `POST /v1/responses`；图片复用 `openai-image`，文生图调用 `POST /v1/images/generations`，参考图和蒙版编辑调用 multipart `POST /v1/images/edits`。不强制发送 `response_format`，使用上游默认 Base64 PNG 响应。

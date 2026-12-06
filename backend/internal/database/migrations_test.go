@@ -988,6 +988,17 @@ func TestMigrateExternalDirectGenerationPreservesTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	verifyExternalDirectGenerationMigration(t, db)
+}
+
+func TestPostgresExternalDirectGenerationPreservesTasks(t *testing.T) {
+	db := canvasNodeMigrationDB(t, "postgres")
+	verifyExternalDirectGenerationMigration(t, db)
+}
+
+func verifyExternalDirectGenerationMigration(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	var err error
 	if err = db.AutoMigrate(&model.AuthoringGeneration{}, &model.AuthoringWorkflow{}, &model.AuthoringWorkflowItem{}); err != nil {
 		t.Fatal(err)
 	}
@@ -1007,8 +1018,13 @@ func TestMigrateExternalDirectGenerationPreservesTasks(t *testing.T) {
 	if err = db.Create(&model.AuthoringWorkflowItem{WorkflowID: "w", Key: "a", Status: "pending"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err = migrateExternalDirectGeneration(db); err != nil {
-		t.Fatal(err)
+	for range 2 {
+		if err = db.Transaction(migrateExternalDirectGeneration); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if db.Migrator().HasIndex("authoring_generations", "idx_authoring_generations_quote_id") {
+		t.Fatal("quote index retained")
 	}
 	if db.Migrator().HasTable("authoring_quotes") || db.Migrator().HasColumn("authoring_generations", "quote_id") {
 		t.Fatal("quote storage retained")

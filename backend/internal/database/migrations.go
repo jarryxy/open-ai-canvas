@@ -1705,10 +1705,10 @@ func migrateDramaSegmentRevision(tx *gorm.DB) error {
 
 // Old planned workflows contain quote identities and cannot be dispatched under the new contract.
 func migrateExternalDirectGeneration(tx *gorm.DB) error {
-	if tx.Migrator().HasIndex("authoring_generations", "idx_authoring_generations_quote_id") {
-		if err := tx.Migrator().DropIndex("authoring_generations", "idx_authoring_generations_quote_id"); err != nil {
-			return err
-		}
+	// GORM's PostgreSQL DropIndex emits the invalid CURRENT_SCHEMA().index syntax.
+	// This fixed identifier resolves through the same search_path as the tables below.
+	if err := tx.Exec("DROP INDEX IF EXISTS idx_authoring_generations_quote_id").Error; err != nil {
+		return err
 	}
 	if err := tx.Model(&model.AuthoringWorkflowItem{}).Where("task_id = ? AND status IN ?", "", []string{"pending", "submitting", "uncertain", "waiting_approval"}).Updates(map[string]any{"status": "blocked", "reason": "contract_changed"}).Error; err != nil {
 		return err

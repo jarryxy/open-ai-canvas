@@ -891,3 +891,5 @@ Schema 32 为 `channel_models` 新增 `tags`（TEXT、NOT NULL、默认 `'[]'`�
 ### CLI 直接生成
 
 Schema 122 移除 `authoring_quotes` 与 `authoring_generations.quote_id`。生成以 `authoring_operations` 的用户和操作 ID 去重。工作流项保存 `canvas_id`、`node_id`、`spec_hash` 和依赖，不再保存报价 ID 或预算；工作流表移除估算和预算字段。升级时旧工作流尚未提交的步骤标记 blocked / contract_changed，需要重新规划；已有任务与回写记录保留。
+
+迁移先用固定 SQL `DROP INDEX IF EXISTS idx_authoring_generations_quote_id` 删除旧报价唯一索引，兼容 PostgreSQL 和 SQLite，避免 PostgreSQL 驱动生成无效的 `DROP INDEX CURRENT_SCHEMA().…`。索引沿连接的 schema 搜索路径解析。迁移失败会回滚事务，修复后可重试，不要手工将迁移 122 标记为已完成。

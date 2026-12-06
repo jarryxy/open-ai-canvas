@@ -99,13 +99,17 @@ func (p Policy) Allowed(scope Scope) bool {
 		(!p.RequiresCanvas || scope.Canvas) &&
 		(!p.RequiresSkills || scope.Skills) &&
 		(!p.RequiresMemory || scope.Memory) &&
-		(!p.RequiresDrama || scope.Drama) &&
-		(!p.RequiresDramaPageContext || scope.DramaPageContext) &&
-		(!p.RequiresNarrationPageContext || scope.NarrationPageContext) &&
+		p.productionAllowed(scope) &&
 		p.workspaceAllowed(scope) &&
 		(!p.Vision || scope.Vision) &&
 		(!p.Write() && !p.RequiresWriteMode || !scope.ReadOnly) &&
 		(p.Name != AgentProfileRead || scope.IncludeProfile)
+}
+
+func (p Policy) productionAllowed(scope Scope) bool {
+	return (!p.RequiresDrama || scope.Drama) &&
+		(!p.RequiresDramaPageContext || scope.DramaPageContext) &&
+		(!p.RequiresNarrationPageContext || scope.NarrationPageContext)
 }
 
 func (p Policy) workspaceAllowed(scope Scope) bool {

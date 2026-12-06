@@ -14,6 +14,7 @@ description: 信封、错误码与 OpenAPI
 - `GET /api/narration/projects`：返回当前用户的作品列表，各项保留作品字段并增加可选 `coverResourceIds`，按作品资产目录顺序取前四张已采用的角色参考图。无角色参考图时省略该字段，列表使用作品首字占位；不取场景、道具或视频作为封面。
 
 - `POST /api/narration/episodes/:episodeId/video-prepare`：传入 `revision`、`expectedStateHash`、`kind: "video"`、`targetId` 及可选模型选择，返回实际完整提示词、配置和有序实发参考图。与生成共用请求准备函数，不提交任务、不扣费；同场景续接可能抽取前段尾帧。
+  - 尾帧准备错误返回非成功状态及可展示原因：`narration_tail_frame_ffmpeg_unavailable` 表示 FFmpeg 未安装或缺少动态库，`narration_tail_frame_timeout` 表示抽帧超时，`narration_tail_frame_extract_failed` 表示抽帧执行失败，`narration_tail_frame_resource_failed` 表示视频读取或尾帧存储失败。内部路径、签名 URL 和工具原始输出不直接返回；已分类的资源权限等错误保留原状态和原因。
 
   返回的 `header` 是自动附加的作品设定及引用说明，`prompt` 为 `header` 加正文。`config` 提供读取到的模型时长、提示词字符数、参考图上限及续接等待状态（`narrationMaxVideoSeconds`、`narrationPromptMaxChars`、`narrationModelMaxImages`、`narrationReferenceCapacity`、`narrationFirstFramePending`）。预览允许空正文及待修正的引用编号，实际提交仍严格校验。段的可选 `referenceAssetIds` 独立指定参考图片，省略时按镜头 `assetIds` 自动取图，空数组明确不附资产图片；修改参考选择不改写镜头角色／场景关联。
 - `POST /api/narration/episodes/:episodeId/video-restore`：传入 `revision`、`expectedStateHash`、`targetId`、`takeId`，将本段已有版本设为当前。校验资源归属、时长及任务状态，保留历史，并使已有成片按内容摘要判断是否过期。

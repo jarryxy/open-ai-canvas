@@ -155,7 +155,7 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 			}
 			frame, err := s.extractDramaTailFrame(user, prev.ResourceID, prev.SourceInMs+prev.EndMs-prev.StartMs)
 			if err != nil {
-				return "", nil, err
+				return "", nil, narrationTailFrameError(err)
 			}
 			operation = profile.tailFrameOperation(false)
 			role := "first_frame"

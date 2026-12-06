@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 122
+const CurrentSchemaVersion int64 = 127
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -451,6 +451,35 @@ var schemaMigrations = []migration{
 		return tx.AutoMigrate(&model.AuthoringWorkflow{}, &model.AuthoringWorkflowItem{}, &model.ExternalUploadSession{})
 	}},
 	{version: 122, name: "external_direct_generation", checksum: "sha256:external-direct-generation-v122", apply: migrateExternalDirectGeneration},
+	{version: 123, name: "narration_production", checksum: "sha256:narration-production-v123", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.NarrationProject{}, &model.NarrationEpisode{}, &model.NarrationRevision{}, &model.NarrationTask{})
+	}},
+	{version: 124, name: "narration_workbench_controls", checksum: "sha256:narration-workbench-controls-v124", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.NarrationProject{}, &model.NarrationEpisode{}, &model.NarrationJob{})
+	}},
+	{version: 125, name: "narration_episode_order", checksum: "sha256:narration-episode-order-v125", apply: func(tx *gorm.DB) error {
+		if err := tx.AutoMigrate(&model.NarrationEpisode{}); err != nil {
+			return err
+		}
+		var rows []model.NarrationEpisode
+		if err := tx.Order("created_at asc, id asc").Find(&rows).Error; err != nil {
+			return err
+		}
+		positions := map[string]int{}
+		for _, row := range rows {
+			positions[row.ProjectID]++
+			if err := tx.Model(&model.NarrationEpisode{}).Where("id = ?", row.ID).UpdateColumn("sort_order", positions[row.ProjectID]).Error; err != nil {
+				return err
+			}
+		}
+		return nil
+	}},
+	{version: 126, name: "narration_apply_error", checksum: "sha256:narration-apply-error-v126", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.NarrationTask{})
+	}},
+	{version: 127, name: "narration_project_assets", checksum: "sha256:narration-project-assets-v127", apply: func(tx *gorm.DB) error {
+		return tx.AutoMigrate(&model.NarrationProject{})
+	}},
 }
 
 func migrateExternalAuthoring(tx *gorm.DB) error {

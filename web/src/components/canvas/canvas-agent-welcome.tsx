@@ -3,6 +3,7 @@ import { ArrowUpRight, Clapperboard, Layers3, Orbit, Sparkles } from "lucide-rea
 import { useTranslation } from "react-i18next";
 import { agentCopy, type CanvasAppearance } from "@/lib/canvas/agent-appearance";
 import { dramaAgentShortcuts } from "@/lib/agent-page-context";
+import { narrationAgentShortcuts } from "@/lib/narration/agent-page";
 
 /** 已安装技能少于这个数时，欢迎页主动提示按行业安装推荐技能。 */
 const RECOMMEND_SKILLS_BELOW = 3;
@@ -10,6 +11,7 @@ const RECOMMEND_SKILLS_BELOW = 3;
 type AgentWelcomeProps = {
     appearance: CanvasAppearance;
     dramaPageLabel?: string;
+    narrationPageLabel?: string;
     workspacePageLabel?: string;
     /** null 表示当前不在画布中。 */
     nodeCount: number | null;
@@ -20,25 +22,28 @@ type AgentWelcomeProps = {
     onDraftPrompt: (prompt: string) => void;
 };
 
-export function AgentWelcome({ appearance, dramaPageLabel, workspacePageLabel, nodeCount, installedSkillCount = null, onChooseSkill, onOpenSkillRecommendations, onDraftPrompt }: AgentWelcomeProps) {
+export function AgentWelcome({ appearance, dramaPageLabel, narrationPageLabel, workspacePageLabel, nodeCount, installedSkillCount = null, onChooseSkill, onOpenSkillRecommendations, onDraftPrompt }: AgentWelcomeProps) {
     const { t } = useTranslation();
     const canUseSkills = useSkillLibraryAccess();
     const suggestRecommendations = canUseSkills && Boolean(onOpenSkillRecommendations) && installedSkillCount !== null && installedSkillCount < RECOMMEND_SKILLS_BELOW;
-    if (dramaPageLabel || workspacePageLabel) {
-        const shortcuts = dramaPageLabel
-            ? dramaAgentShortcuts
-            : [
-                  { label: "这个页面怎么用？", hint: workspacePageLabel || "", prompt: `我在${workspacePageLabel}。请解释这个页面能做什么，我的账号可以从这里继续做什么？` },
-                  ...(workspacePageLabel === "模型渠道"
-                      ? [{ label: "配置模型渠道", hint: "查看渠道并发和启停状态", prompt: "查一下当前的系统渠道和并发设置，我想调整一个分组。" }]
-                      : workspacePageLabel === "存储设置"
-                        ? [{ label: "检查素材访问地址", hint: "区分配置和公网可达性", prompt: "帮我排查参考素材的访问地址配置。" }]
-                        : [{ label: "创建并进入画布", hint: "使用个人工作区", prompt: "帮我创建一个新的个人画布并进入，先和我确认名称。" }]),
-              ];
+    if (dramaPageLabel || narrationPageLabel || workspacePageLabel) {
+        const shortcuts = narrationPageLabel
+            ? narrationAgentShortcuts
+            : dramaPageLabel
+              ? dramaAgentShortcuts
+              : [
+                    { label: "这个页面怎么用？", hint: workspacePageLabel || "", prompt: `我在${workspacePageLabel}。请解释这个页面能做什么，我的账号可以从这里继续做什么？` },
+                    ...(workspacePageLabel === "模型渠道"
+                        ? [{ label: "配置模型渠道", hint: "查看渠道并发和启停状态", prompt: "查一下当前的系统渠道和并发设置，我想调整一个分组。" }]
+                        : workspacePageLabel === "存储设置"
+                          ? [{ label: "检查素材访问地址", hint: "区分配置和公网可达性", prompt: "帮我排查参考素材的访问地址配置。" }]
+                          : [{ label: "创建并进入画布", hint: "使用个人工作区", prompt: "帮我创建一个新的个人画布并进入，先和我确认名称。" }]),
+                ];
         return (
-            <section className="agent-welcome" aria-label={dramaPageLabel ? "短剧制作助手" : "页面助手"}>
+            <section className="agent-welcome" aria-label={narrationPageLabel ? "文案解说制作助手" : dramaPageLabel ? "短剧制作助手" : "页面助手"}>
                 <div className="agent-welcome-intro">
-                    <h2>{dramaPageLabel || workspacePageLabel}</h2>
+                    <h2>{narrationPageLabel || dramaPageLabel || workspacePageLabel}</h2>
+                    {narrationPageLabel && <p>按 SRT 优化画面与动作，或查看制作进度与模型设置。</p>}
                     {dramaPageLabel && <p>可以直接说「打开第 2 集剧本」或「把同时生成数改成 2」。</p>}
                 </div>
                 <div className="agent-welcome-actions">

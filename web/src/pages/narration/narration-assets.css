@@ -1,0 +1,174 @@
+.narration-content.is-workbench > .drama-assets-workspace {
+    flex: 1;
+    overflow: hidden;
+}
+.narration-assets {
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
+    color: var(--foreground);
+}
+.narration-assets-tools,
+.narration-assets-planning {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    padding-bottom: var(--space-4);
+}
+.narration-assets-search {
+    max-width: 240px;
+}
+.narration-assets-card {
+    position: relative;
+}
+.narration-assets-card-select {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.narration-assets-placeholder {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: var(--space-2);
+    color: var(--drama-faint);
+    font-size: var(--fs-tiny);
+}
+.narration-assets-placeholder svg {
+    opacity: 0.4;
+}
+.narration-assets-state {
+    display: inline-flex;
+    align-items: center;
+    font-size: var(--fs-tiny);
+    color: var(--drama-muted);
+}
+.narration-assets .drama-cast-card-media > .narration-assets-state {
+    position: absolute;
+    left: var(--space-2);
+    top: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+}
+.narration-assets-state.is-failed {
+    color: var(--status-error);
+}
+.narration-assets-state.is-busy,
+.narration-assets-state.is-pending {
+    color: var(--status-warning);
+}
+.narration-assets-state.is-ready {
+    color: var(--status-success);
+}
+.narration-assets-card .narration-assets-card-edit {
+    position: absolute;
+    top: var(--space-1);
+    right: var(--space-1);
+    color: var(--drama-muted);
+    background: var(--drama-panel);
+}
+.narration-assets-side {
+    min-width: 0;
+    overscroll-behavior: contain;
+}
+.narration-assets-error {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    color: var(--status-error);
+    font-size: var(--fs-label);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+.narration-assets-preview {
+    display: block;
+    max-height: 75vh;
+    max-width: 100%;
+    margin: 0 auto;
+    object-fit: contain;
+}
+.narration-assets-usage,
+.narration-assets-versions {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-3);
+}
+.narration-assets-usage .ant-btn {
+    white-space: normal;
+    height: auto;
+    text-align: left;
+    justify-content: flex-start;
+}
+.narration-assets-versions > div,
+.narration-assets-versions button {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    text-align: left;
+}
+.narration-assets-versions img {
+    width: 72px;
+    height: 48px;
+    object-fit: contain;
+}
+.narration-assets-versions small {
+    display: block;
+    color: var(--muted-foreground);
+}
+.narration-assets-import-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-height: 45vh;
+    overflow: auto;
+}
+.narration-assets-import-list img {
+    width: 64px;
+    height: 40px;
+    object-fit: contain;
+    display: inline-block;
+    margin-right: var(--space-2);
+}
+.narration-assets-side .narration-assets-back {
+    display: none;
+}
+.narration-assets :is(button, input, textarea):focus-visible {
+    outline: var(--focus-ring-width) solid var(--ring);
+    outline-offset: -2px;
+}
+@media (max-width: 720px) {
+    .narration-assets-side {
+        display: none;
+    }
+    .narration-assets.is-detail .narration-assets-main {
+        display: none;
+    }
+    .narration-assets.is-detail .narration-assets-side {
+        display: block;
+    }
+    .narration-assets-side .narration-assets-back {
+        display: inline-flex;
+        margin-bottom: var(--space-3);
+    }
+    .narration-assets-search {
+        max-width: none;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .narration-assets-card {
+        transition: none;
+    }
+}

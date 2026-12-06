@@ -1,0 +1,229 @@
+package app
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+	"path/filepath"
+	"testing"
+	"time"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/narration"
+	"yingce/backend/internal/repository"
+)
+
+const narrationTestSRT = "1\n00:00:00,000 --> 00:00:02,700\n我推开门。"
+
+func narrationTestService(t *testing.T) (*Service, *gorm.DB) {
+	t.Helper()
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "narration.db")), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = db.AutoMigrate(&model.NarrationProject{}, &model.NarrationEpisode{}, &model.NarrationRevision{}, &model.NarrationTask{}, &model.NarrationJob{}, &model.Task{}, &model.Resource{}, &model.ChannelModel{}); err != nil {
+		t.Fatal(err)
+	}
+	video := dramaVideoFixture()
+	if err = db.Create(&model.ChannelModel{ID: "narration-video", ChannelID: "test", ModelKey: "video-test", Capability: "video", Protocol: model.ChannelInterfaceVolcengineArkVideo, Enabled: true, CapabilityConfigJSON: narrationJSON(ModelCapabilityConfig{Version: 1, Video: &video})}).Error; err != nil {
+		t.Fatal(err)
+	}
+	sql, _ := db.DB()
+	t.Cleanup(func() { _ = sql.Close() })
+	return &Service{repo: repository.New(db)}, db
+}
+func narrationTestEpisode(t *testing.T, s *Service) *NarrationDetail {
+	t.Helper()
+	p, err := s.SaveNarrationProject("owner", "", NarrationProjectRequest{Name: "解说测试"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.CreateNarrationEpisode("owner", p.ID, NarrationSRTRequest{FileName: "第一集.srt", SRT: narrationTestSRT})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+func TestNarrationOwnershipInvalidReplacementAndRevision(t *testing.T) {
+	s, _ := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	id := d.Episode.ID
+	if _, err := s.NarrationEpisode("other", id); err == nil {
+		t.Fatal("foreign read accepted")
+	} else {
+		var apiErr *AppError
+		if !errors.As(err, &apiErr) || apiErr.Status != 404 || apiErr.Code != 404 || apiErr.Reason != "not_found" {
+			t.Fatalf("foreign read not a structured 404: %v", err)
+		}
+	}
+	if _, err := s.ReplaceNarrationSRT("owner", id, NarrationSRTRequest{Revision: 1, FileName: "bad.srt", SRT: "broken"}); err == nil {
+		t.Fatal("invalid replacement accepted")
+	}
+	got, _ := s.NarrationEpisode("owner", id)
+	if got.Episode.Revision != 1 || got.Cues[0].Text != "我推开门。" {
+		t.Fatal("invalid replacement changed current source")
+	}
+	title := "改名"
+	if _, err := s.PatchNarrationEpisode("owner", id, NarrationPatch{Revision: 1, Title: &title}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PatchNarrationEpisode("owner", id, NarrationPatch{Revision: 1, Title: &title}); err == nil {
+		t.Fatal("stale write accepted")
+	}
+}
+
+func TestNarrationTaskReceiptAndClaim(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	id := d.Episode.ID
+	task := model.Task{ID: "receipt-task", UserID: "owner", Status: model.TaskStatusSucceeded, Type: "canvas_text", ResultJSON: `{"text":"{}"}`, InputJSON: `{"metadata":{"narrationEpisodeId":"` + id + `","narrationRequestKey":"request-1"}}`}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	req := NarrationGenerationRequest{Revision: 1, Kind: "plan", IdempotencyKey: "request-1"}
+	claim := model.NarrationTask{ID: "claim", EpisodeID: id, Revision: 1, Kind: "plan", RequestKey: "request-1", RequestHash: fmt.Sprintf("%x", sha256.Sum256([]byte(narrationJSON(req))))}
+	if err := s.repo.ClaimNarrationTask(&claim); err != nil {
+		t.Fatal(err)
+	}
+	duplicate := claim
+	duplicate.ID = "duplicate"
+	if err := s.repo.ClaimNarrationTask(&duplicate); err == nil {
+		t.Fatal("duplicate request claimed")
+	}
+	got, err := s.CreateNarrationTask("owner", id, NarrationGenerationRequest{Revision: 1, Kind: "plan", IdempotencyKey: "request-1"})
+	if err != nil || got.ID != task.ID {
+		t.Fatalf("recover receipt: %v %v", got, err)
+	}
+	got, err = s.CreateNarrationTask("owner", id, NarrationGenerationRequest{Revision: 1, Kind: "plan", IdempotencyKey: "request-1"})
+	if err != nil || got.ID != task.ID {
+		t.Fatalf("duplicate created a new task: %v %v", got, err)
+	}
+	var count int64
+	db.Model(&model.Task{}).Count(&count)
+	if count != 1 {
+		t.Fatal("duplicate submission")
+	}
+	if _, err = s.CreateNarrationTask("owner", id, NarrationGenerationRequest{Revision: 1, Kind: "plan", TargetID: "different", IdempotencyKey: "request-1"}); err == nil {
+		t.Fatal("different request reused key")
+	}
+}
+func TestNarrationParallelResultAndStaleSource(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	id := d.Episode.ID
+	assets := []narration.Asset{{ID: "a1", Name: "主角", Kind: "character"}, {ID: "a2", Name: "客厅", Kind: "scene"}}
+	d, err := s.PatchNarrationEpisode("owner", id, NarrationPatch{Revision: 1, Assets: &assets})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revision := d.Episode.Revision
+	for _, key := range []string{"a1", "a2", "old"} {
+		resource := model.Resource{ID: "r-" + key, UserID: "owner", Kind: "image", Status: model.ResourceStatusReady}
+		if err = db.Create(&resource).Error; err != nil {
+			t.Fatal(err)
+		}
+		task := model.Task{ID: "t-" + key, UserID: "owner", Status: model.TaskStatusSucceeded, Type: "canvas_image", ResultJSON: `{"images":[{"storageKey":"resource:r-` + key + `"}]}`}
+		if err = db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+		target := key
+		if key == "old" {
+			target = "a1"
+		}
+		if err = s.repo.SaveNarrationTask(&model.NarrationTask{ID: key, EpisodeID: id, Revision: revision, TargetID: target, Kind: "image", TaskID: task.ID, RequestKey: key, CreatedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, key := range []string{"a1", "a2"} {
+		d, err = s.ApplyNarrationTask("owner", id, "t-"+key, revision)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Episode.Revision != revision {
+			t.Fatal("task apply obsoleted sibling")
+		}
+	}
+	if d.Assets[0].ResourceID != "r-a1" || d.Assets[1].ResourceID != "r-a2" {
+		t.Fatal("parallel selected media lost")
+	}
+	d, err = s.ReplaceNarrationSRT("owner", id, NarrationSRTRequest{Revision: revision, FileName: "new.srt", SRT: "1\n00:00:00,000 --> 00:00:03,000\n我推开另一扇门。"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ApplyNarrationTask("owner", id, "t-old", d.Episode.Revision); err == nil {
+		t.Fatal("old source result applied")
+	}
+	refs, err := s.repo.NarrationResourceReferences("owner", []string{"r-a1"})
+	if err != nil || len(refs) != 2 {
+		t.Fatalf("media not protected: %v %v", refs, err)
+	}
+}
+func TestNarrationRejectsForeignAndWrongKindResources(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	for _, r := range []model.Resource{{ID: "foreign", UserID: "other", Kind: "audio", Status: model.ResourceStatusReady}, {ID: "image", UserID: "owner", Kind: "image", Status: model.ResourceStatusReady}} {
+		if err := db.Create(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"foreign", "image"} {
+		cut := map[string]any{"audioResourceId": id}
+		if _, err := s.PatchNarrationEpisode("owner", d.Episode.ID, NarrationPatch{Revision: 1, Cut: &cut}); err == nil {
+			t.Fatal("invalid audio accepted")
+		}
+	}
+}
+
+func TestNarrationNewPlanRejectsOldMediaWithReusedTargetID(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	assets := []narration.Asset{{ID: "a1", Name: "旧角色", Kind: "character"}}
+	shots := []narration.Shot{{ID: "s1", CueIDs: []string{"cue-1"}, AssetIDs: []string{"a1"}, StartMs: 0, EndMs: 2700, Action: "旧动作"}}
+	d, err := s.PatchNarrationEpisode("owner", d.Episode.ID, NarrationPatch{Revision: d.Episode.Revision, Assets: &assets, Shots: &shots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, revision := d.Episode.ID, d.Episode.Revision
+	newPlan := NarrationState{Assets: []narration.Asset{{ID: "a1", Name: "新角色", Kind: "character"}}, Shots: []narration.Shot{{ID: "s1", CueIDs: []string{"cue-1"}, AssetIDs: []string{"a1"}, StartMs: 0, EndMs: 2700, Action: "新动作"}}}
+	for _, task := range []model.Task{{ID: "new-plan", UserID: "owner", Type: "canvas_text", Status: model.TaskStatusSucceeded, ResultJSON: narrationJSON(map[string]any{"text": narrationJSON(newPlan)})}, {ID: "old-image", UserID: "owner", Type: "canvas_image", Status: model.TaskStatusSucceeded, ResultJSON: `{"images":[{"storageKey":"resource:old-image-resource"}]}`}, {ID: "old-video", UserID: "owner", Type: "canvas_video", Status: model.TaskStatusSucceeded, ResultJSON: `{"videos":[{"storageKey":"resource:old-video-resource"}]}`}} {
+		if err = db.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, binding := range []model.NarrationTask{{ID: "plan-binding", EpisodeID: id, Revision: revision, Kind: "plan", TaskID: "new-plan", RequestKey: "new-plan"}, {ID: "image-binding", EpisodeID: id, Revision: revision, Kind: "image", TargetID: "a1", TaskID: "old-image", RequestKey: "old-image"}, {ID: "video-binding", EpisodeID: id, Revision: revision, Kind: "video", TargetID: "s1", TaskID: "old-video", RequestKey: "old-video"}} {
+		if err = s.repo.SaveNarrationTask(&binding); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err = s.ApplyNarrationTask("owner", id, "new-plan", revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Episode.Revision != revision+1 || d.Assets[0].Name != "旧角色" || d.Shots[0].Action != "新动作" {
+		t.Fatalf("new plan did not create revision boundary: %+v", d)
+	}
+	for _, taskID := range []string{"old-image", "old-video"} {
+		if _, err = s.ApplyNarrationTask("owner", id, taskID, d.Episode.Revision); err == nil {
+			t.Fatalf("old target task %s attached to replacement plan", taskID)
+		}
+	}
+	var history model.NarrationRevision
+	if err = db.Where("episode_id = ? AND revision = ?", id, revision).First(&history).Error; err != nil {
+		t.Fatal(err)
+	}
+	var old NarrationState
+	if err = json.Unmarshal([]byte(history.StateJSON), &old); err != nil || old.Assets[0].Name != "旧角色" {
+		t.Fatalf("previous plan not snapshotted: %s %v", history.StateJSON, err)
+	}
+	var binding model.NarrationTask
+	if err = db.First(&binding, "id = ?", "plan-binding").Error; err != nil || !binding.Applied {
+		t.Fatalf("plan receipt not committed: %v %v", binding, err)
+	}
+	again, err := s.ApplyNarrationTask("owner", id, "new-plan", revision)
+	if err != nil || again.Episode.Revision != revision+1 {
+		t.Fatalf("idempotent apply changed revision: %v %v", again, err)
+	}
+}

@@ -1,5 +1,6 @@
 import workspacePages from "../../../backend/internal/app/agent_workspace_pages.json";
 import type { FeatureAvailability } from "@/stores/use-user-store";
+import { isNarrationAgentPage, type NarrationAgentPageContext } from "@/lib/narration/agent-page";
 
 export const dramaAgentViewLabels = { overview: "作品总览", script: "剧本", board: "片场", final: "成片", cast: "资产", inbox: "待处理", settings: "制作设置" } as const;
 export type DramaAgentView = keyof typeof dramaAgentViewLabels;
@@ -19,7 +20,7 @@ export type DramaAgentPageContext = {
     shotId?: string;
 };
 
-export type AgentPageContext = DramaAgentPageContext | { kind: "workspace"; pageId: WorkspacePageId; projectId?: never; view?: never; episodeId?: never; shotId?: never };
+export type AgentPageContext = DramaAgentPageContext | NarrationAgentPageContext | { kind: "workspace"; pageId: WorkspacePageId; projectId?: never; view?: never; episodeId?: never; shotId?: never };
 
 export type AgentRequestTarget = {
     canvasId: string;
@@ -38,6 +39,7 @@ export function sameAgentRequestTarget(left: AgentRequestTarget, right: AgentReq
 export function isAgentPageContext(value: unknown): value is AgentPageContext {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
     const context = value as Record<string, unknown>;
+    if (context.kind === "narration") return isNarrationAgentPage(context);
     if (context.kind === "workspace") return Object.keys(context).every((key) => key === "kind" || key === "pageId") && typeof context.pageId === "string" && Object.hasOwn(workspacePages, context.pageId);
     const id = (value: unknown) => typeof value === "string" && value.length > 0 && value.length <= 80 && value.trim() === value && !/[\s\u0000-\u001f\u007f]/u.test(value);
     return (

@@ -160,6 +160,11 @@ func (r *Repository) ResourceReferenceSnapshotExcludingAssets(userID string, exc
 		return snapshot, err
 	}
 	snapshot.Direct = append(snapshot.Direct, dramaReferences...)
+	narrationReferences, err := r.NarrationResourceReferences(userID, resourceIDs)
+	if err != nil {
+		return snapshot, err
+	}
+	snapshot.Direct = append(snapshot.Direct, narrationReferences...)
 	logReferences, err := r.APICallLogResourceReferences(userID, resourceIDs)
 	if err != nil {
 		return snapshot, err
@@ -513,6 +518,13 @@ func (r *Repository) DeleteAssetAndResources(userID string, assetID string, reso
 
 func (r *Repository) DeleteAssetsAndResources(userID string, assetIDs []string, resourceIDs []string, deletionJobs []model.ResourceDeletionJob, deleteReferencedResources bool) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		narrationReferences, err := New(tx).NarrationResourceReferences(userID, resourceIDs)
+		if err != nil {
+			return err
+		}
+		if len(narrationReferences) > 0 {
+			return ErrAdminResourceStillReferenced
+		}
 		logReferences, err := New(tx).APICallLogResourceReferences(userID, resourceIDs)
 		if err != nil {
 			return err

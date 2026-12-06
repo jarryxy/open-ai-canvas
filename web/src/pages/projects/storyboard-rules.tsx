@@ -125,7 +125,7 @@ export function segmentRuleLabel(limits: SegmentLimits) {
     return limits.max ? `智能切段 · 单段不超过 ${limits.max} 秒` : "智能切段";
 }
 /** 与后端 production.pacingRules 一致，从快到慢。 */
-const PACING: Array<{ value: DramaPacing; label: string; detail: string }> = [
+export const PACING: Array<{ value: DramaPacing; label: string; detail: string }> = [
     { value: "rapid", label: "极快", detail: "1.5–3 秒短镜连切，冲突与反转处密集切换，几乎不用长镜头" },
     { value: "fast", label: "快", detail: "2–4 秒短镜为主，冲突处密集切换" },
     { value: "standard", label: "标准", detail: "2–5 秒为主，关键台词可到 6 秒" },
@@ -146,21 +146,21 @@ function dialogueRuleText(rule: DialogueRule) {
 }
 /** 1–10 档按五段说明，与后端 production.performanceBands / cameraBands 同一口径：1–2、3–4、5–6、7–8、9–10。 */
 type LevelBand = { label: string; detail: string };
-const PERFORMANCE_BANDS: LevelBand[] = [
+export const PERFORMANCE_BANDS: LevelBand[] = [
     { label: "内敛", detail: "几乎不动声色，情绪只在眼神、呼吸和极细微的表情里，台词轻声平稳但有潜台词" },
     { label: "克制", detail: "表情变化小而准确，靠眼神、停顿传达情绪，关键句压低声音或放慢加力，适合悬疑、文艺" },
     { label: "自然", detail: "表情随台词实时变化，台词有轻重缓急和停顿，说话时其他人有可见反应" },
     { label: "饱满", detail: "冲突处瞪眼、咬牙、冷笑、红眼眶，台词音量随情绪起伏、关键句爆发，适合爽剧" },
     { label: "夸张", detail: "情绪大开大合、动作放大到一眼可读，爆发处怒吼、哽咽、破音，关键台词后给反应特写" },
 ];
-const CAMERA_BANDS: LevelBand[] = [
+export const CAMERA_BANDS: LevelBand[] = [
     { label: "静态", detail: "固定机位为主，只做极缓慢的推近，靠构图和表演推动情绪" },
     { label: "稳定", detail: "以固定构图留住表演，人物换位或显露线索时可短横移" },
     { label: "标准", detail: "平静问答可固定，人物走位可跟拍或横移，发现线索时可缓推" },
     { label: "动感", detail: "快速位移可跟拍，动作转向可甩摇，对峙占上风时可低机位缓推" },
     { label: "强烈", detail: "快速推拉或手持跟拍抓动作转折，需要揭示高差或遮挡另一侧时可升降或环绕" },
 ];
-const TRANSITIONS: Array<{ value: DramaStoryboardSettings["transition"]; label: string; detail: string }> = [
+export const TRANSITIONS: Array<{ value: DramaStoryboardSettings["transition"]; label: string; detail: string }> = [
     { value: "auto", label: "智能", detail: "默认硬切，场景跳转用黑场，回忆用闪白" },
     { value: "cut", label: TRANSITION_LABEL.cut, detail: "全部直接切换" },
     { value: "fadeblack", label: TRANSITION_LABEL.fadeblack, detail: "每次切镜都经过黑场" },
@@ -168,7 +168,7 @@ const TRANSITIONS: Array<{ value: DramaStoryboardSettings["transition"]; label: 
 ];
 
 /** 有限档位滑杆：每档一个刻度，只能停在刻度上，下方说明当前档位。 */
-function ChoiceSlider<V extends string>({ label, value, options, onChange }: { label: string; value: V; options: Array<{ value: V; label: string; detail: string }>; onChange: (value: V) => void }) {
+export function ChoiceSlider<V extends string>({ label, value, options, onChange }: { label: string; value: V; options: Array<{ value: V; label: string; detail: string }>; onChange: (value: V) => void }) {
     const index = Math.max(
         0,
         options.findIndex((item) => item.value === value),
@@ -196,7 +196,7 @@ function ChoiceSlider<V extends string>({ label, value, options, onChange }: { l
 }
 
 /** 1–10 档滑杆：刻度标出五段名称，右侧显示当前档位，下方说明这一段在提示词里意味着什么。 */
-function LevelSlider({ label, value, bands, onChange }: { label: string; value: number; bands: LevelBand[]; onChange: (value: number) => void }) {
+export function LevelSlider({ label, value, bands, onChange }: { label: string; value: number; bands: LevelBand[]; onChange: (value: number) => void }) {
     const band = bands[Math.min(bands.length - 1, Math.floor((value - DIRECTION_LEVEL_MIN) / 2))];
     const marks = Object.fromEntries(bands.map((item, index) => [DIRECTION_LEVEL_MIN + index * 2 + (index === bands.length - 1 ? 1 : 0), item.label]));
     return (
@@ -226,7 +226,7 @@ function LevelSlider({ label, value, bands, onChange }: { label: string; value: 
     );
 }
 
-function Segmented<V extends string | number>({ label, value, options, onChange }: { label: string; value: V; options: Array<{ value: V; label: string; detail?: string }>; onChange: (value: V) => void }) {
+export function Segmented<V extends string | number>({ label, value, options, onChange }: { label: string; value: V; options: Array<{ value: V; label: string; detail?: string }>; onChange: (value: V) => void }) {
     return (
         <div className="drama-tabs is-block" role="radiogroup" aria-label={label}>
             {options.map((item) => (

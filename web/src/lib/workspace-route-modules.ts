@@ -8,6 +8,7 @@ export const workspaceRoutePages = {
     canvasProject: preloadableLazy(() => import("@/pages/canvas/project")),
     create: preloadableLazy(() => import("@/pages/create")),
     ecommerce: preloadableLazy(() => import("@/pages/ecommerce")),
+    narration: preloadableLazy(() => import("@/pages/narration")),
     imageWorkbench: preloadableLazy(() => import("@/pages/workbench/image-workbench-route")),
     videoWorkbench: preloadableLazy(() => import("@/pages/workbench/video-workbench-page")),
     projects: preloadableLazy(() => import("@/pages/projects")),
@@ -35,6 +36,7 @@ const workspaceRouteSlugs: Record<string, keyof typeof workspaceRoutePages> = {
     settings: "settings",
     referral: "referral",
     ecommerce: "ecommerce",
+    narration: "narration",
 };
 
 function warm(key: keyof typeof workspaceRoutePages) {

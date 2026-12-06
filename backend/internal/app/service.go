@@ -125,6 +125,8 @@ type Service struct {
 	// dramaTails 跟踪调度循环之外的尾帧抽取；dramaBackgroundRunner 为空时用后台 worker，测试替换为同步执行。
 	dramaTails            dramaTailWorker
 	dramaBackgroundRunner func(fn func()) bool
+	// Only tests replace task admission; production always calls CreateTask.
+	narrationTaskHook func(userID string, req CreateTaskRequest) (*model.Task, error)
 }
 
 const taskWorkerConcurrency = 3
@@ -219,6 +221,7 @@ func (s *Service) StartWorker() {
 	s.startBillingAutoRefundWorker()
 	s.startArkPortraitWorker()
 	s.startDramaScheduler()
+	s.startNarrationScheduler()
 	s.startInspirationFeedWorker()
 	s.startConsumptionReportWorker()
 	s.startFeishuFeedbackWorker()

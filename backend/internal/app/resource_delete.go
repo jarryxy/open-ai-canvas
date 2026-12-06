@@ -145,6 +145,11 @@ func (s *Service) deleteUserAssetsWithResources(userID string, ids []string, pur
 		if snapshotErr != nil {
 			return snapshotErr
 		}
+		narrationReferences, narrationErr := s.repo.NarrationResourceReferences(userID, ownedIDs)
+		if narrationErr != nil {
+			return narrationErr
+		}
+		snapshot.Direct = append(snapshot.Direct, narrationReferences...)
 		sharedAssetResourceIDs := map[string]struct{}{}
 		for _, reference := range snapshot.Direct {
 			if _, exists := ownedIDSet[reference.ResourceID]; exists {

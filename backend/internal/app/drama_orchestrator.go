@@ -1626,12 +1626,24 @@ func (r *dramaRun) applyCastImage(job *model.DramaJob, task *model.Task) error {
 	// 结果保留在版本记录里，设定标记失败并写明实际尺寸。
 	if cast, err := r.s.repo.DramaCast(r.project.ID, job.CastID); err == nil {
 		ratio := r.castImageRatio(cast.Kind)
-		if resource, err := r.s.repo.ResourceForUser(r.project.UserID, resourceID); err == nil && resource != nil && dramaImageRatioMismatch(resource.Width, resource.Height, ratio) {
-			return &dramaResultIssue{message: fmt.Sprintf("图片模型返回了 %d×%d（%s）的参考图，与要求的 %s 不符；结果已保留在版本记录中，请换用支持 %s 的图片模型后重新生成", resource.Width, resource.Height, dramaRatioLabel(fmt.Sprintf("%dx%d", resource.Width, resource.Height)), ratio, ratio)}
+		if err := r.s.productionImageResultIssue(r.project.UserID, resourceID, ratio); err != nil {
+			return err
 		}
 	}
 	_, err := r.s.repo.UpdateDramaCastIf(job.CastID, []string{model.DramaMediaRunning, model.DramaMediaQueued}, map[string]any{"image_resource_id": resourceID, "image_status": model.DramaMediaReady, "image_version": gorm.Expr("image_version + 1")})
 	return err
+}
+
+// 短剧与文案解说共用结果画幅校验；实际尺寸不符时保留生成结果，不覆盖当前图片。
+func (s *Service) productionImageResultIssue(user, resourceID, ratio string) error {
+	resource, err := s.repo.ResourceForUser(user, resourceID)
+	if err != nil {
+		return err
+	}
+	if resource != nil && dramaImageRatioMismatch(resource.Width, resource.Height, ratio) {
+		return &dramaResultIssue{message: fmt.Sprintf("图片模型返回了 %d×%d（%s）的参考图，与要求的 %s 不符；生成结果已保留，请换用支持 %s 的图片模型后重新生成", resource.Width, resource.Height, dramaRatioLabel(fmt.Sprintf("%dx%d", resource.Width, resource.Height)), ratio, ratio)}
+	}
+	return nil
 }
 
 func (r *dramaRun) applyRender(job *model.DramaJob, task *model.Task) error {

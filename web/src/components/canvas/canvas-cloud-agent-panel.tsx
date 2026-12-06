@@ -5,6 +5,7 @@ import { App, Button } from "antd";
 import { createPortal } from "react-dom";
 import { appQueryClient } from "@/lib/query-client";
 import { AGENT_CHANNELS_CHANGED, dramaAgentDestination, dramaProjectDestination, workspaceAgentDestination, sameAgentRequestTarget, type AgentRequestTarget } from "@/lib/agent-page-context";
+import { narrationAgentDestination } from "@/lib/narration/agent-page";
 import { dramaKeys } from "@/lib/drama/drama-query-keys";
 import { useLocation, useNavigate } from "react-router";
 import { applyAgentPageControl, prepareBrowserFormApproval, type AgentPageControlApplyResult, type PreparedAgentFormAction } from "@/lib/agent-page-controls";
@@ -175,9 +176,19 @@ function currentAgentTarget(): AgentRequestTarget {
     return canvas ? { canvasId: canvas.canvasId } : { canvasId: "", ...(page ? { pageContext: { ...page.context } } : {}) };
 }
 
-const AGENT_PAGE_NAVIGATION_TOOLS = new Set(["workspace_open", "workspace_canvas_create", "drama_open_view", "drama_project_create"]);
-const AGENT_PAGE_READING_TOOLS = new Set(["workspace_read", "admin_channel_read", "drama_model_list", "drama_studio_read", "drama_shot_read", "drama_chapter_read"]);
-const AGENT_PAGE_CONTROL_TOOLS = new Set(["workspace_page_control", "workspace_form_action", "admin_channel_update", "drama_settings_update", "drama_shot_update", "drama_episode_create", "drama_chapter_update"]);
+const AGENT_PAGE_NAVIGATION_TOOLS = new Set(["workspace_open", "workspace_canvas_create", "drama_open_view", "drama_project_create", "narration_open_view"]);
+const AGENT_PAGE_READING_TOOLS = new Set(["workspace_read", "admin_channel_read", "drama_model_list", "drama_studio_read", "drama_shot_read", "drama_chapter_read", "narration_studio_read", "narration_model_list"]);
+const AGENT_PAGE_CONTROL_TOOLS = new Set([
+    "workspace_page_control",
+    "workspace_form_action",
+    "admin_channel_update",
+    "drama_settings_update",
+    "drama_shot_update",
+    "drama_episode_create",
+    "drama_chapter_update",
+    "narration_shot_update",
+    "narration_settings_update",
+]);
 const DRAMA_MUTATION_TOOLS = new Set(["drama_settings_update", "drama_shot_update", "drama_episode_create", "drama_chapter_update", "drama_adopt_canvas_media"]);
 const PAGE_ACTIVITY_MIN_DURATION = 280;
 const PAGE_NAVIGATION_TIMEOUT = 3000;
@@ -1278,6 +1289,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                 if (event.type === "tool_completed" || event.type === "page_observation_retry") {
                     const tool = event.payload?.toolName;
                     if (event.type === "tool_completed" && tool === "drama_adopt_canvas_media") void appQueryClient.invalidateQueries({ queryKey: ["drama"] });
+                    if (event.type === "tool_completed" && typeof tool === "string" && tool.startsWith("narration_") && run.pageContext?.kind === "narration") void appQueryClient.invalidateQueries({ queryKey: ["narration"] });
                     if (event.type === "tool_completed" && run.pageContext?.kind === "drama" && typeof tool === "string" && DRAMA_MUTATION_TOOLS.has(tool)) {
                         const result = event.payload?.result as { episodeId?: unknown } | undefined;
                         invalidateDramaQueriesAfterAgentMutation(run.pageContext.projectId, typeof result?.episodeId === "string" ? result.episodeId : run.pageContext.episodeId);
@@ -1292,16 +1304,20 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                     const submitted = submittedPageRun.current;
                     const ownsCurrentRun = submitted?.runId === run.id || cloudRunTransitionRef.current === run.id;
                     if (
-                        (tool === "workspace_form_action" || tool === "workspace_page_control" || (destination && (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view" || tool === "drama_project_create"))) &&
+                        (tool === "workspace_form_action" ||
+                            tool === "workspace_page_control" ||
+                            (destination && (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view" || tool === "drama_project_create" || tool === "narration_open_view"))) &&
                         ownsCurrentRun
                     ) {
                         const { user, features, referralAvailable } = useUserStore.getState();
                         const route =
-                            tool === "drama_open_view"
-                                ? run.pageContext && dramaAgentDestination(run.pageContext, destination)
-                                : tool === "drama_project_create"
-                                  ? dramaProjectDestination(destination)
-                                  : workspaceAgentDestination(destination, { admin: user?.role === "admin", features, referralAvailable });
+                            tool === "narration_open_view"
+                                ? run.pageContext && narrationAgentDestination(run.pageContext, destination)
+                                : tool === "drama_open_view"
+                                  ? run.pageContext && dramaAgentDestination(run.pageContext, destination)
+                                  : tool === "drama_project_create"
+                                    ? dramaProjectDestination(destination)
+                                    : workspaceAgentDestination(destination, { admin: user?.role === "admin", features, referralAvailable });
                         const onOriginalPage = user?.status === "active" && currentLocation.current.epoch === (submitted?.epoch ?? currentLocation.current.epoch) && sameAgentRequestTarget(run, currentAgentTarget());
                         const onAgentNavigationPage = agentNavigationTarget.current?.runId === run.id && `${window.location.pathname}${window.location.search}${window.location.hash}` === agentNavigationTarget.current.route;
                         const replayingPageObservation = event.type === "page_observation_retry";
@@ -1330,7 +1346,8 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                         if (!canUseCurrentPage) {
                             if (tool === "workspace_form_action") reportPageObservation({ action: "form", message: "页面或账号已切换，已跳过操作" });
                             else if (tool === "workspace_page_control" && (action === "inspect" || action === "locate" || action === "search" || action === "invoke")) reportPageObservation({ action, message: "页面或账号已切换，已跳过操作" });
-                            else if (needsBrowserReceipt && (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view")) reportPageObservation({ action: "navigate", message: "页面或账号已切换，未完成跳转" });
+                            else if (needsBrowserReceipt && (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view" || tool === "narration_open_view"))
+                                reportPageObservation({ action: "navigate", message: "页面或账号已切换，未完成跳转" });
                             recordNavigation("页面或账号已切换，已跳过操作");
                         } else if (tool === "workspace_form_action") {
                             useGlobalAgentStore.getState().beginPageActivity({ id: `${run.id}:${event.payload.callId || event.eventId}`, kind: "control", label: "处理页面" });
@@ -1383,7 +1400,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                 if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "页面跳转失败，请在当前页面重新发起" });
                                 useGlobalAgentStore.getState().finishPageActivity(activityId, "failed");
                             }
-                        } else if (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view" || tool === "drama_project_create") {
+                        } else if (tool === "workspace_open" || tool === "workspace_canvas_create" || tool === "drama_open_view" || tool === "drama_project_create" || tool === "narration_open_view") {
                             recordNavigation("当前页面或权限已变化，未完成跳转");
                             if (needsBrowserReceipt) reportPageObservation({ action: "navigate", message: "当前页面或权限已变化，未完成跳转" });
                         } else recordNavigation("当前页面或权限已变化，已跳过操作");
@@ -3015,6 +3032,7 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         messages={messages}
                                         nodeCount={canvasId ? nodeCount : null}
                                         dramaPageLabel={pageContext?.kind === "drama" ? pageLabel : undefined}
+                                        narrationPageLabel={pageContext?.kind === "narration" ? pageLabel : undefined}
                                         workspacePageLabel={pageContext?.kind === "workspace" ? pageLabel : undefined}
                                         onChooseSkill={() => setSkillsOpen(true)}
                                         onDraftPrompt={historyHydrated && pendingHydrated && !cloudOpeningId && (!canvasId || cloudHistoryReady) ? draftWelcomePrompt : undefined}
@@ -3112,9 +3130,11 @@ export const CanvasCloudAgentPanel = memo(function CanvasCloudAgentPanel() {
                                         placeholder={
                                             pageContext?.kind === "workspace"
                                                 ? `问问${pageLabel}怎么用，或告诉小影你要做什么…`
-                                                : pageContext?.kind === "drama"
-                                                  ? "问制作进度、比较模型，或打开某集剧本…"
-                                                  : ["说说你的创作想法", canvasId && "@ 引用节点", canUseSkills && "/ 或 、 引用技能"].filter(Boolean).join("，")
+                                                : pageContext?.kind === "narration"
+                                                  ? "问文案解说进度、优化画面动作，或调整制作设置…"
+                                                  : pageContext?.kind === "drama"
+                                                    ? "问制作进度、比较模型，或打开某集剧本…"
+                                                    : ["说说你的创作想法", canvasId && "@ 引用节点", canUseSkills && "/ 或 、 引用技能"].filter(Boolean).join("，")
                                         }
                                         theme={theme}
                                         onPromptChange={(value) => {

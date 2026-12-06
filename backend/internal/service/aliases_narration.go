@@ -1,0 +1,15 @@
+package service
+
+import "yingce/backend/internal/app"
+
+type NarrationProjectRequest = app.NarrationProjectRequest
+type NarrationSRTRequest = app.NarrationSRTRequest
+type NarrationPatch = app.NarrationPatch
+type NarrationFinalRequest = app.NarrationFinalRequest
+type NarrationGenerationRequest = app.NarrationGenerationRequest
+type NarrationRestoreTakeRequest = app.NarrationRestoreTakeRequest
+type NarrationSettingsRequest = app.NarrationSettingsRequest
+type NarrationRunRequest = app.NarrationRunRequest
+type NarrationWorkflowAction = app.NarrationWorkflowAction
+type NarrationAssetRequest = app.NarrationAssetRequest
+type NarrationAssetBatch = app.NarrationAssetBatch

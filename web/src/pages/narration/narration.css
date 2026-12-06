@@ -1,0 +1,251 @@
+.narration-page {
+    color: var(--foreground);
+}
+.narration-studio {
+    container: narration-studio drama-studio / inline-size;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    height: 100%;
+    min-height: 0;
+    background: var(--background);
+}
+.narration-toolbar,
+.narration-actions {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.narration-toolbar {
+    justify-content: space-between;
+    margin-bottom: 20px;
+}
+.narration-toolbar h1,
+.narration-toolbar h2 {
+    margin: 0;
+    font-size: 1.25rem;
+    font-weight: 600;
+}
+.narration-card {
+    border: 1px solid var(--border);
+    border-radius: var(--card-radius);
+    padding: 20px;
+    background: var(--user-surface);
+    min-width: 0;
+}
+.narration-card h2 {
+    font-size: 1rem;
+    margin: 0 0 12px;
+    overflow-wrap: anywhere;
+}
+.narration-card p,
+.narration-muted {
+    color: var(--muted-foreground);
+}
+.narration-layout {
+    display: grid;
+    grid-template-columns: 292px minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+}
+.narration-episodes {
+    min-width: 0;
+    overflow: hidden;
+}
+.narration-rail-list {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.narration-episode-entry {
+    position: relative;
+    flex: none;
+}
+.narration-rail-list > .drama-rail-add {
+    flex: none;
+}
+.narration-content {
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 24px;
+}
+.narration-content.is-workbench {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+}
+.narration-episode-header {
+    flex: none;
+}
+.narration-content.is-workbench > .narration-notice {
+    flex: none;
+    margin: var(--space-2) var(--space-4) 0;
+}
+.narration-copy-editor {
+    padding: var(--space-4);
+    background: var(--user-surface-muted);
+    border: 1px solid var(--border);
+    border-radius: var(--control-radius);
+}
+.narration-copy-editor .narration-fields {
+    gap: var(--space-3);
+    margin-bottom: var(--space-4);
+}
+.narration-copy-editor .narration-fields p {
+    margin: 0;
+    font-size: var(--fs-caption);
+}
+.narration-shot-times {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-4);
+}
+.narration-episodes :is(a, button):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+.narration-time {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    color: var(--muted-foreground);
+    font-size: 0.85rem;
+}
+.narration-cue-text {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.narration-fields {
+    display: grid;
+    gap: 16px;
+}
+.narration-fields label {
+    display: grid;
+    gap: 6px;
+}
+.narration-srt-field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+.narration-srt-selection {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px;
+    color: var(--text-primary);
+}
+.narration-srt-filename {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.narration-notice {
+    padding: 12px 16px;
+    background: var(--user-surface-muted);
+    border: 1px solid var(--border);
+    border-radius: var(--control-radius);
+    margin-bottom: 16px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.narration-shot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 240px;
+    gap: 16px;
+    border-bottom: 1px solid var(--border);
+    padding: 20px 0;
+}
+.narration-workflow-notice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+.narration-shot video,
+.narration-asset-image {
+    width: 100%;
+    max-height: 260px;
+    object-fit: contain;
+    border-radius: var(--control-radius);
+    background: var(--user-surface-muted);
+}
+.narration-model {
+    min-width: 210px;
+}
+.narration-asset-filters {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    padding-bottom: 16px;
+}
+.narration-asset-filters button {
+    padding: 6px 12px;
+    border-radius: var(--r-full);
+    color: var(--muted-foreground);
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+}
+.narration-asset-filters button[aria-pressed="true"] {
+    border-color: var(--border);
+    color: var(--foreground);
+    background: var(--user-surface-muted);
+}
+.narration-asset-filters button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+}
+@media (max-width: 1280px) {
+    .narration-layout {
+        grid-template-columns: 260px minmax(0, 1fr);
+    }
+}
+@media (max-width: 1024px) {
+    .narration-layout {
+        grid-template-columns: 232px minmax(0, 1fr);
+    }
+}
+@media (max-width: 800px) {
+    .narration-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr);
+    }
+    .narration-episodes {
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+    }
+    .narration-rail-list {
+        flex-direction: row;
+        max-height: 108px;
+    }
+    .narration-rail-list.is-empty {
+        flex-direction: column;
+        max-height: none;
+    }
+    .narration-episode-entry,
+    .narration-rail-list > .drama-rail-add {
+        min-width: 180px;
+        width: auto;
+        flex: none;
+    }
+    .narration-episode-entry .drama-ep {
+        max-width: 260px;
+    }
+    .narration-shot {
+        grid-template-columns: 1fr;
+    }
+    .narration-content {
+        padding: 16px;
+    }
+    .narration-episode-header {
+        padding: var(--space-2);
+        gap: var(--space-1);
+    }
+    .narration-episode-heading-number {
+        display: none;
+    }
+}

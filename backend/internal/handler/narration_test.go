@@ -1,0 +1,137 @@
+package handler
+
+import (
+	"encoding/json"
+	"github.com/gin-gonic/gin"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+	"yingce/backend/internal/auth"
+	"yingce/backend/internal/database"
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/repository"
+	"yingce/backend/internal/service"
+)
+
+func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := database.Open(database.Config{Driver: "sqlite", DSN: ":memory:"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sql, _ := db.DB()
+	sql.SetMaxOpenConns(1)
+	t.Cleanup(func() { _ = sql.Close() })
+	if err = database.MigrateSchema(db); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []any{&model.User{ID: "narration-user", Username: "narration-user", Role: model.UserRoleUser, Status: model.UserStatusActive}, &model.AuthSession{ID: "narration-session", UserID: "narration-user", TokenHash: auth.HashToken("test-token"), ExpiresAt: time.Now().Add(time.Hour)}, &model.NarrationProject{ID: "owned-project", UserID: "narration-user", Name: "作品"}, &model.NarrationEpisode{ID: "owned", ProjectID: "owned-project", UserID: "narration-user", Revision: 2, SRT: "1\n00:00:00,000 --> 00:00:01,000\n测试"}, &model.NarrationEpisode{ID: "foreign", UserID: "someone", Revision: 1}} {
+		if err = db.Create(v).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := service.New(repository.New(db), t.TempDir())
+	previous := runtimeService
+	ConfigureRuntime(svc)
+	t.Cleanup(func() { ConfigureRuntime(previous) })
+	router := gin.New()
+	RegisterNarrationRoutes(router.Group("/api"), svc)
+	for _, tc := range []struct {
+		method, path, body string
+		authenticated      bool
+		status             int
+		reason             string
+	}{{"GET", "/episodes/owned", "", false, 401, ""}, {"GET", "/episodes/foreign", "", true, 404, "not_found"}, {"GET", "/episodes/missing", "", true, 404, "not_found"}, {"PATCH", "/episodes/owned", `{"revision":1,"title":"changed"}`, true, 409, ""}, {"POST", "/episodes/owned/srt", `{"revision":2,"fileName":"broken.srt","srt":"bad"}`, true, 400, ""},
+		{"GET", "/projects/owned-project/workbench", "", false, 401, ""},
+		{"GET", "/projects/owned-project/assets", "", false, 401, ""},
+		{"GET", "/projects/foreign-project/assets", "", true, 404, "not_found"},
+		{"POST", "/projects/foreign-project/assets", `{"action":"create","episodeId":"owned","asset":{"kind":"character","name":"test"}}`, true, 404, "not_found"},
+		{"POST", "/projects/owned-project/assets/generate", `{"ids":[],"mode":"regenerate"}`, true, 400, ""},
+		{"POST", "/projects/owned-project/assets/image-prompt", `{"asset":{"id":"missing"}}`, false, 401, ""},
+		{"POST", "/projects/foreign-project/assets/image-prompt", `{"asset":{"id":"missing"}}`, true, 404, "not_found"},
+		{"POST", "/projects/owned-project/assets/image-prompt", `{"asset":{"id":"missing"}}`, true, 400, ""},
+		{"POST", "/episodes/owned/final", `{}`, false, 401, ""},
+		{"POST", "/episodes/owned/video-prepare", `{}`, false, 401, ""},
+		{"POST", "/episodes/foreign/video-prepare", `{}`, true, 404, "not_found"},
+		{"POST", "/episodes/owned/video-prepare", `{"revision":2,"kind":"video","targetId":"missing","expectedStateHash":"stale"}`, true, 400, ""},
+		{"POST", "/episodes/owned/video-restore", `{}`, false, 401, ""},
+		{"POST", "/episodes/foreign/video-restore", `{}`, true, 404, "not_found"},
+		{"POST", "/episodes/owned/workflow", `{}`, false, 401, ""},
+		{"POST", "/episodes/foreign/workflow", `{}`, true, 404, "not_found"},
+		{"POST", "/episodes/owned/workflow", `{"revision":1,"action":"approve"}`, true, 409, ""},
+		{"POST", "/episodes/owned/workflow", `{"revision":2,"action":"approve"}`, true, 409, "narration_state_conflict"},
+		{"POST", "/episodes/foreign/final", `{}`, true, 404, "not_found"},
+		{"POST", "/episodes/owned/final", `{}`, true, 400, ""},
+		{"GET", "/projects/foreign-project/workbench", "", true, 404, "not_found"},
+		{"PATCH", "/projects/owned-project/settings", `{"expectedRevision":0,"settings":{"models":{},"concurrency":2}}`, true, 409, "narration_settings_revision_conflict"},
+		{"POST", "/projects/owned-project/pause", `{"expectedRevision":0}`, true, 409, "narration_settings_revision_conflict"},
+		{"POST", "/projects/owned-project/retry-failed", `{"expectedRevision":1,"scope":"unknown"}`, true, 400, ""},
+	} {
+		r := httptest.NewRequest(tc.method, "/api/narration"+tc.path, strings.NewReader(tc.body))
+		r.Header.Set("Content-Type", "application/json")
+		if tc.authenticated {
+			r.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "narration-session.test-token"})
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		var envelope struct {
+			Code   int    `json:"code"`
+			Reason string `json:"reason"`
+			Msg    string `json:"msg"`
+		}
+		if err = json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
+			t.Fatal(err)
+		}
+		if w.Code != tc.status || envelope.Code == 0 || envelope.Msg == "" || (tc.reason != "" && envelope.Reason != tc.reason) {
+			t.Fatalf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body.String())
+		}
+	}
+	t.Run("final persistence round trip", func(t *testing.T) {
+		for _, id := range []string{"shot-video", "saved-final"} {
+			if err := db.Create(&model.Resource{ID: id, UserID: "narration-user", Kind: "video", Status: model.ResourceStatusReady, MimeType: "video/mp4", DurationMs: 1000}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Model(&model.NarrationEpisode{}).Where("id = ?", "owned").Updates(map[string]any{"duration_ms": 1000, "state_json": `{"shots":[{"id":"shot","startMs":0,"endMs":1000,"resourceId":"shot-video"}]}`}).Error; err != nil {
+			t.Fatal(err)
+		}
+		detail, err := svc.NarrationEpisode("narration-user", "owned")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, err := json.Marshal(map[string]any{"resourceId": "saved-final", "renderHash": detail.RenderHash, "cut": map[string]any{"captions": true}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, method := range []string{http.MethodPost, http.MethodPost, http.MethodGet} {
+			path := "/api/narration/episodes/owned"
+			if method == http.MethodPost {
+				path += "/final"
+			}
+			r := httptest.NewRequest(method, path, strings.NewReader(string(body)))
+			r.Header.Set("Content-Type", "application/json")
+			r.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "narration-session.test-token"})
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			var response struct {
+				Code int `json:"code"`
+				Data struct {
+					Final *struct {
+						ResourceID string `json:"resourceId"`
+						RenderHash string `json:"renderHash"`
+					} `json:"final"`
+					RenderHash string `json:"renderHash"`
+					FinalStale bool   `json:"finalStale"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != 200 || response.Code != 0 || response.Data.Final == nil || response.Data.Final.ResourceID != "saved-final" || response.Data.FinalStale || response.Data.Final.RenderHash != response.Data.RenderHash {
+				t.Fatalf("%s final round trip: %d %s", method, w.Code, w.Body.String())
+			}
+		}
+	})
+}

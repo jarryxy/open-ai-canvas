@@ -577,6 +577,7 @@ export function AgentConversation({
     activity = "running",
     nodeCount = null,
     dramaPageLabel,
+    narrationPageLabel,
     workspacePageLabel,
     onChooseSkill,
     onDraftPrompt,
@@ -606,6 +607,7 @@ export function AgentConversation({
     activity?: "submitting" | "queued" | "running" | "stopping";
     nodeCount?: number | null;
     dramaPageLabel?: string;
+    narrationPageLabel?: string;
     workspacePageLabel?: string;
     onChooseSkill?: () => void;
     /** 欢迎页的创作入口只填草稿；历史恢复完成前不提供。 */
@@ -715,7 +717,7 @@ export function AgentConversation({
         <div className="agent-conversation-frame">
             <div ref={scrollRef} data-agent-conversation className="agent-conversation thin-scrollbar min-h-0 flex-1 overflow-y-auto" onScroll={(event) => syncScrollPosition(event.currentTarget)}>
                 {showWelcome && onDraftPrompt && onChooseSkill ? (
-                    <AgentWelcome appearance={appearance} dramaPageLabel={dramaPageLabel} workspacePageLabel={workspacePageLabel} nodeCount={nodeCount} onChooseSkill={onChooseSkill} onDraftPrompt={onDraftPrompt} />
+                    <AgentWelcome appearance={appearance} dramaPageLabel={dramaPageLabel} narrationPageLabel={narrationPageLabel} workspacePageLabel={workspacePageLabel} nodeCount={nodeCount} onChooseSkill={onChooseSkill} onDraftPrompt={onDraftPrompt} />
                 ) : null}
                 <div ref={contentRef} className="agent-conversation-messages">
                     {startIndex > 0 ? (

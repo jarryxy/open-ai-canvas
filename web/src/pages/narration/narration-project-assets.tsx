@@ -1,0 +1,419 @@
+import { useRef, useState, type ReactNode } from "react";
+import { App, Button, Checkbox, Input, Popconfirm, Select } from "antd";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate, useSearchParams } from "react-router";
+import { Inbox, Link2, RefreshCw } from "lucide-react";
+import { AppModal } from "@/components/ui/product/app-modal";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
+import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
+import { AssetEditorField as Field } from "@/components/assets/asset-editor-field";
+import { useUserStore } from "@/stores/use-user-store";
+import { resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
+import { getNarrationAssets, mutateNarrationAsset, generateNarrationAssets, rebuildNarrationAssetPrompt, type NarrationAsset, type NarrationAssetMutation, type NarrationDetail, type NarrationProject } from "@/services/api/narration";
+import { openNarrationCanvasPath } from "@/services/narration-canvas";
+import NarrationAssets from "./narration-assets";
+import NarrationAssetAudit from "./narration-asset-audit";
+import { NarrationAssetImport, NarrationAssetLibraryPicker } from "./narration-asset-picker";
+
+type Props = { initialAssetId?: string; project: NarrationProject; detail: NarrationDetail; busy: boolean; canGenerate: boolean; imageModelControl: ReactNode | ((asset: NarrationAsset) => ReactNode); planningControls: ReactNode };
+export default function NarrationProjectAssets(props: Props) {
+    const { project, detail } = props;
+    const { message } = App.useApp();
+    const userId = useUserStore((s) => s.user?.id);
+    const client = useQueryClient();
+    const navigate = useNavigate();
+    const [params, setParams] = useSearchParams();
+    const [editorDirty, setEditorDirty] = useState(false);
+    const view = params.get("assets") === "episodes" ? "episodes" : "library";
+    const setView = (value: "library" | "episodes") => {
+        if (editorDirty) {
+            void message.warning("当前设定有未保存的修改，请先保存或取消。");
+            return;
+        }
+        if (flight.current) return;
+        setParams(
+            (current) => {
+                const next = new URLSearchParams(current);
+                if (value === "episodes") next.set("assets", value);
+                else next.delete("assets");
+                return next;
+            },
+            { replace: true },
+        );
+    };
+    const [pending, setPending] = useState(false);
+    const flight = useRef(false);
+    const [error, setError] = useState("");
+    const [creating, setCreating] = useState<NarrationAsset>();
+    const [creatingLook, setCreatingLook] = useState(false);
+    const [importing, setImporting] = useState(false);
+    const [library, setLibrary] = useState<NarrationAsset>();
+    const [preview, setPreview] = useState<{ resourceId: string; title: string }>();
+    const [regenerate, setRegenerate] = useState(false);
+    const [merging, setMerging] = useState<NarrationAsset>();
+    const [mergeTarget, setMergeTarget] = useState("");
+    const [focusAssetId, setFocusAssetId] = useState(props.initialAssetId || "");
+    const query = useQuery({ queryKey: ["narration", userId, "assets", project.id], queryFn: ({ signal }) => getNarrationAssets(project.id, signal), refetchInterval: 2500 });
+    const assets = query.data || [];
+    const refresh = async () => {
+        await client.invalidateQueries({ queryKey: ["narration", userId] });
+    };
+    async function run(fn: () => Promise<void>, propagate = false) {
+        if (flight.current) {
+            if (propagate) throw new Error("操作进行中，请稍后再试");
+            return;
+        }
+        flight.current = true;
+        setPending(true);
+        setError("");
+        try {
+            await fn();
+            await refresh();
+        } catch (e) {
+            setError(e instanceof Error ? e.message : "操作失败");
+            if (propagate) throw e;
+        } finally {
+            flight.current = false;
+            setPending(false);
+        }
+    }
+    async function mutate(action: NarrationAssetMutation["action"], asset: NarrationAsset, extra: Partial<NarrationAssetMutation> = {}) {
+        const result = await mutateNarrationAsset(project.id, { action, episodeId: detail.episode.id, asset, ...extra });
+        client.setQueryData(["narration", userId, "episode", detail.episode.id], result);
+        if (result.assetOperation) {
+            void message.info(`设定已保存，已提交 ${result.assetOperation.queued} 个镜头，失败 ${result.assetOperation.failed.length} 项`);
+            if (result.assetOperation.failed.length) setError(result.assetOperation.failed.join("\n"));
+        }
+        return result;
+    }
+    async function generate(ids: string[], mode: "missing" | "failed" | "regenerate") {
+        const result = await generateNarrationAssets(project.id, { ids, mode });
+        void message.info(`已提交 ${result.queued} 项，跳过 ${result.skipped} 项，失败 ${result.failed.length} 项`);
+        if (result.failed.length) throw new Error(result.failed.join("\n"));
+    }
+    if (query.isLoading) return <WorkspaceLoadingState label="正在读取作品资产" rows={2} />;
+    if (query.isError && !query.data) return <WorkspaceErrorState title="作品资产读取失败" description={query.error.message} onRetry={() => void query.refetch()} />;
+    const locked = props.busy || pending;
+    return (
+        <>
+            <section className="drama-assets-workspace" aria-label="项目资产">
+                <div className="drama-assets-workspace-head">
+                    <SegmentedControl<"library" | "episodes">
+                        ariaLabel="项目资产视图"
+                        value={view}
+                        onChange={setView}
+                        options={[
+                            { label: "资产库", value: "library" },
+                            { label: "按集核查", value: "episodes" },
+                        ]}
+                    />
+                    <span>人物、环境与道具统一管理，按分镜核对参考配置</span>
+                </div>
+                {view === "episodes" ? (
+                    <NarrationAssetAudit
+                        projectId={project.id}
+                        episodeId={detail.episode.id}
+                        onOpenAsset={(id) => {
+                            setFocusAssetId(id);
+                            setView("library");
+                        }}
+                        onOpenShot={(episodeId, shotId) => navigate(`/narration/${project.id}/episodes/${episodeId}?stage=studio&shot=${encodeURIComponent(shotId)}`)}
+                    />
+                ) : (
+                    <NarrationAssets
+                        {...props}
+                        detail={{ ...detail, assets }}
+                        assets={assets}
+                        busy={locked}
+                        characterRatio={project.settings.assets?.characterRatio}
+                        focusAssetId={focusAssetId}
+                        onDirtyChange={setEditorDirty}
+                        onSave={(a) =>
+                            run(async () => {
+                                await mutate("save", a, { regenerate });
+                            }, true)
+                        }
+                        onUpload={(a, file) =>
+                            run(async () => {
+                                const resource = await uploadResourceFile(file, "image", { fileName: file.name, expectedUserId: userId });
+                                await mutate("adopt", { ...a, resourceId: resource.id }, { regenerate });
+                            }, true)
+                        }
+                        onGenerate={(a) => run(() => generate([a.id], "regenerate"), true)}
+                        onLock={(a, value) =>
+                            run(async () => {
+                                await mutate("save", { ...a, locked: value });
+                            }, true)
+                        }
+                        onCreate={(kind, parentId) => {
+                            setCreatingLook(kind === "look");
+                            setCreating({ id: "", kind: kind === "look" ? "character" : kind, parentId, name: "", description: "", imagePrompt: "" });
+                        }}
+                        toolbar={
+                            <>
+                                <Button icon={<Link2 size={16} />} disabled={locked} onClick={() => setImporting(true)}>
+                                    关联已有作品素材
+                                </Button>
+                                {assets.some((a) => a.status === "failed") ? (
+                                    <Button icon={<Inbox size={16} />} onClick={() => navigate(`/narration/${project.id}?view=inbox`)}>
+                                        查看失败原因 · {assets.filter((a) => a.status === "failed").length}
+                                    </Button>
+                                ) : null}
+                            </>
+                        }
+                        onLibrary={setLibrary}
+                        onRebuildPrompt={(a) => rebuildNarrationAssetPrompt(project.id, a).then((result) => result.imagePrompt)}
+                        onOpenCanvas={(a) =>
+                            run(async () => {
+                                await mutate("link", a, { sourceProjectId: project.id, sourceAssetId: a.id });
+                                navigate(`${await openNarrationCanvasPath(project, detail.episode.id)}&narrationAsset=${encodeURIComponent(a.id)}`);
+                            }, true)
+                        }
+                        renderImpact={(a) => {
+                            const view = assets.find((v) => v.id === a.id);
+                            return (
+                                <div className="drama-editor-impact">
+                                    <Checkbox checked={regenerate} disabled={locked} onChange={(e) => setRegenerate(e.target.checked)}>
+                                        让引用它的镜头视频重新生成（按模型计费）
+                                    </Checkbox>
+                                    <span>
+                                        {new Set(view?.usage.map((u) => u.episodeId)).size} 集 · {view?.usage.length || 0} 个镜头
+                                    </span>
+                                </div>
+                            );
+                        }}
+                        planningControls={
+                            <>
+                                {props.planningControls}
+                                {(
+                                    [
+                                        ["missing", "生成全部参考图"],
+                                        ["failed", "重试失败项"],
+                                    ] as const
+                                ).map(([mode, label]) => (
+                                    <Popconfirm
+                                        key={mode}
+                                        title={`${label}？`}
+                                        description="调用当前图片模型并计费，跳过已锁定和生成中的资产。"
+                                        onConfirm={() =>
+                                            run(() =>
+                                                generate(
+                                                    assets.map((a) => a.id),
+                                                    mode,
+                                                ),
+                                            )
+                                        }
+                                    >
+                                        <Button disabled={locked || !props.canGenerate || !assets.length} icon={<RefreshCw size={14} />}>
+                                            {label}
+                                        </Button>
+                                    </Popconfirm>
+                                ))}
+                                {error ? (
+                                    <div className="narration-assets-error" role="alert">
+                                        {error}
+                                    </div>
+                                ) : null}
+                            </>
+                        }
+                        renderExtras={(a, dirty) => {
+                            const view = assets.find((v) => v.id === a.id);
+                            const disabled = locked || dirty;
+                            const mediaBusy = view?.status === "busy" || view?.status === "pending";
+                            return (
+                                <>
+                                    {view?.error ? (
+                                        <div className="narration-assets-error" role="alert">
+                                            {view.error}
+                                        </div>
+                                    ) : null}
+                                    {a.sourceProjectId ? <p className="drama-editor-note">已关联其他作品素材，当前设定可独立编辑。</p> : null}
+                                    <div className="narration-assets-usage">
+                                        <strong>
+                                            引用于 {new Set(view?.usage.map((u) => u.episodeId)).size} 集 · {view?.usage.length || 0} 个镜头
+                                        </strong>
+                                        {view?.usage.map((u) => (
+                                            <Button type="link" key={`${u.episodeId}:${u.shotId}`} disabled={disabled} onClick={() => navigate(`/narration/${project.id}/episodes/${u.episodeId}?stage=studio&shot=${encodeURIComponent(u.shotId)}`)}>
+                                                {u.episodeTitle} · {u.shotId}
+                                                {u.stale ? " · 待更新" : ""}
+                                            </Button>
+                                        ))}
+                                    </div>
+                                    <div className="drama-editor-actions">
+                                        <Popconfirm
+                                            title="按当前方案重做本类参考图？"
+                                            description="调用当前图片模型并计费，旧版本保留；跳过已锁定和生成中的资产。"
+                                            onConfirm={() =>
+                                                run(() =>
+                                                    generate(
+                                                        assets.filter((v) => v.kind === a.kind && !!v.parentId === !!a.parentId).map((v) => v.id),
+                                                        "regenerate",
+                                                    ),
+                                                )
+                                            }
+                                        >
+                                            <Button disabled={disabled || !props.canGenerate}>按当前方案重做本类</Button>
+                                        </Popconfirm>
+                                        <Popconfirm
+                                            title={`删除「${a.name}」？`}
+                                            description={a.parentId ? "引用这套造型的镜头将回到角色基础造型，已有视频标记为待更新。原媒体文件保留。" : "有镜头引用或所属造型时不能删除。原媒体文件保留。"}
+                                            onConfirm={() =>
+                                                run(async () => {
+                                                    await mutate("delete", a, { regenerate });
+                                                })
+                                            }
+                                        >
+                                            <Button danger disabled={disabled || mediaBusy}>
+                                                {a.parentId ? "删除造型" : "删除设定"}
+                                            </Button>
+                                        </Popconfirm>
+                                    </div>
+                                    <div className="narration-assets-versions">
+                                        <Button
+                                            disabled={disabled || a.locked || mediaBusy}
+                                            onClick={() => {
+                                                setMerging(a);
+                                                setMergeTarget("");
+                                            }}
+                                        >
+                                            合并重复资产
+                                        </Button>
+                                        <strong>版本记录</strong>
+                                        {[...(a.versions || [])].reverse().map((v) => (
+                                            <div key={v.id}>
+                                                <button onClick={() => setPreview({ resourceId: v.resourceId, title: `${a.name} · ${v.source}` })}>
+                                                    <img src={resourceFileUrl(v.resourceId)} alt={v.source} />
+                                                    <span>
+                                                        {v.source}
+                                                        <small>{new Date(v.createdAt).toLocaleString()}</small>
+                                                    </span>
+                                                </button>
+                                                <Popconfirm
+                                                    title="恢复这个版本？"
+                                                    description="恢复后自动锁定，并标记受影响镜头。"
+                                                    onConfirm={() =>
+                                                        run(async () => {
+                                                            await mutate("restore", a, { versionId: v.id });
+                                                        })
+                                                    }
+                                                >
+                                                    <Button size="small" disabled={disabled || mediaBusy || v.resourceId === a.resourceId}>
+                                                        恢复
+                                                    </Button>
+                                                </Popconfirm>
+                                            </div>
+                                        ))}
+                                        {!a.versions?.length ? <span>暂无参考图版本</span> : null}
+                                    </div>
+                                </>
+                            );
+                        }}
+                    />
+                )}
+            </section>
+            <AppModal
+                title={creatingLook ? "新增角色造型" : "新增设定"}
+                open={!!creating}
+                confirmLoading={pending}
+                onCancel={() => !pending && setCreating(undefined)}
+                okButtonProps={{ disabled: !creating?.name.trim() || !creating?.description.trim() || (creatingLook && !creating.parentId) }}
+                onOk={() =>
+                    void run(async () => {
+                        if (!creating) return;
+                        const result = await mutate("create", { ...creating, lookName: creating.parentId ? creating.name : undefined });
+                        setFocusAssetId(result.assets.find((a) => !assets.some((v) => v.id === a.id))?.id || "");
+                        setCreating(undefined);
+                    })
+                }
+            >
+                {creating ? (
+                    <div className="narration-fields">
+                        {creatingLook ? (
+                            <Field label="所属角色">
+                                <Select
+                                    aria-label="所属角色"
+                                    value={creating.parentId}
+                                    options={assets.filter((a) => a.kind === "character" && !a.parentId).map((a) => ({ value: a.id, label: a.name }))}
+                                    onChange={(parentId) => setCreating({ ...creating, parentId })}
+                                />
+                            </Field>
+                        ) : (
+                            <Field label="类型">
+                                <Select
+                                    value={creating.kind}
+                                    options={[
+                                        { value: "character", label: "角色" },
+                                        { value: "prop", label: "道具" },
+                                        { value: "scene", label: "场景" },
+                                    ]}
+                                    onChange={(kind) => setCreating({ ...creating, kind })}
+                                />
+                            </Field>
+                        )}
+                        <Field label="名称">
+                            <Input aria-label="新设定名称" maxLength={120} value={creating.name} onChange={(e) => setCreating({ ...creating, name: e.target.value })} />
+                        </Field>
+                        {!creatingLook ? (
+                            <Field label="创作分类">
+                                <Input aria-label="新设定创作分类" maxLength={32} value={creating.category || ""} onChange={(e) => setCreating({ ...creating, category: e.target.value })} />
+                            </Field>
+                        ) : null}
+                        {!creatingLook && creating.kind === "character" ? (
+                            <Field label="别名与称呼">
+                                <Select mode="tags" open={false} aria-label="新设定别名与称呼" value={creating.aliases || []} tokenSeparators={[",", "，", "、"]} onChange={(aliases) => setCreating({ ...creating, aliases })} />
+                            </Field>
+                        ) : null}
+                        <Field label="外观描述">
+                            <Input.TextArea value={creating.description} onChange={(e) => setCreating({ ...creating, description: e.target.value })} />
+                        </Field>
+                        <Field label="参考图生成提示词" hint="留空按外观、风格和参考图方案自动编排">
+                            <Input.TextArea aria-label="新设定参考图提示词" maxLength={12000} value={creating.imagePrompt} autoSize={{ minRows: 3, maxRows: 8 }} onChange={(e) => setCreating({ ...creating, imagePrompt: e.target.value })} />
+                        </Field>
+                        {error ? <p role="alert">{error}</p> : null}
+                    </div>
+                ) : null}
+            </AppModal>
+            <AppModal
+                title="合并重复资产"
+                open={!!merging}
+                confirmLoading={pending}
+                okText="确认合并"
+                okButtonProps={{ disabled: !mergeTarget }}
+                onCancel={() => !pending && setMerging(undefined)}
+                onOk={() =>
+                    void run(async () => {
+                        if (!merging) return;
+                        await mutate("merge", merging, { targetAssetId: mergeTarget });
+                        setMerging(undefined);
+                        setFocusAssetId(mergeTarget);
+                    })
+                }
+            >
+                <p>将「{merging?.name}」的所有镜头引用与所属造型转移到目标资产。采用目标设定及参考图，旧参考图保留在历史版本中；已有视频标记为待更新。</p>
+                <Select
+                    aria-label="合并到资产"
+                    className="w-full"
+                    value={mergeTarget || undefined}
+                    placeholder="选择保留的资产"
+                    options={assets.filter((a) => a.id !== merging?.id && a.kind === merging?.kind && (a.parentId || "") === (merging?.parentId || "")).map((a) => ({ value: a.id, label: a.name }))}
+                    onChange={setMergeTarget}
+                />
+                {error ? <p role="alert">{error}</p> : null}
+            </AppModal>
+            <AppModal title={preview?.title || "参考图版本"} open={!!preview} onCancel={() => setPreview(undefined)} footer={null} width={1000}>
+                {preview ? <img className="narration-assets-preview" src={resourceFileUrl(preview.resourceId)} alt={preview.title} /> : null}
+            </AppModal>
+            {importing ? <NarrationAssetImport projectId={project.id} episodeId={detail.episode.id} onClose={() => setImporting(false)} onChanged={refresh} /> : null}
+            {library ? (
+                <NarrationAssetLibraryPicker
+                    asset={library}
+                    onClose={() => setLibrary(undefined)}
+                    onPick={async (resourceId) => {
+                        await mutate("adopt", { ...library, resourceId }, { regenerate });
+                        await refresh();
+                    }}
+                />
+            ) : null}
+        </>
+    );
+}

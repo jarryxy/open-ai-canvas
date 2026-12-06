@@ -1,0 +1,177 @@
+.narration-model-popover .narration-model-surface {
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-xl);
+    box-shadow: none;
+    background: var(--popover);
+}
+.narration-model-panel {
+    display: flex;
+    flex-direction: column;
+    width: min(26rem, calc(100vw - var(--space-6)));
+    max-height: calc(100dvh - var(--space-12) - var(--space-6));
+    padding: var(--space-5);
+    gap: var(--space-4);
+    border-radius: var(--radius-xl);
+    color: var(--text-primary);
+    background: var(--popover);
+}
+.narration-model-panel h2 {
+    margin: 0;
+    font-size: var(--fs-body);
+    font-weight: 650;
+}
+.narration-model-panel header span,
+.narration-model-panel legend,
+.narration-settings-models legend {
+    color: var(--text-secondary);
+    font-size: var(--fs-label);
+}
+.narration-model-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+.narration-model-panel fieldset,
+.narration-settings-view fieldset {
+    min-width: 0;
+    padding: 0;
+    margin: 0;
+    border: 0;
+}
+.narration-model-panel fieldset + fieldset,
+.narration-settings-models fieldset + fieldset {
+    margin-top: var(--space-5);
+}
+.narration-model-row {
+    display: grid;
+    grid-template-columns: minmax(4.5rem, 0.85fr) minmax(0, 2.15fr);
+    align-items: center;
+    gap: var(--space-2);
+    padding-block: calc(var(--space-3) / 2);
+    font-size: var(--button-font-size);
+}
+.narration-model-label {
+    display: grid;
+    justify-items: start;
+}
+.narration-model-row > .ant-select {
+    grid-column: 2;
+    min-width: 0;
+}
+.narration-model-inherit {
+    padding: var(--space-1) 0;
+    border: 0;
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: var(--fs-label);
+    cursor: pointer;
+}
+.narration-model-inherit:not(:disabled):hover {
+    text-decoration: underline;
+}
+.narration-model-inherit:disabled {
+    cursor: default;
+}
+.narration-model-row .narration-model-picker {
+    min-width: 0;
+    height: var(--button-height);
+    padding-inline: var(--space-3);
+    border: 0;
+    border-radius: var(--r-full);
+    background: var(--button-tonal-bg);
+}
+.narration-model-panel footer,
+.narration-view-heading > div {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+}
+.narration-model-panel footer {
+    justify-content: flex-end;
+}
+.narration-settings-view {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+}
+.narration-view-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-5) var(--space-6);
+    border-bottom: 1px solid var(--border);
+}
+.narration-view-heading h2 {
+    font-size: var(--fs-section);
+    font-weight: 600;
+    margin: 0;
+}
+.narration-settings-scroll {
+    min-height: 0;
+    overflow-y: auto;
+    padding: var(--space-6);
+    overscroll-behavior: contain;
+}
+.narration-settings-sections {
+    width: 100%;
+}
+.narration-settings-sections .drama-cfg-card legend {
+    font-size: var(--fs-body);
+    font-weight: 600;
+    margin-bottom: var(--space-3);
+}
+.narration-settings-sections .drama-cfg-main .narration-model-row {
+    grid-template-columns: minmax(5rem, 0.6fr) repeat(2, minmax(0, 1fr));
+}
+.narration-settings-sections .drama-cfg-main .narration-model-row > .ant-select {
+    grid-column: auto;
+}
+@media (max-width: 700px) {
+    .narration-settings-sections .drama-cfg-main .narration-model-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+.narration-settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+}
+.narration-settings-fields label {
+    display: grid;
+    gap: var(--space-1);
+    min-width: 0;
+    font-size: var(--fs-tiny);
+    color: var(--drama-muted);
+}
+.narration-settings-fields :is(.ant-select, .ant-input-number) {
+    width: 100%;
+}
+.narration-settings-source {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+}
+.narration-settings-source svg {
+    flex: none;
+}
+.narration-settings-source p {
+    margin: 0;
+}
+.narration-settings-warning {
+    color: var(--destructive);
+    font-size: var(--fs-caption);
+    line-height: 1.7;
+}
+@media (max-width: 700px) {
+    .narration-view-heading,
+    .narration-settings-scroll {
+        padding: var(--space-4);
+    }
+    .narration-settings-sections > section {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-3);
+    }
+}

@@ -1,0 +1,390 @@
+import { useMemo, useState } from "react";
+import { App, Button, Popconfirm, Popover } from "antd";
+import { Check, Info, AlertTriangle, Copy, Play, Pencil, RefreshCw } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { generateNarrationTask, prepareNarrationVideo, type NarrationDetail, type NarrationModelChoice, type NarrationShot } from "@/services/api/narration";
+import { useUserStore } from "@/stores/use-user-store";
+import { modelOptionName, resolveModelChannel, useEffectiveConfig } from "@/stores/use-config-store";
+import { narrationChoiceToModel } from "@/lib/narration/model-choice";
+import { priceTiersForCurrentSelection } from "@/lib/model-pricing";
+import type { ModelRequirements } from "@/lib/model-selection";
+import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
+import type { CanvasResourceReference } from "@/lib/canvas/canvas-resource-references";
+import { NarrationPromptRewrite } from "./narration-prompt-rewrite";
+import { narrationPromptState, narrationPromptUsage, narrationSentPrompt } from "@/lib/narration/prompt";
+import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
+import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
+import { NarrationSegmentAssets } from "./narration-segment-assets";
+import { CachedResourceImage } from "@/components/cached-resource-image";
+import { NarrationModelPicker } from "./narration-model-picker";
+
+export function NarrationVideoControls({
+    detail,
+    shot,
+    defaultModel,
+    promptModel,
+    aspectRatio,
+    disabled,
+    canGenerate,
+    running,
+    editingDisabled,
+    dirty,
+    onShotChange,
+    onSave,
+    onOpenAssets,
+}: {
+    detail: NarrationDetail;
+    shot: NarrationShot;
+    defaultModel?: NarrationModelChoice;
+    promptModel?: NarrationModelChoice;
+    aspectRatio: string;
+    disabled: boolean;
+    canGenerate: boolean;
+    running: boolean;
+    editingDisabled: boolean;
+    dirty: boolean;
+    onShotChange: (shot: NarrationShot) => void;
+    onSave: (shot?: NarrationShot) => Promise<void>;
+    onOpenAssets?: (assetId?: string) => void;
+}) {
+    const { message } = App.useApp();
+    const client = useQueryClient();
+    const userId = useUserStore((state) => state.user?.id);
+    const credits = useUserStore((state) => state.features.creditsEnabled);
+    const config = useEffectiveConfig();
+    const [override, setOverride] = useState<NarrationModelChoice>();
+    const [pending, setPending] = useState(false);
+    const [showHeader, setShowHeader] = useState(false);
+    const [editorHeight, setEditorHeight] = useState(260);
+    const [saving, setSaving] = useState(false);
+    const [saveError, setSaveError] = useState("");
+    const promptState = narrationPromptState(detail, shot);
+    const choice = override || defaultModel;
+    const input = { revision: detail.episode.revision, expectedStateHash: detail.stateHash, kind: "video" as const, targetId: shot.id, logicalModelId: choice?.logicalModelId, provider: choice?.provider, model: choice?.model, config: choice?.config };
+    const preview = useQuery({
+        queryKey: ["narration", userId, "video-prepare", detail.episode.id, input],
+        queryFn: ({ signal }) => prepareNarrationVideo(detail.episode.id, input, signal),
+        enabled: !!userId && !dirty && !detail.needsReview,
+        retry: false,
+        staleTime: 30000,
+    });
+    const prepared = preview.data;
+    const sent = narrationSentPrompt(prepared, shot.videoPrompt);
+    const sentChars = Array.from(sent).length;
+    const maxChars = Number(prepared?.config.narrationPromptMaxChars) || 0;
+    const maxSeconds = Number(prepared?.config.narrationMaxVideoSeconds) || 0;
+    const usage = narrationPromptUsage(shot.videoPrompt, prepared?.references.length || 0);
+    const overLimit = !!maxChars && sentChars > maxChars;
+    const unmentioned = prepared?.references.filter((_, index) => !usage.used.has(index + 1)) || [];
+    async function commit(next?: string) {
+        if (saving || editingDisabled) throw new Error("当前无法保存，请稍后重试");
+        if (!dirty && next === undefined) return;
+        const body = next === undefined ? shot.videoPrompt : next;
+        if ((maxChars && Array.from(narrationSentPrompt(prepared, body)).length > maxChars) || (prepared && narrationPromptUsage(body, prepared.references.length).unknown.length)) {
+            const error = new Error("请先修正提示词字数和引用编号");
+            setSaveError(error.message);
+            throw error;
+        }
+        setSaving(true);
+        setSaveError("");
+        try {
+            await onSave(next === undefined ? undefined : { ...shot, videoPrompt: next });
+        } catch (error) {
+            setSaveError(error instanceof Error ? error.message : "保存失败，请重试");
+            throw error;
+        } finally {
+            setSaving(false);
+        }
+    }
+    const references: CanvasResourceReference[] = (prepared?.references || []).map((ref, index) => {
+        const asset = detail.assets.find((item) => item.id === ref.id);
+        const kind = asset?.category === "material" ? "image" : asset?.kind === "character" || asset?.kind === "scene" || asset?.kind === "prop" ? asset.kind : "image";
+        const label = `参考图${index + 1}`;
+        return {
+            id: ref.id,
+            nodeId: "",
+            kind: "image",
+            label,
+            mentionToken: label,
+            displayLabel: `${label} · ${ref.name || "上一段尾帧"}`,
+            title: ref.name || "上一段尾帧",
+            storageKey: ref.storageKey,
+            assetKind: kind,
+            assetKindLabel: { character: "角色", scene: "环境", prop: "道具", image: "素材" }[kind],
+            active: true,
+        };
+    });
+    const requirements = useMemo<ModelRequirements | undefined>(
+        () =>
+            prepared
+                ? {
+                      capability: "video",
+                      videoOperation: String(prepared.config.narrationOperation || ""),
+                      videoSeconds: String(prepared.config.videoSeconds || ""),
+                      input: { textCount: 1, imageCount: prepared.references.length, videoCount: 0, audioCount: 0, characterCount: 0 },
+                      options: { size: prepared.config.size || aspectRatio, vquality: prepared.config.videoResolution || prepared.config.vquality, videoGenerateAudio: false },
+                  }
+                : undefined,
+        [prepared, aspectRatio],
+    );
+    const model = narrationChoiceToModel(config, "video", choice);
+    const cost = model ? resolveModelChannel(config, model).modelCosts?.find((item) => item.model === modelOptionName(model)) : undefined;
+    const tiers = cost?.pricePolicy === "channel" ? cost.logicalPriceTiers || [] : [];
+    const noQuote = !!(credits && requirements?.options?.vquality && requirements.videoOperation && tiers.length && priceTiersForCurrentSelection(tiers, "video", config, requirements).length === 0);
+    const receipt = [
+        {
+            label: "参考图实发",
+            value: prepared ? `${prepared.references.filter((ref) => ref.id !== "continuation").length}/${(shot.referenceAssetIds ?? shot.assetIds).length} 张（不含续接首帧）` : "等待请求计算",
+            tone: prepared && prepared.references.filter((ref) => ref.id !== "continuation").length === (shot.referenceAssetIds ?? shot.assetIds).length ? "ok" : "warn",
+        },
+        {
+            label: prepared?.references.some((ref) => ref.id === "continuation" && ref.role === "reference_image") ? "开场参考" : "首帧",
+            value: prepared?.config.narrationFirstFramePending
+                ? "等待上一同场景段正片尾帧"
+                : prepared?.references.some((ref) => ref.id === "continuation")
+                  ? "上一同场景段正片尾帧"
+                  : prepared
+                    ? detail.shots[0]?.id === shot.id
+                        ? "开场段，无首帧"
+                        : "本段独立生成，无首帧"
+                    : "待计算",
+            tone: prepared && !prepared.config.narrationFirstFramePending ? "ok" : "warn",
+        },
+        { label: "生成方式", value: ({ reference_to_video: "参考图生视频", image_to_video: "图生视频（上一段尾帧作首帧）", text_to_video: "文生视频" } as Record<string, string>)[String(prepared?.config.narrationOperation)] || "待计算", tone: "info" },
+        { label: "时长", value: prepared ? `${prepared.config.videoSeconds} 秒${maxSeconds ? `（模型单次最长 ${maxSeconds} 秒）` : ""}` : "待计算", tone: "info" },
+        { label: "画面", value: `${aspectRatio}${prepared?.config.videoResolution || prepared?.config.vquality ? `（按 ${prepared.config.videoResolution || prepared.config.vquality} 出片）` : ""}`, tone: "info" },
+        { label: "声音", value: "静音画面，解说配音在成片中导入", tone: "info" },
+        { label: "视频模型", value: choice?.label || choice?.model || "作品默认", tone: "info" },
+        { label: "提示词", value: dirty ? "修改未保存" : promptState.label, tone: dirty || promptState.busy || promptState.error || detail.needsReview || !shot.videoPrompt.trim() ? "warn" : "ok" },
+    ];
+    async function submit(kind: "video" | "prompts") {
+        if (pending || disabled) return;
+        setPending(true);
+        try {
+            await generateNarrationTask(
+                detail.episode.id,
+                kind === "video" ? { ...input, idempotencyKey: crypto.randomUUID() } : { revision: detail.episode.revision, expectedStateHash: detail.stateHash, kind, targetId: shot.id, idempotencyKey: crypto.randomUUID() },
+            );
+            await client.invalidateQueries({ queryKey: ["narration", userId] });
+            void message.success(kind === "video" ? "已提交本段视频" : "已提交本段提示词重写");
+        } catch (error) {
+            void message.error(error instanceof Error ? error.message : "提交失败");
+        } finally {
+            setPending(false);
+        }
+    }
+    return (
+        <>
+            <section className="drama-sdx-toolbar" aria-label="生成设置">
+                <div className="drama-sdx-toolbar-row">
+                    <NarrationModelPicker capability="video" size="sm" className="drama-sdx-model" disabled={disabled || pending} value={choice} onChange={setOverride} aspectRatio={aspectRatio} requirements={requirements} />
+                    <Tooltip title={maxSeconds ? `按本段镜头时长生成；模型单次最长 ${maxSeconds} 秒` : "按本段镜头时长生成"}>
+                        <span className="drama-sdx-chip">{prepared ? `${prepared.config.videoSeconds}s` : "—"}</span>
+                    </Tooltip>
+                    <Tooltip title="画幅随作品设置">
+                        <span className="drama-sdx-chip">{aspectRatio}</span>
+                    </Tooltip>
+                    <Tooltip title="本段实际出片分辨率">
+                        <span className="drama-sdx-chip">{prepared?.config.videoResolution || prepared?.config.vquality ? formatVideoResolutionLabel(String(prepared.config.videoResolution || prepared.config.vquality)) : "模型默认"}</span>
+                    </Tooltip>
+                    {override && (
+                        <Tooltip title="点击恢复作品默认模型">
+                            <button className="drama-sdx-chip is-accent" disabled={pending} onClick={() => setOverride(undefined)}>
+                                本段换模型
+                            </button>
+                        </Tooltip>
+                    )}
+                </div>
+                <div className="drama-sdx-toolbar-row">
+                    <Popconfirm title="AI 重新撰写本段提示词？" description="仅修改本段，按文本模型计费，成功后自动保存。" onConfirm={() => submit("prompts")}>
+                        <Button size="small" icon={<Pencil size={13} />} loading={promptState.busy} disabled={disabled || pending || running || promptState.busy || !promptModel}>
+                            {shot.videoPrompt.trim() ? "AI 重新撰写（可选）" : "AI 撰写提示词"}
+                        </Button>
+                    </Popconfirm>
+                    <Button
+                        size="small"
+                        icon={<Copy size={13} />}
+                        disabled={!prepared || !shot.videoPrompt.trim()}
+                        onClick={() => {
+                            void navigator.clipboard.writeText(sent).then(
+                                () => message.success("已复制完整提示词"),
+                                () => message.error("复制失败"),
+                            );
+                        }}
+                    >
+                        复制提示词
+                    </Button>
+                    <span className="drama-sdx-spacer" />
+                    <Popconfirm title="生成本段视频？" description="按当前模型和请求规格计费，不修改作品默认模型。" onConfirm={() => submit("video")}>
+                        <Button
+                            size="small"
+                            type="primary"
+                            icon={<Play size={13} />}
+                            loading={pending}
+                            disabled={
+                                disabled ||
+                                !canGenerate ||
+                                running ||
+                                !shot.videoPrompt.trim() ||
+                                !prepared ||
+                                preview.isFetching ||
+                                preview.isError ||
+                                noQuote ||
+                                overLimit ||
+                                usage.unknown.length > 0 ||
+                                promptState.busy ||
+                                !!prepared.config.narrationFirstFramePending
+                            }
+                        >
+                            {" "}
+                            {running ? "视频生成中" : shot.resourceId ? "重新生成视频" : "生成本段视频"}
+                        </Button>
+                    </Popconfirm>
+                </div>
+                {dirty ? <p className="drama-sdx-hint">保存当前修改后更新生成请求。</p> : preview.isFetching ? <p className="drama-sdx-hint">正在计算实际生成请求…</p> : null}
+                {preview.isError && (
+                    <div role="alert" className="narration-studio-error">
+                        {preview.error.message}
+                        <Button size="small" icon={<RefreshCw size={13} />} onClick={() => void preview.refetch()}>
+                            重试
+                        </Button>
+                    </div>
+                )}
+                {noQuote && (
+                    <p role="alert" className="narration-studio-error">
+                        当前规格无报价，请调整分段或更换模型。
+                    </p>
+                )}
+            </section>
+            <NarrationSegmentAssets detail={detail} shot={shot} prepared={prepared} disabled={editingDisabled || pending} dirty={dirty} onSave={(referenceAssetIds) => onSave({ ...shot, referenceAssetIds })} onOpenAssets={onOpenAssets} />
+            <section className="drama-sdx-section drama-sdx-prompt" aria-label="完整视频提示词">
+                <div className="drama-sdx-section-head">
+                    <strong>完整视频提示词</strong>
+                    <small>输入 @ 按名称引用资产，双击引用查看原图；资产名称对应当前参考图编号</small>
+                </div>
+                <div className="drama-asset-legend">
+                    {Object.entries({ character: "角色", scene: "环境", prop: "道具", image: "素材" }).map(([kind, label]) => (
+                        <span key={kind} className="drama-asset-kind" data-asset-kind={kind}>
+                            {label}
+                        </span>
+                    ))}
+                    <small>正文可直接修改</small>
+                </div>
+                <NarrationPromptRewrite detail={detail} shot={shot} prepared={prepared} model={promptModel} disabled={editingDisabled || pending || saving || promptState.busy} onApply={commit} />
+                {(promptState.busy || promptState.error) && (
+                    <div className={`drama-sd-notice is-${promptState.error ? "failed" : "running"}`} role="status">
+                        {promptState.label}
+                        {promptState.error ? `：${promptState.error}` : ""}
+                    </div>
+                )}
+
+                <div className="drama-sdx-prefix">
+                    <div className="drama-sdx-prefix-head">
+                        <span>提交时附上作品设定、声音策略与参考编号</span>
+                        <button type="button" className="drama-sdx-link" onClick={() => setShowHeader(!showHeader)} aria-expanded={showHeader}>
+                            {showHeader ? "收起原文" : "查看原文"}
+                        </button>
+                    </div>
+                    <div className="drama-sdx-prefix-refs">
+                        {references.map((ref) => (
+                            <Popover
+                                key={ref.id}
+                                trigger={["hover", "focus"]}
+                                placement="bottom"
+                                content={
+                                    <figure className="drama-sdx-prefix-preview">
+                                        <CachedResourceImage storageKey={ref.storageKey!} alt={ref.title} />
+                                        <figcaption>{ref.displayLabel} · 随请求发送</figcaption>
+                                    </figure>
+                                }
+                            >
+                                <span tabIndex={0} className={`drama-sdx-prefix-ref drama-asset-reference ${usage.used.has(references.indexOf(ref) + 1) ? "" : "is-unused"}`} data-asset-kind={ref.assetKind}>
+                                    <span className="drama-sdx-prefix-thumb">{ref.storageKey && <CachedResourceImage storageKey={ref.storageKey} alt="" />}</span>
+                                    <b>{ref.assetKindLabel}</b>
+                                    {ref.displayLabel}
+                                    <small>{ref.label}</small>
+                                </span>
+                            </Popover>
+                        ))}
+                    </div>
+                    {showHeader && <pre>{prepared?.header || "暂无附加设定"}</pre>}
+                </div>
+                <div className="drama-sdx-editor" style={{ height: Math.min(560, Math.max(260, editorHeight + 4)) }}>
+                    <CanvasResourceMentionTextarea
+                        value={shot.videoPrompt}
+                        references={references}
+                        readOnly={editingDisabled || pending || saving || promptState.busy}
+                        onContentSizeChange={setEditorHeight}
+                        onKeyDown={(event) => {
+                            if (event.key === "Escape" && dirty && !editingDisabled) {
+                                event.stopPropagation();
+                                const saved = detail.shots.find((item) => item.id === shot.id);
+                                if (saved) onShotChange({ ...shot, videoPrompt: saved.videoPrompt });
+                            }
+                        }}
+                        onChange={(videoPrompt) => onShotChange({ ...shot, videoPrompt })}
+                        onBlur={() => {
+                            void commit().catch(() => {});
+                        }}
+                        onSubmit={() => {
+                            void commit().catch(() => {});
+                        }}
+                        sendOnEnter={false}
+                        className="drama-sdx-editor-input thin-scrollbar"
+                        aria-label="完整视频提示词"
+                        placeholder="写下本段视频提示词，输入 @ 引用参考图。失焦自动保存。"
+                        mentionMenuLabels={{ connected: "本段参考图" }}
+                    />
+                </div>
+                {prepared && usage.unknown.length > 0 ? (
+                    <p className="drama-sg-note is-error" role="alert">
+                        正文里的 {usage.unknown.join("、")} 不是本段的参考图，请改成正确编号或用 @ 重新插入。
+                    </p>
+                ) : (
+                    unmentioned.length > 0 && shot.videoPrompt && <p className="drama-sg-note">正文还没有引用 {unmentioned.map((ref) => ref.name || "上一段尾帧").join("、")}；参考图仍会随请求发送。</p>
+                )}
+                {overLimit && (
+                    <p className="drama-sg-note is-error" role="alert">
+                        完整提交内容共 {sentChars} 字，超过视频模型上限 {maxChars} 字，请精简。
+                    </p>
+                )}
+                {saveError && (
+                    <p className="drama-sg-note is-error" role="alert">
+                        {saveError}
+                    </p>
+                )}
+                <div className="drama-sd-pane-foot">
+                    <span role="status">{saving ? "正在保存提示词…" : dirty ? "未保存 · 失焦或 ⌘↵ 保存，Esc 放弃" : "直接修改正文，失焦自动保存"}</span>
+                    <span className={overLimit ? "is-over" : undefined} title="包含正文及实际提交的作品设定与素材说明">
+                        提示词 {sentChars}
+                        {maxChars ? ` / ${maxChars}` : ""} 字
+                    </span>
+                </div>
+            </section>
+            <section className="drama-sdx-receipt" aria-label="生成依据回执">
+                <strong>生成依据回执</strong>
+                <ul>
+                    {receipt.map((row) => (
+                        <li key={row.label} className={`is-${row.tone}`}>
+                            {row.tone === "ok" ? <Check size={14} /> : row.tone === "warn" ? <AlertTriangle size={14} /> : <Info size={14} />}
+                            <span>{row.label}：</span>
+                            <b>{row.value}</b>
+                        </li>
+                    ))}
+                    {dirty && (
+                        <li className="is-warn">
+                            <AlertTriangle size={14} />
+                            <b>当前回执为保存前的请求，保存修改后重新计算。</b>
+                        </li>
+                    )}
+                    {preview.isError && (
+                        <li className="is-warn">
+                            <AlertTriangle size={14} />
+                            <b>{preview.error.message}</b>
+                        </li>
+                    )}
+                </ul>
+            </section>
+        </>
+    );
+}

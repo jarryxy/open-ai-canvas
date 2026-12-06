@@ -64,6 +64,10 @@ func (s *Service) authorizeAgentWorkspacePage(actor *model.User, id string) erro
 }
 
 func (s *Service) authorizeAgentPage(userID string, page *CloudAgentPageContext) error {
+	if page.Kind == "narration" {
+		_, _, _, err := narrationAgentTarget(s.repo, userID, page, "", "")
+		return err
+	}
 	if page.Kind == "drama" {
 		_, err := cloudAgentDramaPageTarget(s.repo, userID, page, "", "")
 		return err

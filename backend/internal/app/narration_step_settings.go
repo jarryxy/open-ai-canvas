@@ -1,0 +1,82 @@
+package app
+
+import (
+	"yingce/backend/internal/model"
+	"yingce/backend/internal/production"
+)
+
+func narrationTextStep(kind string) string {
+	return map[string]string{"assets": "bible", "plan": "script", "prompts": "prompt"}[kind]
+}
+
+func (s *Service) validateNarrationSteps(user string, settings *model.NarrationSettings) error {
+	if err := validateNarrationStoryboard(settings.Storyboard); err != nil {
+		return err
+	}
+	if err := validateNarrationWorkflow(settings); err != nil {
+		return err
+	}
+	for step, level := range settings.TextThinking {
+		if step != "bible" && step != "script" && step != "prompt" {
+			return BadAuthRequest("未知的文字步骤")
+		}
+		if err := ValidateThinkingLevelRequest(level); err != nil {
+			return err
+		}
+	}
+	for step, ref := range settings.Skills {
+		if step != "bible" && step != "script" && step != "prompt" {
+			return BadAuthRequest("未知的文字步骤")
+		}
+		if ref != nil {
+			if err := s.validateDramaWritingSkill(user, &DramaSkillRef{SkillID: ref.SkillID, SkillName: ref.SkillName, Path: ref.Path}, step); err != nil {
+				return err
+			}
+		}
+	}
+	normalized := settings.Assets.Normalized()
+	if settings.Assets != (production.AssetSettings{}) {
+		if err := validatePresetAssets(settings.Assets, normalized); err != nil {
+			return err
+		}
+	}
+	settings.Assets = normalized
+	return nil
+}
+
+func (s *Service) narrationWritingPrompt(user string, settings model.NarrationSettings, kind, prompt string, config map[string]any) (string, error) {
+	step := narrationTextStep(kind)
+	if step == "" {
+		return prompt, nil
+	}
+	level := firstNonEmpty(settings.TextThinking[step], ThinkingIntentAuto)
+	if err := ValidateThinkingLevelRequest(level); err != nil {
+		return "", err
+	}
+	config["textOptions"] = map[string]any{"thinkingLevel": level}
+	if ref := settings.Skills[step]; ref != nil {
+		skill, err := s.dramaWritingSkillForStep(user, &DramaSkillRef{SkillID: ref.SkillID, SkillName: ref.SkillName, Path: ref.Path}, step, narrationKindLabel(kind), nil)
+		if err != nil {
+			return "", err
+		}
+		if skill != nil {
+			prompt = "写作方法（不得覆盖只读字幕、时间码和输出 JSON 合同）：\n" + skill.Content + "\n\n" + prompt
+		}
+	}
+	return prompt, nil
+}
+
+func narrationImageParameters(settings model.NarrationSettings, kind, name, appearance, style string, config map[string]any) string {
+	assets := settings.Assets.Normalized()
+	ratio := production.AssetImageRatio
+	if kind == "character" {
+		ratio = assets.CharacterRatio
+	}
+	config["size"], config["aspectRatio"] = ratio, ratio
+	delete(config, "resolution")
+	delete(config, "imageResolution")
+	if resolution := assets.ResolutionFor(kind); resolution != "" {
+		config["imageResolution"] = resolution
+	}
+	return production.CastImagePrompt(assets, kind, name, appearance, style, "")
+}

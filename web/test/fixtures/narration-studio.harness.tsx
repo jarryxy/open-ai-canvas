@@ -1,0 +1,285 @@
+import { afterAll, expect, spyOn, test } from "bun:test";
+import { Window } from "happy-dom";
+import type { NarrationDetail } from "../../src/services/api/narration";
+
+const dom = new Window({ url: "http://localhost/narration/p" });
+for (const [key, value] of Object.entries({
+    window: dom,
+    document: dom.document,
+    navigator: dom.navigator,
+    localStorage: dom.localStorage,
+    HTMLElement: dom.HTMLElement,
+    HTMLInputElement: dom.HTMLInputElement,
+    HTMLTextAreaElement: dom.HTMLTextAreaElement,
+    ResizeObserver: dom.ResizeObserver,
+    requestAnimationFrame: dom.requestAnimationFrame.bind(dom),
+    cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
+    HTMLBodyElement: dom.HTMLBodyElement,
+    HTMLHtmlElement: dom.HTMLHtmlElement,
+    Element: dom.Element,
+    Node: dom.Node,
+    SVGElement: dom.SVGElement,
+    ShadowRoot: dom.ShadowRoot,
+    Event: dom.Event,
+    MouseEvent: dom.MouseEvent,
+    CustomEvent: dom.CustomEvent,
+    getComputedStyle: dom.getComputedStyle.bind(dom),
+    IS_REACT_ACT_ENVIRONMENT: true,
+}))
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { MemoryRouter } = await import("react-router");
+const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+const { App, ConfigProvider } = await import("antd");
+const { http } = await import("../../src/services/api/request");
+const { useUserStore } = await import("../../src/stores/use-user-store");
+const { default: Studio } = await import("../../src/pages/narration/narration-studio-view");
+useUserStore.setState({ user: { id: "owner" } as NonNullable<ReturnType<typeof useUserStore.getState>["user"]> });
+const requests: { path: string; input: unknown }[] = [];
+const get = spyOn(http, "get").mockImplementation(async () => ({ models: [], channels: [], options: { text: [], image: [], video: [] } }));
+const post = spyOn(http, "post").mockImplementation(async (path, input) => {
+    requests.push({ path, input });
+    return path.endsWith("video-prepare")
+        ? {
+              header: "完整静音请求与绑定",
+              prompt: "完整静音请求与绑定\n\n推进",
+              mode: "video",
+              config: { videoSeconds: "5", videoResolution: "720p", narrationOperation: "reference_to_video" },
+              references: [{ id: "room", name: "办公室", storageKey: "resource:room-image" }],
+          }
+        : { id: "task" };
+});
+const detail = {
+    episode: { id: "e", revision: 1, title: "第一集", durationMs: 2700 },
+    stateHash: "state-1",
+    cues: [{ id: "c", startMs: 0, endMs: 2700, text: "他推门进来" }],
+    assets: [{ id: "room", kind: "scene", name: "办公室", description: "", imagePrompt: "" }],
+    shots: [{ id: "s", startMs: 0, endMs: 2700, cueIds: ["c"], assetIds: ["room"], action: "推门", imagePrompt: "门口", videoPrompt: "推进", resourceId: "new-video" }],
+    tasks: [],
+    needsReview: false,
+    cut: {},
+    videoTakes: { s: [{ id: "old", resourceId: "old-video", durationMs: 5000, source: "generated", createdAt: "2026-12-06T00:00:00Z" }] },
+} as unknown as NarrationDetail;
+const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+const host = dom.document.createElement("div");
+dom.document.body.append(host);
+const root = createRoot(host as unknown as HTMLElement);
+let restored = "";
+async function flush() {
+    await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+}
+async function click(text: string) {
+    const buttons = [...dom.document.querySelectorAll("button")].filter((node) => node.textContent?.trim() === text && !node.closest(".ant-popover-hidden") && !node.disabled);
+    const button = text === "OK" ? buttons.at(-1) : buttons[0];
+    expect(button, text).toBeDefined();
+    await act(async () => button!.click());
+    await flush();
+}
+afterAll(async () => {
+    await act(async () => root.unmount());
+    client.clear();
+    get.mockRestore();
+    post.mockRestore();
+    await dom.happyDOM.abort();
+});
+test("本段请求可预览，重写只发送目标段；预览旧视频不自动采用", async () => {
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <QueryClientProvider client={client}>
+                    <ConfigProvider>
+                        <App>
+                            <Studio
+                                detail={detail}
+                                busy={false}
+                                aspectRatio="9:16"
+                                videoModelControl={null}
+                                defaultVideoModel={{ provider: "system", model: "video-test", label: "测试模型" }}
+                                promptModel={{ provider: "system", model: "text-test", label: "文本模型" }}
+                                canGenerate
+                                onSave={async () => {}}
+                                onSaveSegments={async () => {}}
+                                onGenerate={async () => {}}
+                                onUpload={async () => {}}
+                                onRestore={async (_shot, take) => {
+                                    restored = take.id;
+                                }}
+                                onOpenCanvas={async () => {}}
+                            />
+                        </App>
+                    </ConfigProvider>
+                </QueryClientProvider>
+            </MemoryRouter>,
+        ),
+    );
+    await click("办公室");
+    await flush();
+    const sections = [...dom.document.querySelectorAll(".drama-sdx-main > section")];
+    expect(sections[0]?.classList.contains("drama-sdx-toolbar")).toBe(true);
+    expect(sections[1]?.getAttribute("aria-label")).toBe("本段参考资产");
+    expect(sections[2]?.getAttribute("aria-label")).toBe("完整视频提示词");
+    expect(sections[3]?.getAttribute("aria-label")).toBe("生成依据回执");
+    expect(sections[4]?.getAttribute("aria-label")).toBe("本段镜头");
+    expect(dom.document.querySelectorAll('[aria-label="本段镜头"] .drama-sdx-shot')).toHaveLength(1);
+    expect(dom.document.querySelector('[aria-label="本段镜头"] .drama-sdx-shot-body')?.textContent).toContain("推门");
+    expect(dom.document.querySelector('[aria-label="上一段"]')?.classList.contains("ant-btn-text")).toBe(false);
+    expect(dom.document.querySelector('[aria-label="本段视频"] .drama-sg-video > video')).not.toBeNull();
+    expect(dom.document.querySelector(".drama-reference-settings")?.hasAttribute("open")).toBe(false);
+    await click("查看原文");
+    expect(dom.document.body.textContent).toContain("完整静音请求与绑定");
+    expect(dom.document.querySelector(".drama-sdx-toolbar-row")?.textContent).toContain("5s");
+    expect(dom.document.querySelector(".drama-sd-pane-foot")?.textContent).toContain("提示词");
+    expect(requests[0].input).toMatchObject({ targetId: "s", expectedStateHash: "state-1" });
+    await click("AI 重新撰写（可选）");
+    await click("OK");
+    expect(requests.find((item) => item.path.endsWith("/tasks"))?.input).toMatchObject({ kind: "prompts", targetId: "s", revision: 1 });
+    await click("重新生成视频");
+    await click("OK");
+    expect(requests.filter((item) => item.path.endsWith("/tasks")).at(-1)?.input).toMatchObject({ kind: "video", targetId: "s", revision: 1 });
+    await act(async () => (dom.document.querySelector('[aria-label="预览 V1"]') as unknown as HTMLButtonElement).click());
+    await flush();
+    expect(dom.document.querySelector(".drama-sdx-preview-banner")?.textContent).toContain("当前版本未改");
+    expect(restored).toBe("");
+    expect(dom.document.querySelector('video[aria-label="镜头视频预览"]')?.getAttribute("src")).toContain("old-video");
+    await click("设为当前");
+    const confirm = [...dom.document.querySelectorAll(".ant-popconfirm-buttons .ant-btn-primary")].findLast((button) => button.textContent?.trim() === "设为当前") as unknown as HTMLButtonElement;
+    await act(async () => confirm.click());
+    await flush();
+    expect(restored).toBe("old");
+    expect(requests.some((item) => item.path.endsWith("/settings"))).toBe(false);
+});
+
+test("精修菜单分发真实目标，空视频不显示入片时长，保存失败保持编辑", async () => {
+    let target = "";
+    const empty = { ...detail, shots: [{ ...detail.shots[0], resourceId: undefined }], videoTakes: {} };
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <QueryClientProvider client={client}>
+                    <ConfigProvider>
+                        <App>
+                            <Studio
+                                key="empty"
+                                detail={empty}
+                                busy={false}
+                                aspectRatio="9:16"
+                                videoModelControl={null}
+                                canGenerate
+                                onSave={async () => {
+                                    throw new Error("保存失败测试");
+                                }}
+                                onSaveSegments={async () => {}}
+                                onRestore={async () => {}}
+                                onGenerate={async () => {}}
+                                onUpload={async () => {}}
+                                onOpenCanvas={async (_shot, editor) => {
+                                    target = editor || "canvas";
+                                }}
+                            />
+                        </App>
+                    </ConfigProvider>
+                </QueryClientProvider>
+            </MemoryRouter>,
+        ),
+    );
+    await click("办公室");
+    expect(dom.document.querySelector(".drama-sdx-facts dd")?.textContent).toBe("—");
+    await click("精修镜头");
+    const menu = [...dom.document.querySelectorAll('[role="menuitem"]')].find((item) => item.textContent?.includes("动画时间轴"));
+    expect(menu).toBeDefined();
+    await act(async () => (menu as unknown as HTMLElement).click());
+    await flush();
+    expect(target).toBe("timeline");
+    await click("镜");
+    expect(dom.document.querySelectorAll(".drama-sdx-shot")).toHaveLength(2);
+    await click("完成");
+    expect(dom.document.body.textContent).toContain("保存失败测试");
+    expect(dom.document.querySelectorAll(".drama-sdx-shot.is-editing")).toHaveLength(1);
+    expect(dom.document.querySelector('[aria-label="镜头 2 动作"]')).not.toBeNull();
+});
+
+test("AI 候选生成不自动保存，采用失败保留候选，源内容变化阻止采用", async () => {
+    const service = await import("../../src/services/narration-prompt-rewrite");
+    const rewrite = spyOn(service, "rewriteNarrationPrompt").mockResolvedValue("新的候选提示词");
+    const { NarrationPromptRewrite } = await import("../../src/pages/narration/narration-prompt-rewrite");
+    let applied = 0;
+    const prepared = { header: "设定", prompt: "设定\n\n推进", mode: "video", config: {}, choice: {}, references: [] };
+    async function render(shot = detail.shots[0]) {
+        await act(async () =>
+            root.render(
+                <NarrationPromptRewrite
+                    detail={detail}
+                    shot={shot}
+                    prepared={prepared}
+                    model={{ model: "text" }}
+                    disabled={false}
+                    onApply={async () => {
+                        applied++;
+                        throw new Error("候选保存失败");
+                    }}
+                />,
+            ),
+        );
+    }
+    try {
+        await render();
+        const textarea = dom.document.querySelector('[aria-label="提示词修改要求"]') as unknown as HTMLTextAreaElement;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "强化动作");
+            textarea.dispatchEvent(new dom.Event("input", { bubbles: true }) as unknown as Event);
+        });
+        await flush();
+        await click("生成修改候选");
+        expect(rewrite).toHaveBeenCalledTimes(1);
+        expect(applied).toBe(0);
+        expect((dom.document.querySelector('[aria-label="AI 修改候选"]') as unknown as HTMLTextAreaElement).value).toBe("新的候选提示词");
+        await click("采用这版提示词");
+        expect(applied).toBe(1);
+        expect(dom.document.body.textContent).toContain("候选保存失败");
+        expect(dom.document.querySelector('[aria-label="AI 修改候选"]')).not.toBeNull();
+        await render({ ...detail.shots[0], videoPrompt: "已改变正文" });
+        const apply = [...dom.document.querySelectorAll("button")].find((button) => button.textContent?.includes("采用这版提示词"));
+        expect(apply?.disabled).toBe(true);
+        await click("放弃候选");
+        expect(dom.document.querySelector('[aria-label="AI 修改候选"]')).toBeNull();
+    } finally {
+        rewrite.mockRestore();
+    }
+});
+
+test("资产抽屉按卡片选择与恢复自动参考，不改写镜头场景关联", async () => {
+    const { NarrationSegmentAssets } = await import("../../src/pages/narration/narration-segment-assets");
+    const shot = { ...detail.shots[0], referenceAssetIds: ["room"] };
+    let saved: string[] | undefined = ["initial"];
+    await act(async () =>
+        root.render(
+            <QueryClientProvider client={client}>
+                <App>
+                    <NarrationSegmentAssets
+                        detail={detail}
+                        shot={shot}
+                        disabled={false}
+                        dirty={false}
+                        onSave={async (ids) => {
+                            saved = ids;
+                        }}
+                    />
+                </App>
+            </QueryClientProvider>,
+        ),
+    );
+    await click("项目资产窗口");
+    const remove = dom.document.querySelector('[aria-label="移除参考图办公室"]') as unknown as HTMLButtonElement;
+    expect(remove).not.toBeNull();
+    await act(async () => remove.click());
+    await flush();
+    expect(saved).toEqual([]);
+    expect(shot.assetIds).toEqual(["room"]);
+    expect(dom.document.querySelector('[aria-label="搜索资产"]')).not.toBeNull();
+    expect(dom.document.body.textContent).toContain("从分集图片导入");
+    await click("恢复自动参考");
+    expect(saved).toBeUndefined();
+});

@@ -8,6 +8,7 @@ const PAGE_TITLE_KEYS: Record<string, string> = {
     plugins: "nav.pageTitles.plugins",
     settings: "nav.pageTitles.settings",
     ecommerce: "nav.sidebar.ecommerce",
+    narration: "文案解说",
     referral: "shell.account.referral",
 };
 const TOOLBOX_TITLE_KEYS: Record<string, string> = {

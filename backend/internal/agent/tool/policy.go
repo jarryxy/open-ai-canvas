@@ -59,8 +59,9 @@ type Policy struct {
 	// RequiresDrama 只在画布关联了当前用户的短剧作品时暴露。
 	RequiresDrama bool
 	// RequiresDramaPageContext 只在当前 Agent 请求冻结了短剧页面对象身份时暴露。
-	RequiresDramaPageContext bool
-	RequiresWorkspace        bool
+	RequiresDramaPageContext     bool
+	RequiresNarrationPageContext bool
+	RequiresWorkspace            bool
 	// RequiresWorkspacePage 只在指定工作区页面暴露。页面身份来自服务端冻结的请求上下文，不能由模型声明。
 	RequiresWorkspacePage string
 	// RequiresWorkspacePageContext 只在浏览器当前绑定了一个真实页面时暴露控件操作。
@@ -84,6 +85,7 @@ type Scope struct {
 	Drama bool
 	// DramaPageContext 表示本轮请求带有服务端校验所需的短剧页面身份。
 	DramaPageContext     bool
+	NarrationPageContext bool
 	Workspace            bool
 	WorkspacePageID      string
 	WorkspacePageContext bool
@@ -99,6 +101,7 @@ func (p Policy) Allowed(scope Scope) bool {
 		(!p.RequiresMemory || scope.Memory) &&
 		(!p.RequiresDrama || scope.Drama) &&
 		(!p.RequiresDramaPageContext || scope.DramaPageContext) &&
+		(!p.RequiresNarrationPageContext || scope.NarrationPageContext) &&
 		p.workspaceAllowed(scope) &&
 		(!p.Vision || scope.Vision) &&
 		(!p.Write() && !p.RequiresWriteMode || !scope.ReadOnly) &&
@@ -127,62 +130,68 @@ func (p Policy) ApprovalRequired(permissionMode string) bool {
 
 // 工具名常量。业务包引用这些常量而不是字符串字面量。
 const (
-	AgentProfileRead       = "agent_profile_read"
-	PlanUpdate             = "plan_update"
-	AskUser                = "ask_user"
-	PrevisSceneRead        = "previs_scene_read"
-	PrevisPreview          = "previs_preview"
-	PrevisSceneCreate      = "previs_scene_create"
-	PrevisApplyPatch       = "previs_apply_patch"
-	CanvasListNodeTypes    = "canvas_list_node_types"
-	CanvasGetState         = "canvas_get_state"
-	CanvasReadText         = "canvas_read_text"
-	CanvasReadBatchTable   = "canvas_read_batch_table"
-	CanvasReadStoryboard   = "canvas_read_storyboard"
-	ImageTextDetect        = "image_text_detect"
-	ImageAnnotationRender  = "image_annotation_render"
-	SkillReadFile          = "skill_read_file"
-	SkillSearch            = "skill_search"
-	SkillMarketSearch      = "skill_market_search"
-	SkillRecommend         = "skill_recommend"
-	TaskGet                = "task_get"
-	CanvasInspectImage     = "canvas_inspect_image"
-	MemoryUpdate           = "memory_update"
-	MemorySearch           = "memory_search"
-	MCPListTools           = "mcp_list_tools"
-	MCPCallTool            = "mcp_call_tool"
-	ImageLayerSplit        = "image_layer_split"
-	ModelList              = "model_list"
-	CanvasCreateStoryboard = "canvas_create_storyboard"
-	CanvasEditStoryboard   = "canvas_edit_storyboard"
-	CanvasCreateCharacter  = "canvas_create_character"
-	CanvasEditBatchTable   = "canvas_edit_batch_table"
-	CanvasApplyOps         = "canvas_apply_ops"
-	CanvasArrangeNodes     = "canvas_arrange_nodes"
-	GenerateMedia          = "generate_media"
-	GenerateMediaBatch     = "generate_media_batch"
-	MediaBatchControl      = "media_batch_control"
-	CanvasBuildBoard       = "canvas_build_board"
-	CanvasPreflight        = "canvas_preflight"
-	DramaGetContext        = "drama_get_context"
-	DramaAdoptCanvasMedia  = "drama_adopt_canvas_media"
-	DramaShotRead          = "drama_shot_read"
-	DramaShotUpdate        = "drama_shot_update"
-	DramaStudioRead        = "drama_studio_read"
-	DramaSettingsUpdate    = "drama_settings_update"
-	DramaOpenView          = "drama_open_view"
-	DramaModelList         = "drama_model_list"
-	DramaProjectCreate     = "drama_project_create"
-	DramaEpisodeCreate     = "drama_episode_create"
-	DramaChapterRead       = "drama_chapter_read"
-	DramaChapterUpdate     = "drama_chapter_update"
-	WorkspaceRead          = "workspace_read"
-	WorkspaceOpen          = "workspace_open"
-	WorkspaceControl       = "workspace_page_control"
-	WorkspaceFormAction    = "workspace_form_action"
-	WorkspaceCanvasCreate  = "workspace_canvas_create"
-	AdminChannelRead       = "admin_channel_read"
-	AdminChannelUpdate     = "admin_channel_update"
+	AgentProfileRead        = "agent_profile_read"
+	PlanUpdate              = "plan_update"
+	AskUser                 = "ask_user"
+	PrevisSceneRead         = "previs_scene_read"
+	PrevisPreview           = "previs_preview"
+	PrevisSceneCreate       = "previs_scene_create"
+	PrevisApplyPatch        = "previs_apply_patch"
+	CanvasListNodeTypes     = "canvas_list_node_types"
+	CanvasGetState          = "canvas_get_state"
+	CanvasReadText          = "canvas_read_text"
+	CanvasReadBatchTable    = "canvas_read_batch_table"
+	CanvasReadStoryboard    = "canvas_read_storyboard"
+	ImageTextDetect         = "image_text_detect"
+	ImageAnnotationRender   = "image_annotation_render"
+	SkillReadFile           = "skill_read_file"
+	SkillSearch             = "skill_search"
+	SkillMarketSearch       = "skill_market_search"
+	SkillRecommend          = "skill_recommend"
+	TaskGet                 = "task_get"
+	CanvasInspectImage      = "canvas_inspect_image"
+	MemoryUpdate            = "memory_update"
+	MemorySearch            = "memory_search"
+	MCPListTools            = "mcp_list_tools"
+	MCPCallTool             = "mcp_call_tool"
+	ImageLayerSplit         = "image_layer_split"
+	ModelList               = "model_list"
+	CanvasCreateStoryboard  = "canvas_create_storyboard"
+	CanvasEditStoryboard    = "canvas_edit_storyboard"
+	CanvasCreateCharacter   = "canvas_create_character"
+	CanvasEditBatchTable    = "canvas_edit_batch_table"
+	CanvasApplyOps          = "canvas_apply_ops"
+	CanvasArrangeNodes      = "canvas_arrange_nodes"
+	GenerateMedia           = "generate_media"
+	GenerateMediaBatch      = "generate_media_batch"
+	MediaBatchControl       = "media_batch_control"
+	CanvasBuildBoard        = "canvas_build_board"
+	CanvasPreflight         = "canvas_preflight"
+	DramaGetContext         = "drama_get_context"
+	DramaAdoptCanvasMedia   = "drama_adopt_canvas_media"
+	DramaShotRead           = "drama_shot_read"
+	DramaShotUpdate         = "drama_shot_update"
+	DramaStudioRead         = "drama_studio_read"
+	DramaSettingsUpdate     = "drama_settings_update"
+	DramaOpenView           = "drama_open_view"
+	DramaModelList          = "drama_model_list"
+	DramaProjectCreate      = "drama_project_create"
+	DramaEpisodeCreate      = "drama_episode_create"
+	DramaChapterRead        = "drama_chapter_read"
+	DramaChapterUpdate      = "drama_chapter_update"
+	NarrationStudioRead     = "narration_studio_read"
+	NarrationShotUpdate     = "narration_shot_update"
+	NarrationSettingsUpdate = "narration_settings_update"
+	NarrationAssetUpdate    = "narration_asset_update"
+	NarrationOpenView       = "narration_open_view"
+	NarrationModelList      = "narration_model_list"
+	WorkspaceRead           = "workspace_read"
+	WorkspaceOpen           = "workspace_open"
+	WorkspaceControl        = "workspace_page_control"
+	WorkspaceFormAction     = "workspace_form_action"
+	WorkspaceCanvasCreate   = "workspace_canvas_create"
+	AdminChannelRead        = "admin_channel_read"
+	AdminChannelUpdate      = "admin_channel_update"
 )
 
 var offsets = []string{"offset", "connectionOffset", "storyboardOffset"}
@@ -255,6 +264,12 @@ func policies() []Policy {
 		{Name: DramaEpisodeCreate, Kind: KindWrite, RequiresDramaPageContext: true, AlwaysApprove: true},
 		{Name: DramaChapterRead, Kind: KindRead, RequiresDramaPageContext: true},
 		{Name: DramaChapterUpdate, Kind: KindWrite, RequiresDramaPageContext: true, AlwaysApprove: true},
+		{Name: NarrationStudioRead, Kind: KindRead, RequiresNarrationPageContext: true},
+		{Name: NarrationShotUpdate, Kind: KindWrite, RequiresNarrationPageContext: true, AlwaysApprove: true},
+		{Name: NarrationSettingsUpdate, Kind: KindWrite, RequiresNarrationPageContext: true, AlwaysApprove: true},
+		{Name: NarrationAssetUpdate, Kind: KindWrite, RequiresNarrationPageContext: true, AlwaysApprove: true},
+		{Name: NarrationOpenView, Kind: KindControl, RequiresNarrationPageContext: true},
+		{Name: NarrationModelList, Kind: KindRead, RequiresNarrationPageContext: true},
 		{Name: WorkspaceRead, Kind: KindRead, RequiresWorkspace: true},
 		{Name: WorkspaceOpen, Kind: KindControl, RequiresWorkspace: true},
 		{Name: WorkspaceControl, Kind: KindControl, RequiresWorkspace: true, RequiresWorkspacePageContext: true},

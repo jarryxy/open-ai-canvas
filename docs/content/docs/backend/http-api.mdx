@@ -5,6 +5,91 @@ description: 信封、错误码与 OpenAPI
 
 # HTTP API 合同
 
+## 文案解说
+
+作品暂停时，单镜头任务接口仍允许带非空 `targetId` 的 `video` 和 `prompts` 手动请求；仅生成指定镜头的视频或提示词，作品保持暂停，不放行其他镜头。自动调度的任务提交仍在事务内校验暂停状态，防止暂停后继续派发。整集及批量制作仍使用原有继续制作和放行流程。
+
+- 作品列表同时返回 `episodeCount`（总集数）、`doneCount`（已保存且未过期、无需复核的成片集数）、`spentMicrocredits`（已结算实收）与 `heldMicrocredits`（尚未结算的冻结额）。费用包括作品所有历史制作任务和当前关联精修画布的任务，同一任务重复绑定只统计一次；校验作品、任务、画布及订单的用户归属。已退回订单不计入，读取失败返回错误，不降级为零消耗。卡片按短剧相同格式显示实收积分及最多 20 格成片进度。
+
+- `GET /api/narration/projects`：返回当前用户的作品列表，各项保留作品字段并增加可选 `coverResourceIds`，按作品资产目录顺序取前四张已采用的角色参考图。无角色参考图时省略该字段，列表使用作品首字占位；不取场景、道具或视频作为封面。
+
+- `POST /api/narration/episodes/:episodeId/video-prepare`：传入 `revision`、`expectedStateHash`、`kind: "video"`、`targetId` 及可选模型选择，返回实际完整提示词、配置和有序实发参考图。与生成共用请求准备函数，不提交任务、不扣费；同场景续接可能抽取前段尾帧。
+
+  返回的 `header` 是自动附加的作品设定及引用说明，`prompt` 为 `header` 加正文。`config` 提供读取到的模型时长、提示词字符数、参考图上限及续接等待状态（`narrationMaxVideoSeconds`、`narrationPromptMaxChars`、`narrationModelMaxImages`、`narrationReferenceCapacity`、`narrationFirstFramePending`）。预览允许空正文及待修正的引用编号，实际提交仍严格校验。段的可选 `referenceAssetIds` 独立指定参考图片，省略时按镜头 `assetIds` 自动取图，空数组明确不附资产图片；修改参考选择不改写镜头角色／场景关联。
+- `POST /api/narration/episodes/:episodeId/video-restore`：传入 `revision`、`expectedStateHash`、`targetId`、`takeId`，将本段已有版本设为当前。校验资源归属、时长及任务状态，保留历史，并使已有成片按内容摘要判断是否过期。
+- `/tasks` 的 `prompts` 支持可选 `targetId`，指定后只重写该段；`instruction` 可提供最多 4000 字的修改要求，结果必须恰好返回该目标。视频请求可带 `expectedStateHash` 防止预览后素材变化；不带显式模型时沿用作品设置。片场单次模型选择不修改作品设置。提示词中的显式参考图编号按最终实发数量校验，不以关联资产总数判断。
+
+### 作品资产
+
+- `GET /api/narration/projects/:projectId/assets`：返回作品资产、引用集／镜头、生成状态、失败信息、锁定和版本记录。首次将已有分集资产登记到独立作品目录。
+- `POST /api/narration/projects/:projectId/assets`：请求包含 `action`、`episodeId`、`asset`，支持 `create/save/adopt/link/restore/delete/merge`。已有资产携带 `asset.version`；关联使用 `sourceProjectId/sourceAssetId`，恢复使用 `versionId`。`adopt` 仅替换 `resourceId` 并锁定，允许显式替换已锁定图片；普通保存和自动生成仍受锁定保护。造型最多每角色 6 套，删除造型时将段、手动参考和逐镜引用回到角色本体，保留旧媒体并标记视频待更新；基础资产有引用时拒绝删除。`regenerate=true` 在保存或采用后提交受影响镜头，删除造型时提交回到角色本体的待更新镜头，返回 `assetOperation` 中的提交数和逐项失败。
+- `POST /api/narration/projects/:projectId/assets/image-prompt`：传入 `asset` 的 `id/name/description/imageStyle`，返回 `imagePrompt`。只编排预览，不保存、不调用模型或计费；预览和提交共用作品参考图方案、独立风格、造型身份与画幅规则。自定义提示词作为完整正文，不重复嵌套方案；造型实际生成前必须有已就绪的角色本体参考图。
+- `POST /api/narration/projects/:projectId/assets/generate`：`ids` 为资产 ID 数组，`mode` 为 `missing/failed/regenerate`，返回 `queued/skipped/failed`。跳过锁定和执行中的资产；模型调用按既有计费规则执行。
+
+所有入口校验用户及作品归属。锁定冲突返回 HTTP 409、业务 code 409、`reason=narration_asset_locked`，内容版本冲突返回 409。有镜头引用或所属造型的资产禁止删除；删除设定不删除原始媒体。资产包、画布采用和 Agent 编辑沿用同一锁定、版本和引用规则。
+
+`action=merge` 携带待合并的 `asset` 和保留对象 `targetAssetId`。只允许同类型、同所属角色的资产合并，源资产必须解锁；在同一事务中转移镜头引用与造型关系、去除重复引用并保存原分集快照。目标设定和图片保留，源名称成为别名，历史图片并入目标版本记录。
+
+分集详情的任务绑定返回 `applyError`（可选）：生成成功但回写失败时保存具体原因，成功回写清空。分镜结果在回写前按 SRT 校准错位时间，再校验字幕引用、覆盖及模型时长限制；不会通过重试回写重新调用模型。
+
+`POST /api/narration/episodes/:episodeId/workflow` 接收 `{ revision, expectedStateHash, action }`。`action` 为 `approve`（通过本集审阅）、`generate-media`（手动模式开始本集媒体生成）或 `approve-sample`（仅首集且全部镜头视频就绪）。动作校验当前用户、内容版本、必填状态摘要、SRT 复核状态与完整视频提示词，失败不改变状态；旧版本或摘要冲突返回 409。成功原子更新流程状态、将目标集加入制作并恢复作品调度，其他已加入制作的集可继续，但不将未请求的集加入制作。不增加内容版本，已采用媒体不会重复生成；重复旧请求返回冲突。通用分集 PATCH 不再接受流程确认字段。
+
+每集审阅与手动生成分别使用 `approved`、`mediaReleased`：自动参考图不受逐集审阅阻挡，自动视频须通过审阅；手动模式下参考图与视频均需用户启动。所有自动媒体仍遵守字幕复核、首集样片及参考图依赖。显式单项生成不放行整集。流程恢复由两秒周期的调度器消费，无需再次点击作品开始按钮。
+
+`POST /api/narration/episodes/:episodeId/canvas-prepare` 接收 `{ revision, kind: "image" | "video", targetId }`，校验用户归属、集版本及目标存在，返回 `{ prompt, mode, config, references, choice }`。画布与制作台共用生成准备逻辑，继承参考图方案、模型、合法时长、静音与同场景续接规则。此接口不创建模型任务或扣费；续接时可能抽取并保存上一镜头尾帧。缺失依赖或模型能力不支持时返回业务失败，画布提示后可重试。
+
+`settings.storyboard` 包含 `segmentMode=auto|fixed|range`、`segmentSeconds`、`segmentMinSeconds`、`segmentMaxSeconds`（1–60 秒，范围须有序）、`pacing=rapid|fast|standard|relaxed|slow`、`performance` 和 `cameraMotion`（1–10）、`transition=auto|cut|fadeblack|fadewhite`、`transitionMs`（150–1500）。省略整个对象时采用智能时长、标准节奏、表演 7、运镜 5、硬切和 150ms。固定时长须为模型可请求的档位，范围内须有可用档位；请求长度须覆盖镜头，实际采用长度仍由 SRT 时间轴决定。保存、采用分镜与提交视频均校验规则；分镜采用按创建任务时的规则与模型选择快照校验。节奏、表演、运镜与补充要求进入分镜、提示词和视频生成。
+
+成片预览和浏览器 FFmpeg 导出共用转场参数：硬切不加效果，淡黑／闪白在原切点两侧处理；智能模式只在前后镜头明确引用不同的唯一场景资产时淡黑，其余硬切。转场按 30fps 换算并限制在相邻镜头各自一半帧数内，不重叠镜头、不缩短总帧数、不改变字幕或外部配音的入点。规则变化使当前导出结果失效，需重新导出。
+
+流程设置使用 `reviewMode=every|sample|auto`（缺省每集确认，已有 `step` 设置按每集确认处理）、`mediaMode=manual|auto`（缺省自动生成素材）、`worldNotes`（最多 1500 字）、`storyboardRules`（最多 4000 字）、`videoContinuity=parallel|scene_tail`、`videoResolution` 和 `referenceLimit`（0–20，0 按模型上限）。每集确认在媒体阶段等待放行；首集审阅按集排序阻止其余集自动推进，首集视频完成并显式确认后继续。
+
+所有已提交任务成功后由后台自动采用，与是否开启自动制作、作品是否暂停、集是否放行分开处理；暂停只阻止后续任务派发。回写仅接受当前版本同一目标的最新任务，事务内再次核对，旧结果不得覆盖新结果。媒体资源解析和参考图实际画幅校验复用短剧处理；仍执行时间覆盖、资源归属及续接依赖校验，字幕待复核时不自动回写媒体或推进制作。校验失败保留生成结果与原选素材，不自动重新计费生成；手动采用接口保留用于显式重试或选择历史结果。
+
+`PATCH /episodes/:id` 支持 `mediaReleased`、`sampleApproved`，须携带当前 `revision`，网页同时携带 `expectedStateHash`。放行要求分镜及提示词完整，样片确认还要求所有镜头视频已采用。修改资产／分镜或替换字幕清除相关确认。已提交任务继续执行，生成节奏控制自动派发，单次手动生成仍是明确授权。
+
+同场景续接只连接引用同一个唯一场景资产、时间相邻的镜头；从前镜 `sourceInMs + endMs - startMs` 位置取结束帧，模型必须支持对应生成方式。前镜变化会使下游已采用续接视频失效，旧依赖任务不得采用。世界锚卡进入全部生成步骤；参考图超限时人物优先，未附图资产仍进入文字描述。预算控制、自动分集和有声视频不在本次范围。
+
+制作设置包含 `models.bibleText/scriptText/promptText`（缺省跟随 `models.text`）、`skills.bible/script/prompt`（`skillId/path/skillName`）和 `textThinking.bible/script/prompt`。不提供分集规划设置。保存与执行时校验技能访问权限，执行读取所选文件及同包引用，思考等级通过任务 `textOptions.thinkingLevel` 交由模型能力归一化。
+
+文字任务按 `assets`（资产提取）、`plan`（使用已采用资产拆分分镜）、`prompts`（视频提示词）依次执行，各步结果须采用后才进入下一步；分镜步骤不替换已确认资产。`settings.assets` 沿用短剧参考图方案字段：`mode/characterPrompt/scenePrompt/propPrompt/characterRatio/resolution/sceneResolution/propResolution`。角色使用方案画幅，场景和道具使用 16:9；生成前按实际模型能力换算尺寸和分辨率，不支持的组合拒绝。设置影响后续任务，已受理任务保留实际输入。
+
+以下接口位于 `/api/narration`，使用网页登录态，所有作品、集、任务与资源均校验当前用户归属。JSON 响应沿用统一信封，文件下载除外。独立于短剧 API。
+
+集列表按持久化顺序返回。`prompts` 使用文本模型仅重写本集所有镜头的 `videoPrompt`，要求已有且已确认的分镜；采用时校验完整、唯一的镜头 ID，保留其他镜头字段、资产和剪辑，并保存快照、递增版本。合格结果自动采用，旧版本任务不能覆盖新版本。
+
+| 方法与路径 | 用途 |
+| --- | --- |
+| `GET /projects`、`POST /projects` | 查询个人作品、创建作品（`name`、`style`、`aspectRatio`） |
+| `GET/PATCH/DELETE /projects/:id` | 查询、更新、删除作品；删除前须清空所属集 |
+| `GET /projects/:id/workbench` | 项目状态、设置、集列表、待处理事项、任务计数与独立队列 |
+| `POST /episodes/:id/final` | 保存已上传的 MP4 成片；请求 `{ resourceId, renderHash, cut }`，返回更新后的集详情 |
+| `PATCH /projects/:id/settings` | 使用 `expectedRevision` 保存 `settings`，可同时提交名称、风格和画幅；冲突返回 409 与 `narration_settings_revision_conflict` |
+| `POST /projects/:id/start`、`/pause` | 携带 `expectedRevision` 放行／恢复制作或暂停新派发；已受理任务继续完成 |
+| `POST /projects/:id/retry-failed` | 使用 `expectedRevision` 和 `scope=all\|images\|videos\|plan` 重试当前版本失败目标 |
+| `POST /projects/:id/asset-package` | 表单重复 `episodeId` 和 `media`／`prompts` 开关，流式下载独立格式 ZIP |
+| `GET/POST /projects/:id/canvas` | 查询或绑定独立精修画布，绑定提交 `canvasId` |
+| `POST /projects/:id/canvas-assets` | 按当前用户资源登记精修所需素材 |
+| `POST /projects/:id/episodes` | 使用 `title`、`fileName`、`srt` 新增一集；可选 `anchorEpisodeId` 与 `position=before/after` 指定当前作品内的插入位置，否则追加 |
+| `GET/PATCH/DELETE /episodes/:id` | 查询、编辑、删除集；更新携带 `revision` |
+| `GET /episodes/:id/srt` | 下载当前原始 SRT，返回文件而非 JSON 信封 |
+| `POST /episodes/:id/srt` | 用 `revision`、`fileName`、`srt` 替换当前文件；解析失败保留原版本 |
+| `POST /episodes/:id/tasks` | 提交 `assets`、`plan`、`prompts`、`image` 或 `video` 生成；提供 `revision`、模型和 `idempotencyKey`，媒体步骤指定 `targetId` |
+| `POST /episodes/:id/tasks/:taskId/apply` | 校验任务归属与输入版本，显式采用已完成结果 |
+| `POST /episodes/:id/canvas-adopt` | 使用 `revision`、`expectedStateHash`、画布／节点／资源身份与目标身份显式采用精修结果 |
+
+项目设置 `models` 支持 `text`、`image`、`video` 及 `characterImage`／`sceneImage`／`propImage` 覆盖，选择使用逻辑模型身份或系统渠道身份，个人密钥不能进入设置。`concurrency` 为 1–4。开始制作只放行当时存在的集，新增集不自动执行；替换 SRT、手动改资产或分镜后取消该集放行。暂停后的新提交返回 409 与 `narration_paused`；暂停期间 `retry-failed` 仅重排失败目标并保留 `paused`，后续显式 `start` 才恢复派发。集详情返回 `stateHash`，集 PATCH 可附 `expectedStateHash`，资产导入和精修使用它防止同一输入版本内的新媒体被覆盖。
+
+小影通过 `kind=narration` 绑定作品／集／镜头身份，独立工具为 `narration_studio_read`、`narration_model_list`、`narration_open_view`、`narration_shot_update` 和 `narration_settings_update`。写工具走公共审批和最终版本校验，不能修改 SRT 正文或时间码，不借用短剧对象身份。
+
+成片保存先通过公共资源上传取得视频资源 ID，再调用 `final`。集详情提供 `renderHash`、`final`（资源 ID、合成输入摘要和保存时间）及 `finalStale`。请求的摘要必须来自生成预览时的集详情，剪辑设置 `cut` 为该预览实际使用的设置。服务端核对素材归属、MP4 类型、就绪状态、时长及字幕复核状态；合成输入变化返回 HTTP 409 和 `narration_render_conflict`。项目版本与集状态联合检查，保存剪辑及成片绑定不会推进分镜输入版本；同一结果可幂等重试。字幕、镜头、参考素材、剪辑或画幅／转场设置变化后，已保存的成片保留并标记为过期。
+
+集详情的 `tasks[].billing` 复用通用任务计费摘要，包含冻结额、实收、退回额与订单状态；无计费订单时为 `null`。只按当前账号批量读取关联订单，读取失败返回错误，不能显示为零花费。队列累计已用仅统计已结算的 `chargedMicrocredits`，冻结额单独展示，已退回订单不计入已用或冻结。
+
+视频提交服务端强制关闭声音。分镜要求从零点连续覆盖字幕时间范围，引用全部字幕和有效素材；生成模型返回的非法结构不能直接保存为有效分镜。任务查询与取消使用公共任务 API。历史版本任务结果保留，但不可覆盖当前版本。文案页面只读，不提供单独修改字幕正文的业务字段。
+
+采用新的分镜计划会在事务中保存旧快照并递增版本，避免旧媒体任务因复用镜头 ID 而附着到新计划；图片和视频结果采用保持输入版本不变。生成请求以集和幂等标识唯一占位，并校验请求摘要。若进程在占位落库后、公共任务创建前退出，系统不自动重放，以免重复计费；已持久化的任务可恢复关联，无任务的孤立占位需要管理员确认进程、任务和账务状态后清理，当前不提供自动超时解锁。
+
 ## 服务商目录价格
 
 服务商目录来源由后端环境变量 `CANVAS_PROVIDER_CATALOG_URL` 配置，默认 `https://drama-providercatalog.yuencode.cn/v1/catalog.json`；相对 Logo 路径使用 `CANVAS_PROVIDER_CATALOG_LOGO_BASE`，默认 `https://drama-providercatalog.yuencode.cn`。填写完整 HTTPS 地址，空值使用默认值；修改后重启后端（Compose 需重新创建容器）。`CANVAS_PROVIDER_CATALOG_DISABLED=1` 关闭目录读取。更换目录或 Logo 地址后不复用旧来源缓存，不影响已接入渠道。

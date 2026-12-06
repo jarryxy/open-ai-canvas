@@ -216,7 +216,7 @@ func validateCloudAgentRequest(req *CloudAgentRequest) error {
 		if req.CanvasID != "" {
 			return BadAuthRequest("当前页面上下文不能同时绑定画布")
 		}
-		if err := validateCloudAgentPageContextShape(*req.PageContext); err != nil {
+		if err := validateAgentPageBinding(*req.PageContext); err != nil {
 			return err
 		}
 	}
@@ -535,7 +535,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 				history = append(history, providerTextMessage{Role: "user", Content: cloudAgentScopeChangeNotice(parent.ProjectID, req.CanvasID), AgentContextSource: "continuation"})
 			}
 			if pageChanged {
-				history = append(history, providerTextMessage{Role: "user", Content: cloudAgentPageScopeNotice(parentRequest.Request.PageContext, req.PageContext), AgentContextSource: "continuation"})
+				history = append(history, providerTextMessage{Role: "user", Content: agentPageBindingNotice(parentRequest.Request.PageContext, req.PageContext), AgentContextSource: "continuation"})
 			}
 		}
 	}
@@ -604,7 +604,7 @@ func (s *Service) CreateCloudAgentRun(userID string, req CloudAgentRequest, pare
 	state := cloudAgentState{Version: 1, Request: req, ParentID: parentID, Fingerprint: fingerprint, CreativeAnchor: creativeAnchor, Plan: inheritedPlan, ConfirmationRounds: inheritedConfirmationRounds, ConfirmationFingerprints: inheritedConfirmationFingerprints, Skills: skillPool.Pinned, SkillVersions: skillPool.Versions, SkillHints: skillPool.Hints, Memory: memory, Profile: profile, Policy: policy, CatalogRevision: catalogRevision}
 	canonical := cloudAgentCanonicalFor(system, history, req.Prompt, req, len(profile.Layers) > 0)
 	if req.PageContext != nil {
-		catalog := map[string]any{"role": "user", "content": cloudAgentPageScopeNotice(nil, req.PageContext), cloudAgentContextSourceKey: "page_context"}
+		catalog := map[string]any{"role": "user", "content": agentPageBindingNotice(nil, req.PageContext), cloudAgentContextSourceKey: "page_context"}
 		last := canonical.Messages[len(canonical.Messages)-1]
 		canonical.Messages = append(append([]map[string]any{}, canonical.Messages[:len(canonical.Messages)-1]...), catalog, last)
 	}

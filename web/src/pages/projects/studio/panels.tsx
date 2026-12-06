@@ -1,3 +1,5 @@
+import { SettingsModelFields } from "./settings-model-fields";
+import { AssetEditorField as Field } from "@/components/assets/asset-editor-field";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Checkbox, Input, InputNumber, Select, Switch } from "antd";
@@ -34,7 +36,7 @@ import {
 
 import { aspectRatioValue, CAST_KIND_LABEL, EpisodeGroupField, formatCredits, MEDIA_MODE_LABEL, mediaBusy, MediaThumb, NovelDialogueField, parseList, REVIEW_LABEL, VIDEO_CONTINUITY_LABEL } from "../drama-shared";
 import { AssetSchemePicker } from "../asset-scheme";
-import { DramaModelPicker, useDramaModelCatalog } from "../drama-model-picker";
+import { useDramaModelCatalog } from "../drama-model-picker";
 import { DramaAssetImageModels, DramaTextSteps, VideoResolutionField, type DramaAssetResolutionField, type DramaStepSkills } from "../step-settings";
 import type { DramaSkillStep } from "../prompt-skill";
 import { DramaSoundField, WorldNotesField } from "../drama-shared";
@@ -593,18 +595,6 @@ function CastEditor({
 
 const APPEARANCE_LABEL: Record<DramaCastKind, string> = { character: "外貌描述", prop: "外形描述", scene: "环境描述" };
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-    return (
-        <div className="drama-field">
-            <div className="drama-field-label">
-                <span>{label}</span>
-                {hint ? <small>{hint}</small> : null}
-            </div>
-            {children}
-        </div>
-    );
-}
-
 // ===== 制作设置 =====
 
 const CAPABILITY_META: Record<DramaCapability, { label: string; hint: string }> = {
@@ -840,30 +830,14 @@ export const SettingsPanel = memo(function SettingsPanel({
                             </section>
                             <section className="drama-cfg-card">
                                 <SettingsTitle title="制作模型" detail="只列出平台可无人值守执行的模型" icon={<Cpu className="size-4" />} />
-                                <div className="drama-cfg-models">
-                                    {(Object.keys(CAPABILITY_META) as DramaCapability[]).map((capability) => (
-                                        <div key={capability} className="drama-cfg-model">
-                                            <div className="drama-cfg-model-label">
-                                                <strong>{CAPABILITY_META[capability].label}</strong>
-                                                <small>{CAPABILITY_META[capability].hint}</small>
-                                            </div>
-                                            <DramaModelPicker
-                                                capability={capability}
-                                                value={settings.models[capability]}
-                                                aspectRatio={current.aspectRatio}
-                                                placeholder={`选择${CAPABILITY_META[capability].label}模型`}
-                                                onChange={(choice) => setModelChoice(capability, choice)}
-                                            />
-                                        </div>
-                                    ))}
-                                    <div className="drama-cfg-model">
-                                        <div className="drama-cfg-model-label">
-                                            <strong>视频分辨率</strong>
-                                            <small>对之后提交的剧情段视频生效</small>
-                                        </div>
-                                        <VideoResolutionField option={videoOption} value={settings.videoResolution} onChange={(videoResolution) => setSettings({ videoResolution })} />
-                                    </div>
-                                </div>
+                                <SettingsModelFields
+                                    models={settings.models}
+                                    aspectRatio={current.aspectRatio}
+                                    metadata={CAPABILITY_META}
+                                    onChange={setModelChoice}
+                                    resolutionHint="对之后提交的剧情段视频生效"
+                                    resolution={<VideoResolutionField option={videoOption} value={settings.videoResolution} onChange={(videoResolution) => setSettings({ videoResolution })} />}
+                                />
                                 {videoRatioProblem ? <p className="drama-cfg-note">当前视频模型{videoRatioProblem}，剧情段视频无法提交，请换模型。</p> : null}
                                 {videoResolutionProblem ? (
                                     <p className="drama-cfg-note">

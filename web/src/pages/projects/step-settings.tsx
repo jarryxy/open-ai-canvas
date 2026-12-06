@@ -65,7 +65,9 @@ export const DramaTextSteps = memo(function DramaTextSteps({
     onDirectorPreset,
     textThinking,
     onThinkingChange,
+    includePlanning = true,
 }: {
+    includePlanning?: boolean;
     models?: Partial<DramaModels>;
     onModelsChange: (patch: Partial<DramaModels>) => void;
     skills: DramaStepSkills;
@@ -95,29 +97,31 @@ export const DramaTextSteps = memo(function DramaTextSteps({
                     <Button size="small" loading={recommendation.isFetching} onClick={applyDirectorSkills}>
                         应用短剧导演预设
                     </Button>
-                    <small className="drama-step-note">{recommendation.isError ? "平台推荐读取失败，可重试或单独选择技能。" : "按平台推荐设置这四步的写作技能。"}</small>
+                    <small className="drama-step-note">{recommendation.isError ? "平台推荐读取失败，可重试或单独选择技能。" : `按平台推荐设置这${includePlanning ? "四" : "三"}步的写作技能。`}</small>
                 </div>
             )}
-            <div className="drama-step-row" role="listitem">
-                <div className="drama-step-label">
-                    <strong>分集规划</strong>
-                    <small>小说自动分集时把章节组织为连续剧集</small>
-                </div>
-                <div className="drama-step-field">
-                    <span className="drama-step-caption">文本模型</span>
-                    <small className="drama-step-note">跟随制作模型{models?.text?.label ? ` · ${models.text.label}` : ""}</small>
-                </div>
-                {canUseSkills && (
-                    <div className="drama-step-field">
-                        <span className="drama-step-caption">技能</span>
-                        <PromptSkillField compact step="plan" value={skills.plan} onChange={(value) => onSkillChange("plan", value)} />
+            {includePlanning && (
+                <div className="drama-step-row" role="listitem">
+                    <div className="drama-step-label">
+                        <strong>分集规划</strong>
+                        <small>小说自动分集时把章节组织为连续剧集</small>
                     </div>
-                )}
-                <div className="drama-step-field">
-                    <span className="drama-step-caption">思考等级</span>
-                    <Select aria-label="分集规划思考等级" value={textThinking.plan || "auto"} options={THINKING_REQUEST_OPTIONS} onChange={(value) => onThinkingChange("plan", value)} />
+                    <div className="drama-step-field">
+                        <span className="drama-step-caption">文本模型</span>
+                        <small className="drama-step-note">跟随制作模型{models?.text?.label ? ` · ${models.text.label}` : ""}</small>
+                    </div>
+                    {canUseSkills && (
+                        <div className="drama-step-field">
+                            <span className="drama-step-caption">技能</span>
+                            <PromptSkillField compact step="plan" value={skills.plan} onChange={(value) => onSkillChange("plan", value)} />
+                        </div>
+                    )}
+                    <div className="drama-step-field">
+                        <span className="drama-step-caption">思考等级</span>
+                        <Select aria-label="分集规划思考等级" value={textThinking.plan || "auto"} options={THINKING_REQUEST_OPTIONS} onChange={(value) => onThinkingChange("plan", value)} />
+                    </div>
                 </div>
-            </div>
+            )}
             {TEXT_STEPS.map((item) => (
                 <div key={item.step} className="drama-step-row" role="listitem">
                     <div className="drama-step-label">

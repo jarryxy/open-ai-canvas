@@ -116,7 +116,7 @@ func compileCloudAgentTools(req CloudAgentRequest, includeProfileTool bool) []ma
 }
 
 func cloudAgentAllToolSchemas() []map[string]any {
-	tools := []map[string]any{}
+	tools := narrationAgentToolSchemas()
 	add := func(name, description string, properties map[string]any, required ...string) {
 		if required == nil {
 			required = []string{}

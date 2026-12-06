@@ -43,6 +43,12 @@ export const AGENT_TOOL_NAMES = [
     "admin_channel_read",
     "admin_channel_update",
     "drama_shot_update",
+    "narration_studio_read",
+    "narration_shot_update",
+    "narration_settings_update",
+    "narration_asset_update",
+    "narration_open_view",
+    "narration_model_list",
     "finish_run",
     "generate_media",
     "generate_media_batch",
@@ -72,6 +78,12 @@ export type AgentToolMetadataEntry = {
 };
 
 export const AGENT_TOOL_METADATA: Record<string, AgentToolMetadataEntry> = {
+    narration_studio_read: { summary: ({ pending }) => (pending ? "读取文案解说制作进度与分镜" : "已读取文案解说最新内容"), failureMessage: "读取文案解说失败" },
+    narration_shot_update: { summary: ({ pending }) => (pending ? "准备修改文案解说分镜" : "文案解说分镜已保存"), failureMessage: "文案解说分镜未保存" },
+    narration_settings_update: { summary: ({ pending }) => (pending ? "准备修改文案解说制作设置" : "文案解说制作设置已保存"), failureMessage: "制作设置未保存" },
+    narration_asset_update: { summary: ({ pending }) => (pending ? "准备修改文案解说资产" : "文案解说资产已保存"), failureMessage: "资产未保存" },
+    narration_open_view: { summary: ({ pending }) => (pending ? "定位文案解说制作页面" : "已发送文案解说页面跳转请求"), failureMessage: "打开文案解说页面失败" },
+    narration_model_list: { summary: ({ pending }) => (pending ? "查询可用制作模型" : "已读取可用制作模型"), failureMessage: "读取制作模型失败" },
     workspace_form_action: { summary: ({ pending }) => (pending ? "准备操作页面控件" : "页面操作已获准"), failureMessage: "页面操作未获准" },
     workspace_page_control: { summary: ({ pending }) => (pending ? "定位页面控件" : "已请求操作当前页面"), failureMessage: "页面操作失败" },
     drama_model_list: { summary: ({ pending }) => (pending ? "查询作品可用模型" : "已读取作品模型目录"), failureMessage: "读取作品模型目录失败" },
@@ -212,6 +224,8 @@ function toolArguments(detail?: unknown) {
  * 未登记的工具落 `other`（"其他操作"）：兜底不能让任何工具看起来像在写画布。
  */
 export function agentToolCategory(toolName: string, detail?: unknown): AgentToolCategory {
+    if (["narration_studio_read", "narration_model_list"].includes(toolName)) return "read";
+    if (["narration_shot_update", "narration_settings_update", "narration_asset_update", "narration_open_view"].includes(toolName)) return "operate";
     if (["workspace_read", "admin_channel_read", "drama_model_list", "drama_chapter_read"].includes(toolName)) return "read";
     if (["workspace_open", "workspace_page_control", "workspace_form_action", "admin_channel_update"].includes(toolName)) return "operate";
     if (toolName === "workspace_canvas_create") return "create";
@@ -238,6 +252,10 @@ export function isAgentCanvasReadTool(toolName: string): boolean {
 }
 
 export function agentToolCategoryLabel(toolName: string, category: AgentToolCategory): string {
+    if (toolName === "narration_shot_update") return "修改文案分镜";
+    if (toolName === "narration_settings_update") return "修改制作设置";
+    if (toolName === "narration_asset_update") return "修改文案解说资产";
+    if (toolName === "narration_open_view") return "打开文案解说页面";
     if (toolName === "workspace_open") return "打开页面";
     if (toolName === "workspace_page_control" || toolName === "workspace_form_action") return "操作页面";
     if (toolName === "workspace_canvas_create") return "新建画布";
@@ -254,6 +272,11 @@ export function agentToolCategoryLabel(toolName: string, category: AgentToolCate
 }
 
 export const agentPageReceiptTools = new Set([
+    "narration_studio_read",
+    "narration_shot_update",
+    "narration_settings_update",
+    "narration_open_view",
+    "narration_model_list",
     "workspace_read",
     "workspace_open",
     "workspace_page_control",

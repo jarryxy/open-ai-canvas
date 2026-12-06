@@ -73,6 +73,7 @@ const SharedCanvasPage = preloadableLazy(() => import("@/pages/canvas/shared"));
 const ArkPortraitResultPage = preloadableLazy(() => import("@/pages/ark-portrait-result"));
 const CreatePage = workspaceRoutePages.create;
 const EcommercePage = workspaceRoutePages.ecommerce;
+const NarrationPage = workspaceRoutePages.narration;
 const ImageWorkbenchPage = workspaceRoutePages.imageWorkbench;
 const VideoWorkbenchPage = workspaceRoutePages.videoWorkbench;
 const NotFound = preloadableLazy(() => import("@/pages/not-found"));
@@ -166,6 +167,9 @@ const routes: RouteObject[] = [
             { path: "/cli", element: deferred(<CliPage />) },
             { path: "/create", element: deferred(<CreatePage />) },
             { path: "/ecommerce", element: <RequireAuth>{deferred(<EcommercePage />)}</RequireAuth> },
+            { path: "/narration", element: <RequireAuth>{deferred(<NarrationPage />)}</RequireAuth> },
+            { path: "/narration/:projectId", element: <RequireAuth>{deferred(<NarrationPage />)}</RequireAuth> },
+            { path: "/narration/:projectId/episodes/:episodeId", element: <RequireAuth>{deferred(<NarrationPage />)}</RequireAuth> },
             {
                 path: "/toolbox/image",
                 element: (

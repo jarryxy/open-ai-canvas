@@ -1,0 +1,59 @@
+.canvas-narration-panel {
+    width: 250px;
+    flex: 0 0 250px;
+    padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    overflow-y: auto;
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--foreground);
+}
+.canvas-narration-panel > a,
+.canvas-narration-panel h2 {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--fs-caption);
+}
+.canvas-narration-panel h2 {
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+.canvas-narration-panel p {
+    color: var(--muted-foreground);
+    font-size: var(--fs-caption);
+    overflow-wrap: anywhere;
+}
+.canvas-narration-adopt {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-4);
+}
+.canvas-narration-panel.is-collapsed {
+    width: 64px;
+    flex-basis: 64px;
+    padding: var(--space-2);
+}
+.canvas-narration-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+.canvas-narration-list .ant-btn {
+    justify-content: flex-start;
+    height: auto;
+    white-space: normal;
+    text-align: left;
+}
+@media (max-width: 760px) {
+    .canvas-narration-panel {
+        width: 200px;
+        flex-basis: 200px;
+        padding: var(--space-2);
+    }
+}

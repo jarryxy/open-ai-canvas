@@ -360,8 +360,8 @@ func (s *Service) SaveDramaFinal(userID, projectID, episodeID string, req SaveDr
 		if err != nil {
 			return err
 		}
-		if resource.Kind != "video" || resource.Status != model.ResourceStatusReady || resource.MimeType != "video/mp4" || resource.DurationMs <= 0 {
-			return BadAuthRequest("成片必须是已就绪且带时长的 MP4 视频")
+		if err := validateProductionFinalResource(resource); err != nil {
+			return err
 		}
 		applied, err := repo.UpdateDramaEpisodeIfRevision(episode.ID, episode.Revision, map[string]any{
 			"stage": model.DramaEpisodeDone, "final_resource_id": resource.ID, "duration_ms": resource.DurationMs,

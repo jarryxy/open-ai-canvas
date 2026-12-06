@@ -2355,6 +2355,7 @@
 }
 .drama-field {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     min-width: 0;
 }
@@ -2412,7 +2413,12 @@
 /* 角色设定编辑 */
 .drama-editor {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 16px;
+}
+.drama-editor > *,
+.drama-editor fieldset {
+    min-width: 0;
 }
 .drama-editor-row {
     display: flex;
@@ -2448,7 +2454,7 @@
 }
 .drama-editor-actions {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
 }
 /* 角色造型（多妆造）：每套造型一行，带参考图缩略图、名称与默认章节。 */
@@ -3336,6 +3342,12 @@
 @media (max-width: 1100px) {
     .drama-assets-schemes {
         grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+@media (max-width: 640px) {
+    .drama-assets-schemes,
+    .drama-assets.is-compact .drama-assets-schemes {
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 .drama-assets-scheme {

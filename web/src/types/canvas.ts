@@ -286,6 +286,7 @@ export type CanvasDramaRef = {
 };
 
 export type CanvasNodeMetadata = {
+    narrationRef?: { projectId: string; episodeId: string; kind: "asset" | "shot" | "copy" | "group" | "reference"; targetId: string; revision: number; resourceId?: string; sourceSignature?: string };
     /** Credential-free editable generation contract; submitted recipes live with tasks. */
     generationSpec?: GenerationSpec;
     dramaRef?: CanvasDramaRef;

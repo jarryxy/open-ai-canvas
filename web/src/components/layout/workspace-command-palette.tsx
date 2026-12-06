@@ -1,4 +1,4 @@
-import { Bot, Command, Home, Search, X } from "lucide-react";
+import { Bot, Command, FileText, Home, Search, X } from "lucide-react";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { useNavigate } from "react-router";
@@ -36,6 +36,7 @@ export function WorkspaceCommandPalette({ open, onClose }: { open: boolean; onCl
         return [
             { id: "home", title: t("shell.palette.home"), icon: Home, to: "/" },
             ...(features.shortDramaEnabled ? [toolEntry("projects", "/projects")] : []),
+            { id: "narration", title: "文案解说", icon: FileText, to: "/narration" },
             toolEntry("canvas", "/canvas"),
             ...(features.taskCenterEnabled ? [toolEntry("tasks", "/tasks")] : []),
             toolEntry("assets", "/assets"),

@@ -105,7 +105,7 @@ func cloudAgentPageObservationRequired(call cloudAgentCall, result any) bool {
 	if fields["status"] != "requested" {
 		return false
 	}
-	if call.Function.Name == agenttool.WorkspaceOpen || call.Function.Name == agenttool.DramaOpenView || call.Function.Name == agenttool.DramaProjectCreate {
+	if call.Function.Name == agenttool.WorkspaceOpen || call.Function.Name == agenttool.DramaOpenView || call.Function.Name == agenttool.DramaProjectCreate || call.Function.Name == agenttool.NarrationOpenView {
 		_, hasDestination := fields["destination"]
 		return hasDestination
 	}
@@ -148,7 +148,7 @@ func cloudAgentPageObservationAction(state *cloudAgentRuntime, callID string) (s
 			if call.Function.Name == agenttool.WorkspaceFormAction {
 				return "form", true
 			}
-			if call.Function.Name == agenttool.WorkspaceOpen || call.Function.Name == agenttool.WorkspaceCanvasCreate || call.Function.Name == agenttool.DramaOpenView || call.Function.Name == agenttool.DramaProjectCreate {
+			if call.Function.Name == agenttool.WorkspaceOpen || call.Function.Name == agenttool.WorkspaceCanvasCreate || call.Function.Name == agenttool.DramaOpenView || call.Function.Name == agenttool.DramaProjectCreate || call.Function.Name == agenttool.NarrationOpenView {
 				return "navigate", true
 			}
 			if call.Function.Name == agenttool.WorkspaceControl {

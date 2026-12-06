@@ -1,0 +1,780 @@
+import { narrationNeedsPolling, narrationEpisodeProgress } from "@/lib/narration/progress";
+import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { App, Button, Input, InputNumber, Popconfirm, Select, Upload as AntUpload } from "antd";
+import { ArrowLeft, Clapperboard, Film, LayoutDashboard, Pencil, RefreshCw, ScrollText, Trash2, Upload, UsersRound } from "lucide-react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { narrationWorkflow } from "@/lib/narration/workflow";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { AppModal } from "@/components/ui/product/app-modal";
+import { useUserStore } from "@/stores/use-user-store";
+import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
+import { resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
+import * as api from "@/services/api/narration";
+import NarrationCut from "./narration-cut";
+import type { NarrationCutSettings } from "@/lib/narration/cut";
+import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
+import { WorkspacePage } from "@/components/layout/workspace-page";
+import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
+import { StudioOpening } from "../projects/studio/studio-opening";
+import NarrationOverview from "./narration-overview";
+import NarrationLibrary from "./narration-library";
+import NarrationEpisodeRail from "./narration-episode-rail";
+import { NarrationQueue } from "./narration-queue";
+import NarrationCopyView from "./narration-copy-view";
+import NarrationAssets from "./narration-project-assets";
+import NarrationStudioView from "./narration-studio-view";
+import { readNarrationVideo } from "./narration-upload";
+import { openNarrationCanvasPath } from "@/services/narration-canvas";
+import { NarrationTopbar } from "./narration-topbar";
+import { NarrationInbox } from "./narration-inbox";
+import { NarrationSettingsPanel } from "./narration-settings";
+import { NarrationAssetTransfer } from "./narration-asset-transfer";
+import { NarrationModelPicker, useNarrationModels } from "./narration-model-picker";
+import { narrationChoiceKey, narrationModelOptions } from "@/lib/narration/model-choice";
+import "../projects/drama.css";
+import "./narration.css";
+import "./narration-workbench.css";
+
+function download(blob: Blob, name: string) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function validateSrt(file: File) {
+    if (!file.name.toLowerCase().endsWith(".srt")) throw new Error("请选择 SRT 字幕文件");
+    if (file.size > 2 * 1024 * 1024) throw new Error("字幕文件不能超过 2 MB");
+}
+
+async function readSrt(file: File) {
+    validateSrt(file);
+    return file.text();
+}
+
+export default function NarrationPage() {
+    const { projectId, episodeId } = useParams();
+    const navigate = useNavigate();
+    const [search, setSearch] = useSearchParams();
+    const stages = [
+        { id: "overview", label: "总览", icon: LayoutDashboard },
+        { id: "copy", label: "文案", icon: ScrollText },
+        { id: "assets", label: "资产", icon: UsersRound },
+        { id: "studio", label: "片场", icon: Clapperboard },
+        { id: "final", label: "成片", icon: Film },
+    ];
+    const stage = stages.some((item) => item.id === search.get("stage")) ? search.get("stage")! : "overview";
+    const view = search.get("view") === "inbox" ? "inbox" : search.get("view") === "settings" ? "settings" : undefined;
+    const tab = stages.find((item) => item.id === stage)!.label;
+    function openStage(label: string) {
+        const next = new URLSearchParams(search);
+        next.set("stage", stages.find((item) => item.label === label)?.id || "overview");
+        next.delete("view");
+        setSearch(next);
+    }
+    function openView(view: "inbox" | "settings") {
+        const next = new URLSearchParams(search);
+        next.set("view", view);
+        setSearch(next);
+    }
+    const queryClient = useQueryClient();
+    const userId = useUserStore((state) => state.user?.id);
+    const { message } = App.useApp();
+    const [busy, setBusy] = useState(false);
+    const mutationInProgress = useRef(false);
+    const [projectDialog, setProjectDialog] = useState(false);
+    const [projectForm, setProjectForm] = useState({ name: "", style: "写实电影感", aspectRatio: "16:9" });
+    const [episodeDialog, setEpisodeDialog] = useState(false);
+    const [episodeTitle, setEpisodeTitle] = useState("");
+    const [episodeFile, setEpisodeFile] = useState<File | null>(null);
+    const [episodeInsertion, setEpisodeInsertion] = useState<{ anchorEpisodeId: string; position: "before" | "after" } | null>(null);
+    const [assetDialog, setAssetDialog] = useState<"export" | "import" | null>(null);
+    const projects = useQuery({ queryKey: ["narration", userId, "projects"], queryFn: ({ signal }) => api.listNarrationProjects(signal), enabled: !!userId && !projectId });
+    const project = useQuery({
+        queryKey: ["narration", userId, "project", projectId],
+        queryFn: ({ signal }) => api.getNarrationWorkbench(projectId!, signal),
+        enabled: !!userId && !!projectId,
+        refetchInterval: (query) => (query.state.data?.project.status === "running" || (query.state.data?.counts.running || 0) > 0 ? 2500 : 10000),
+    });
+    const activeEpisode = project.data?.episodes.find((episode) => episode.id === episodeId)?.id || project.data?.episodes[0]?.id;
+    async function run(operation: () => Promise<unknown>, options?: { throwOnError?: boolean }) {
+        if (mutationInProgress.current) {
+            if (options?.throwOnError) throw new Error("当前操作尚未完成，请稍后再试。");
+            return;
+        }
+        mutationInProgress.current = true;
+        setBusy(true);
+        try {
+            await operation();
+            await queryClient.invalidateQueries({ queryKey: ["narration", userId] });
+        } catch (error) {
+            if (options?.throwOnError) throw error;
+            void message.error(error instanceof Error ? error.message : "操作失败，请重试");
+        } finally {
+            mutationInProgress.current = false;
+            setBusy(false);
+        }
+    }
+    const currentProject = project.data?.project;
+    const changed = () => queryClient.invalidateQueries({ queryKey: ["narration", userId] });
+    const start = () => run(() => api.startNarration(projectId!, currentProject!.revision));
+    const retry = (scope: api.NarrationRetryScope) => run(() => api.retryNarration(projectId!, currentProject!.revision, scope));
+    function addEpisode() {
+        setEpisodeInsertion(null);
+        setEpisodeTitle(`第 ${(project.data?.episodes.length || 0) + 1} 集`);
+        setEpisodeFile(null);
+        setEpisodeDialog(true);
+    }
+    if (projectId && project.isLoading) return <StudioOpening backTo="/narration" />;
+    if (projectId && project.isError)
+        return (
+            <WorkspacePage>
+                <WorkspaceErrorState title="作品读取失败" description={project.error.message || "未能读取作品数据。"} actionLabel="重新读取" onRetry={() => void project.refetch()} />
+            </WorkspacePage>
+        );
+    return (
+        <WorkspacePage fluid={!!projectId} scroll={!projectId} className={!projectId ? "studio-collection-page" : undefined}>
+            <div className={`narration-page ${projectId ? "drama-root narration-studio" : ""}`}>
+                {projectId && (
+                    <header className="drama-topbar">
+                        <div className="drama-topbar-context">
+                            <Link to="/narration" viewTransition className="drama-topbar-icon" aria-label="返回文案解说作品列表" title="返回作品列表">
+                                <ArrowLeft className="size-4" />
+                            </Link>
+                            <div className="drama-topbar-title">
+                                <h1 title={currentProject?.name}>{currentProject?.name || "文案解说"}</h1>
+                                {currentProject && (view || stage !== "final") && (
+                                    <span className={`drama-chip is-${currentProject.status}`}>
+                                        <span className="drama-dot" />
+                                        <span>{{ idle: "待制作", running: "制作中", paused: "已暂停" }[currentProject.status]}</span>
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                        {projectId && (
+                            <nav className="drama-stage-nav" aria-label="制作工序">
+                                {stages.map(({ id, label, icon: Icon }) => (
+                                    <button type="button" className="drama-stage-nav-item" key={id} aria-current={!view && stage === id ? "page" : undefined} disabled={id !== "overview" && !activeEpisode} onClick={() => openStage(label)}>
+                                        <Icon size={14} />
+                                        {label}
+                                    </button>
+                                ))}
+                            </nav>
+                        )}
+                        {project.data && (
+                            <NarrationTopbar
+                                workbench={project.data}
+                                episodeId={activeEpisode}
+                                view={view || (stage as "overview" | "copy" | "assets" | "studio" | "final")}
+                                busy={busy}
+                                onView={openView}
+                                onPackage={setAssetDialog}
+                                onStart={start}
+                                onPause={() =>
+                                    run(async () => {
+                                        await api.pauseNarration(projectId!, currentProject!.revision);
+                                        void message.success("已暂停，正在运行的任务完成后停止");
+                                    })
+                                }
+                                onRetry={retry}
+                                onChanged={changed}
+                                onError={(error) => void message.error(error instanceof Error ? error.message : "操作失败")}
+                            />
+                        )}
+                    </header>
+                )}
+                {!projectId && (
+                    <NarrationLibrary
+                        projects={projects.data || []}
+                        loading={projects.isLoading}
+                        error={projects.error}
+                        busy={busy}
+                        onCreate={() => {
+                            setProjectForm({ name: "", style: "写实电影感", aspectRatio: "16:9" });
+                            setProjectDialog(true);
+                        }}
+                        onRetry={() => void projects.refetch()}
+                        onDelete={(id) => run(() => api.deleteNarrationProject(id))}
+                    />
+                )}
+                {currentProject && view === "settings" && <NarrationSettingsPanel key={currentProject.id} project={currentProject} busy={busy} onChanged={changed} />}
+                {project.data && view === "inbox" && (
+                    <NarrationInbox
+                        workbench={project.data}
+                        busy={busy}
+                        onRetry={retry}
+                        onOpen={(item) => navigate(`/narration/${projectId}/episodes/${item.episodeId}?stage=${item.stage}`)}
+                        onApply={(item) => run(() => api.applyNarrationTask(item.episodeId, item.taskId!, item.revision))}
+                    />
+                )}
+                {project.data && !view && stage === "overview" && (
+                    <NarrationOverview
+                        workbench={project.data}
+                        userId={userId}
+                        busy={busy}
+                        onOpen={(id, nextStage) => navigate(`/narration/${projectId}/episodes/${id}?stage=${nextStage}`)}
+                        onAdd={addEpisode}
+                        onSettings={() => openView("settings")}
+                        onInbox={() => openView("inbox")}
+                        onStart={start}
+                        onRetry={() => retry("all")}
+                        onAskAgent={(text) => useGlobalAgentStore.getState().requestPrefill({ text, target: { canvasId: "", pageContext: { kind: "narration", projectId: project.data!.project.id, view: "overview" } } })}
+                    />
+                )}
+                {currentProject && !view && stage !== "overview" && (
+                    <div className={activeEpisode ? "narration-layout" : "narration-content"}>
+                        {activeEpisode && (
+                            <NarrationEpisodeRail
+                                episodes={project.data?.episodes || []}
+                                project={currentProject}
+                                projectId={projectId!}
+                                activeEpisode={activeEpisode}
+                                stage={stage}
+                                userId={userId}
+                                busy={busy}
+                                run={run}
+                                onAdd={addEpisode}
+                                onDeleted={(id) => {
+                                    if (id === activeEpisode) navigate(`/narration/${projectId}?stage=${stage}`);
+                                }}
+                                onInsert={(episode, position) => {
+                                    const index = project.data?.episodes.findIndex((item) => item.id === episode.id) ?? 0;
+                                    setEpisodeInsertion({ anchorEpisodeId: episode.id, position });
+                                    setEpisodeTitle(`第 ${index + (position === "after" ? 2 : 1)} 集`);
+                                    setEpisodeFile(null);
+                                    setEpisodeDialog(true);
+                                }}
+                            />
+                        )}
+                        <section className={`narration-content is-workbench ${stage === "copy" ? "is-copy" : ""}`}>
+                            {activeEpisode ? (
+                                <Episode
+                                    key={`${userId}:${activeEpisode}`}
+                                    id={activeEpisode}
+                                    episodeNumber={(project.data?.episodes.findIndex((item) => item.id === activeEpisode) ?? 0) + 1}
+                                    project={currentProject}
+                                    tab={tab}
+                                    setTab={openStage}
+                                    run={run}
+                                    busy={busy}
+                                    onDelete={() => navigate(`/narration/${projectId}?stage=${stage}`)}
+                                />
+                            ) : (
+                                <WorkspaceState
+                                    icon="projects"
+                                    title="上传本集 SRT"
+                                    description="每一集对应一份字幕文件，文案内容只读显示。"
+                                    action={
+                                        <Button type="primary" onClick={addEpisode}>
+                                            上传 SRT
+                                        </Button>
+                                    }
+                                />
+                            )}
+                        </section>
+                    </div>
+                )}
+                {project.data && (
+                    <NarrationQueue
+                        key={`${userId}:${projectId}`}
+                        workbench={project.data}
+                        userId={userId}
+                        busy={busy}
+                        run={run}
+                        onOpenInbox={() => openView("inbox")}
+                        onLocate={(id, stage) => navigate(`/narration/${projectId}/episodes/${id}?stage=${stage}`)}
+                    />
+                )}
+                {projectId && <NarrationAssetTransfer projectId={projectId} mode={assetDialog} onClose={() => setAssetDialog(null)} onChanged={changed} />}
+                <AppModal
+                    title={currentProject ? "作品设置" : "新建文案解说作品"}
+                    open={projectDialog}
+                    onCancel={() => setProjectDialog(false)}
+                    confirmLoading={busy}
+                    okButtonProps={{ disabled: !projectForm.name.trim() }}
+                    onOk={() =>
+                        run(async () => {
+                            if (currentProject) await api.updateNarrationProject(currentProject.id, projectForm);
+                            else {
+                                const created = await api.createNarrationProject(projectForm);
+                                navigate(`/narration/${created.id}`);
+                            }
+                            setProjectDialog(false);
+                        })
+                    }
+                >
+                    <div className="narration-fields">
+                        <label>
+                            作品名称
+                            <Input aria-label="作品名称" maxLength={120} value={projectForm.name} onChange={(event) => setProjectForm({ ...projectForm, name: event.target.value })} />
+                        </label>
+                        <label>
+                            画幅
+                            <Select
+                                value={projectForm.aspectRatio}
+                                onChange={(aspectRatio) => setProjectForm({ ...projectForm, aspectRatio })}
+                                options={[
+                                    { value: "16:9", label: "16:9 横屏" },
+                                    { value: "9:16", label: "9:16 竖屏" },
+                                    { value: "1:1", label: "1:1 方形" },
+                                ]}
+                            />
+                        </label>
+                        <label>
+                            视觉风格
+                            <Input value={projectForm.style} onChange={(event) => setProjectForm({ ...projectForm, style: event.target.value })} maxLength={2000} />
+                        </label>
+                    </div>
+                </AppModal>
+                <AppModal
+                    title={episodeInsertion ? `上传 SRT，在${episodeInsertion.position === "before" ? "前" : "后"}面插入一集` : "上传 SRT 新增一集"}
+                    open={episodeDialog}
+                    onCancel={() => setEpisodeDialog(false)}
+                    confirmLoading={busy}
+                    okButtonProps={{ disabled: !episodeFile || !episodeTitle.trim() }}
+                    onOk={() =>
+                        run(async () => {
+                            if (!episodeFile || !projectId) return;
+                            const detail = await api.createNarrationEpisode(projectId, { title: episodeTitle.trim(), fileName: episodeFile.name, srt: await readSrt(episodeFile), ...episodeInsertion });
+                            setEpisodeDialog(false);
+                            navigate(`/narration/${projectId}/episodes/${detail.episode.id}?stage=copy`);
+                        })
+                    }
+                >
+                    <div className="narration-fields">
+                        <label>
+                            集名称
+                            <Input aria-label="集名称" value={episodeTitle} maxLength={120} disabled={busy} onChange={(event) => setEpisodeTitle(event.target.value)} />
+                        </label>
+                        <div className="narration-srt-field">
+                            <span id="narration-srt-label">SRT 字幕文件</span>
+                            <AntUpload.Dragger
+                                accept=".srt"
+                                aria-labelledby="narration-srt-label"
+                                multiple={false}
+                                showUploadList={false}
+                                disabled={busy}
+                                beforeUpload={(file) => {
+                                    try {
+                                        validateSrt(file);
+                                        setEpisodeFile(file);
+                                    } catch (error) {
+                                        void message.error(error instanceof Error ? error.message : "文件选择失败");
+                                    }
+                                    return AntUpload.LIST_IGNORE;
+                                }}
+                            >
+                                <div className="narration-srt-selection">
+                                    <Upload size={24} aria-hidden="true" />
+                                    <span className="narration-srt-filename" aria-live="polite">
+                                        {episodeFile?.name || "点击选择或拖入 SRT 文件"}
+                                    </span>
+                                    <span className="narration-muted">{episodeFile ? `${Math.max(1, Math.ceil(episodeFile.size / 1024))} KB · 点击或拖入可更换` : "支持 UTF-8 SRT，文件不超过 2 MB"}</span>
+                                </div>
+                            </AntUpload.Dragger>
+                        </div>
+                        <p className="narration-muted">原文和时间码将用于分镜制作。</p>
+                    </div>
+                </AppModal>
+            </div>
+        </WorkspacePage>
+    );
+}
+
+type Runner = (operation: () => Promise<unknown>, options?: { throwOnError?: boolean }) => Promise<void>;
+function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete }: { id: string; episodeNumber: number; project: api.NarrationProject; tab: string; setTab: (tab: string) => void; run: Runner; busy: boolean; onDelete: () => void }) {
+    const [assetFocus, setAssetFocus] = useState<string>();
+    const navigate = useNavigate();
+    const { message } = App.useApp();
+    const userId = useUserStore((state) => state.user?.id);
+    const queryClient = useQueryClient();
+    const [renaming, setRenaming] = useState(false);
+    const [title, setTitle] = useState("");
+    const [shotEdit, setShotEdit] = useState<api.NarrationShot | null>(null);
+    const [editorRevision, setEditorRevision] = useState(0);
+    useEffect(() => {
+        setShotEdit(null);
+    }, [tab]);
+    const query = useQuery({
+        queryKey: ["narration", userId, "episode", id],
+        queryFn: ({ signal }) => api.getNarrationEpisode(id, signal),
+        refetchInterval: (state) => (narrationNeedsPolling(state.state.data) ? 2500 : false),
+    });
+    const catalog = useNarrationModels();
+    const data = query.data;
+    const active = data && (narrationEpisodeProgress(data).active.length > 0 || narrationEpisodeProgress(data).applying.length > 0);
+    const locked = busy || active;
+    const models = narrationModelOptions(catalog.data);
+    const modelIds = project.settings.models;
+    const paused = project.status === "paused";
+    function modelSelect(capability: "text" | "image" | "video", modelKey: api.NarrationModelKey = capability) {
+        return (
+            <fieldset className="narration-inline-model" disabled={busy}>
+                <NarrationModelPicker
+                    capability={capability}
+                    value={modelIds[modelKey] || modelIds[capability]}
+                    aspectRatio={project.aspectRatio}
+                    onChange={(choice) => void run(() => api.updateNarrationSettings(project.id, { expectedRevision: project.revision, settings: { ...project.settings, models: { ...modelIds, [modelKey]: choice } } }))}
+                />
+            </fieldset>
+        );
+    }
+    async function generate(kind: "assets" | "plan" | "prompts" | "image" | "video", targetId?: string, revision = data?.episode.revision) {
+        if (!data) return;
+        const capability = kind === "plan" || kind === "assets" || kind === "prompts" ? "text" : kind;
+        const asset = kind === "image" ? data.assets.find((item) => item.id === targetId) : undefined;
+        const referenceKey = asset ? ({ character: "characterImage", scene: "sceneImage", prop: "propImage" } as const)[asset.kind as "character" | "scene" | "prop"] : undefined;
+        const textKey = kind === "assets" ? "bibleText" : kind === "plan" ? "scriptText" : kind === "prompts" ? "promptText" : undefined;
+        const choice = (textKey && modelIds[textKey]) || (referenceKey && modelIds[referenceKey]) || modelIds[capability];
+        const model = models.find((item) => narrationChoiceKey(item.choice) === narrationChoiceKey(choice) && item.available && item.capability === capability);
+        if (!model || !choice) throw new Error("请先选择可用的生成模型");
+        const shot = kind === "video" ? data.shots.find((item) => item.id === targetId) : undefined;
+        if (kind === "video" && !shot) throw new Error("镜头已变化，请刷新后重试");
+        const seconds = shot ? narrationGenerationSeconds(shot.endMs - shot.startMs, model.duration, project.settings.storyboard) : undefined;
+        await api.generateNarrationTask(id, {
+            revision: revision!,
+            kind,
+            targetId,
+            logicalModelId: choice.logicalModelId,
+            provider: choice.provider,
+            model: choice.model,
+            config: { ...choice.config, size: project.aspectRatio, ...(seconds === undefined ? {} : { videoSeconds: String(seconds) }) },
+            idempotencyKey: crypto.randomUUID(),
+        });
+    }
+    if (query.isLoading) return <WorkspaceLoadingState label="正在读取本集" rows={2} />;
+    if (!data) return <WorkspaceErrorState title="本集读取失败" description={query.error?.message || "未能读取本集数据。"} actionLabel="重新读取" onRetry={() => void query.refetch()} />;
+    async function replace(event: ChangeEvent<HTMLInputElement>) {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file || !data) return;
+        await run(async () => {
+            await api.replaceNarrationSrt(id, { revision: data.episode.revision, fileName: file.name, srt: await readSrt(file) });
+            setShotEdit(null);
+        });
+    }
+    const save = (input: Parameters<typeof api.updateNarrationEpisode>[1]) => api.updateNarrationEpisode(id, { expectedStateHash: data.stateHash, ...input });
+    const workflow = narrationWorkflow(data, project.settings, episodeNumber === 1);
+    const act = (action: "approve" | "generate-media" | "approve-sample") =>
+        run(() => api.actNarrationEpisode(id, { revision: data.episode.revision, expectedStateHash: data.stateHash, action }), { throwOnError: true }).catch((error: unknown) => {
+            void message.error(error instanceof Error ? error.message : "操作失败，请重试");
+            throw error;
+        });
+    const planningControls = (
+        <>
+            {modelSelect("text")}
+            {(
+                [
+                    { kind: "assets", key: "bibleText", label: "提取资产" },
+                    { kind: "plan", key: "scriptText", label: "拆分分镜" },
+                    { kind: "prompts", key: "promptText", label: "生成视频提示词" },
+                ] as const
+            ).map(({ kind, key, label }) => (
+                <Popconfirm key={kind} title={`${label}？`} description="使用该步骤的模型、技能和思考等级，按渠道规则计费。生成成功并通过校验后自动采用。" onConfirm={() => run(() => generate(kind))}>
+                    <Button disabled={locked || paused || !(modelIds[key] || modelIds.text) || (kind === "plan" && !data.assetsPrepared) || (kind === "prompts" && (!data.shots.length || data.needsReview))}>{label}</Button>
+                </Popconfirm>
+            ))}
+        </>
+    );
+    const saveShot = () =>
+        run(async () => {
+            if (shotEdit)
+                await save({
+                    revision: editorRevision,
+                    shots: data.shots.map((item, index) =>
+                        item.id === shotEdit.id ? shotEdit : data.shots[index + 1]?.id === shotEdit.id ? { ...item, endMs: shotEdit.startMs } : data.shots[index - 1]?.id === shotEdit.id ? { ...item, startMs: shotEdit.endMs } : item,
+                    ),
+                });
+            setShotEdit(null);
+        });
+    const shotFields = shotEdit && (
+        <div className="narration-fields">
+            <p className="narration-muted">调整切点时，相邻镜头边界同步移动，字幕时间不变。</p>
+            <div className="narration-shot-times">
+                <label>
+                    开始时间（秒）
+                    <InputNumber
+                        aria-label="开始时间（秒）"
+                        disabled={locked || data.shots[0]?.id === shotEdit.id}
+                        min={0}
+                        max={data.episode.durationMs / 1000}
+                        step={0.1}
+                        value={shotEdit.startMs / 1000}
+                        onChange={(value) => value !== null && setShotEdit({ ...shotEdit, startMs: Math.round(value * 1000) })}
+                    />
+                </label>
+                <label>
+                    结束时间（秒）
+                    <InputNumber
+                        aria-label="结束时间（秒）"
+                        disabled={locked || data.shots[data.shots.length - 1]?.id === shotEdit.id}
+                        min={0}
+                        max={data.episode.durationMs / 1000}
+                        step={0.1}
+                        value={shotEdit.endMs / 1000}
+                        onChange={(value) => value !== null && setShotEdit({ ...shotEdit, endMs: Math.round(value * 1000) })}
+                    />
+                </label>
+            </div>
+            <label>
+                动作与表情
+                <Input.TextArea aria-label="动作与表情" disabled={locked} rows={3} value={shotEdit.action} onChange={(event) => setShotEdit({ ...shotEdit, action: event.target.value })} />
+            </label>
+            <label>
+                起始画面
+                <Input.TextArea aria-label="起始画面" disabled={locked} rows={3} value={shotEdit.imagePrompt} onChange={(event) => setShotEdit({ ...shotEdit, imagePrompt: event.target.value })} />
+            </label>
+            <label>
+                视频提示词
+                <Input.TextArea aria-label="视频提示词" disabled={locked} rows={5} value={shotEdit.videoPrompt} onChange={(event) => setShotEdit({ ...shotEdit, videoPrompt: event.target.value })} />
+            </label>
+            <label>
+                关联资产
+                <Select aria-label="关联资产" disabled={locked} mode="multiple" value={shotEdit.assetIds} options={data.assets.map((asset) => ({ label: asset.name, value: asset.id }))} onChange={(assetIds) => setShotEdit({ ...shotEdit, assetIds })} />
+            </label>
+        </div>
+    );
+    const shotEditor = (
+        <div className="narration-copy-editor" aria-label="编辑镜头">
+            {shotFields}
+            <div className="narration-actions">
+                <Button type="primary" disabled={locked} loading={busy} onClick={() => void saveShot()}>
+                    保存镜头
+                </Button>
+                <Button disabled={busy} onClick={() => setShotEdit(null)}>
+                    取消
+                </Button>
+            </div>
+        </div>
+    );
+    return (
+        <>
+            {tab !== "成片" && (
+                <div className="drama-ep-header narration-episode-header">
+                    <div className="drama-ep-heading">
+                        <span className="drama-eyebrow narration-episode-heading-number">第 {episodeNumber} 集</span>
+                        <h2 title={data.episode.title}>{data.episode.title}</h2>
+                        <Button
+                            type="text"
+                            icon={<Pencil size={15} />}
+                            aria-label="修改集名称"
+                            disabled={locked}
+                            onClick={() => {
+                                setTitle(data.episode.title);
+                                setEditorRevision(data.episode.revision);
+                                setRenaming(true);
+                            }}
+                        />
+                        <p className="narration-episode-heading-meta">
+                            {data.shots.length} 镜 · {(data.episode.durationMs / 1000).toFixed(1)} 秒
+                        </p>
+                    </div>
+                    <Popconfirm
+                        title="删除本集？"
+                        onConfirm={() =>
+                            run(async () => {
+                                await api.deleteNarrationEpisode(id);
+                                onDelete();
+                            })
+                        }
+                    >
+                        <Button danger type="text" disabled={locked} icon={<Trash2 size={15} />}>
+                            删除本集
+                        </Button>
+                    </Popconfirm>
+                </div>
+            )}
+            {query.error && <WorkspaceErrorState compact title="本集更新失败" description={query.error.message} actionLabel="重新读取" onRetry={() => void query.refetch()} />}
+            {workflow.review && (
+                <div className="narration-notice narration-workflow-notice" role="status">
+                    <span>本集待审阅：请核对分镜和视频提示词。{project.settings.mediaMode === "manual" ? "通过后可手动开始生成。" : "通过后自动继续生成视频。"}</span>
+                    {tab === "文案" ? (
+                        <Popconfirm title="通过本集审阅？" description="将恢复制作，已允许生成的任务会继续并按实际用量计费。" onConfirm={() => act("approve")}>
+                            <Button type="primary" disabled={locked}>
+                                通过本集审阅
+                            </Button>
+                        </Popconfirm>
+                    ) : (
+                        <Button onClick={() => setTab("文案")}>核对分镜提示词</Button>
+                    )}
+                </div>
+            )}
+            {workflow.generate && (
+                <div className="narration-notice narration-workflow-notice" role="status">
+                    <span>本集已准备好，可以开始生成参考图与镜头视频。</span>
+                    <Popconfirm title="开始生成本集视频？" description="会恢复制作，生成本集需要的参考图与镜头视频；其他已允许生成的任务也会继续，按实际用量计费。" onConfirm={() => act("generate-media")}>
+                        <Button type="primary" disabled={locked}>
+                            生成本集视频
+                        </Button>
+                    </Popconfirm>
+                </div>
+            )}
+            {workflow.sample && (
+                <div className="narration-notice narration-workflow-notice" role="status">
+                    <span>首集样片待确认，确认后继续后续集。</span>
+                    {tab === "成片" ? (
+                        <Popconfirm title="确认样片，继续后续集？" description="会恢复制作，后续任务按生成节奏继续并按实际用量计费。" onConfirm={() => act("approve-sample")}>
+                            <Button type="primary" disabled={locked}>
+                                确认样片，继续后续集
+                            </Button>
+                        </Popconfirm>
+                    ) : (
+                        <Button onClick={() => setTab("成片")}>观看样片</Button>
+                    )}
+                </div>
+            )}
+            {data.needsReview && (
+                <div className="narration-notice" role="alert">
+                    SRT 已更新，已有分镜与视频保留。请重新规划或核对镜头内容和时间后保存分镜，再继续制作。
+                </div>
+            )}
+            {tab === "文案" && (
+                <NarrationCopyView
+                    detail={data}
+                    busy={!!locked}
+                    replacingDisabled={busy}
+                    onEditShot={(shot) => {
+                        if (shotEdit?.id !== shot.id) {
+                            if (shotEdit && JSON.stringify(shotEdit) !== JSON.stringify(data.shots.find((item) => item.id === shotEdit.id))) {
+                                void message.warning("当前镜头有未保存的修改，请先保存或取消。");
+                                return false;
+                            }
+                            setEditorRevision(data.episode.revision);
+                            setShotEdit({ ...shot });
+                        }
+                        return true;
+                    }}
+                    onReplace={(event) => void replace(event)}
+                    onDownload={() => void run(async () => download(await api.downloadNarrationSrt(id), data.episode.fileName))}
+                    planningControls={planningControls}
+                    editingShotId={shotEdit?.id}
+                    shotEditor={shotEditor}
+                />
+            )}
+            {tab === "资产" && (
+                <NarrationAssets
+                    initialAssetId={assetFocus}
+                    project={project}
+                    detail={data}
+                    busy={!!locked}
+                    canGenerate={!paused && !!(modelIds.image || modelIds.characterImage || modelIds.sceneImage || modelIds.propImage)}
+                    imageModelControl={(asset) => modelSelect("image", `${asset.kind}Image` as api.NarrationModelKey)}
+                    planningControls={
+                        <>
+                            {modelSelect("text")}
+                            <Popconfirm title="从本集 SRT 提取资产？" description="按模型计费，优先匹配已有名称和别名，保留已有设定和参考图。" onConfirm={() => run(() => generate("assets"))}>
+                                <Button disabled={locked || paused || !(modelIds.bibleText || modelIds.text)}>提取资产</Button>
+                            </Popconfirm>
+                        </>
+                    }
+                />
+            )}
+            {tab === "片场" && (
+                <NarrationStudioView
+                    episodeNumber={episodeNumber}
+                    detail={data}
+                    busy={!!locked}
+                    aspectRatio={project.aspectRatio}
+                    canGenerate={!!modelIds.video}
+                    videoModelControl={modelSelect("video")}
+                    defaultVideoModel={modelIds.video}
+                    promptModel={modelIds.promptText || modelIds.text}
+                    storyboard={project.settings.storyboard}
+                    onSaveSegments={(shots, revision) => run(() => save({ revision, shots }), { throwOnError: true })}
+                    onRestore={(shot, take) => run(() => api.restoreNarrationVideo(id, { revision: data.episode.revision, expectedStateHash: data.stateHash, targetId: shot.id, takeId: take.id }), { throwOnError: true })}
+                    onOpenCanvas={async (shot, target) => {
+                        const path = await openNarrationCanvasPath(project, id, shot.id, target);
+                        navigate(path);
+                    }}
+                    planningControls={planningControls}
+                    onOpenAssets={(assetId) => {
+                        setAssetFocus(assetId);
+                        setTab("资产");
+                    }}
+                    onSave={(shot, revision) =>
+                        run(
+                            () =>
+                                save({
+                                    revision,
+                                    shots: data.shots.map((item, index) =>
+                                        item.id === shot.id ? shot : data.shots[index + 1]?.id === shot.id ? { ...item, endMs: shot.startMs } : data.shots[index - 1]?.id === shot.id ? { ...item, startMs: shot.endMs } : item,
+                                    ),
+                                }),
+                            { throwOnError: true },
+                        )
+                    }
+                    onGenerate={(shot, revision) => run(() => generate("video", shot.id, revision), { throwOnError: true })}
+                    onUpload={(shot, file, revision) =>
+                        run(
+                            async () => {
+                                if (revision !== data.episode.revision) throw new Error("本集内容已更新，请重新打开镜头后上传。");
+                                const metadata = await readNarrationVideo(file);
+                                if (metadata.durationMs < shot.endMs - shot.startMs) throw new Error("视频时长不足以覆盖当前镜头，请上传更长的视频。");
+                                const resource = await uploadResourceFile(file, "video", { fileName: file.name, expectedUserId: userId, ...metadata });
+                                const trims = { ...((data.cut.trims || {}) as Record<string, number>) };
+                                delete trims[shot.id];
+                                await save({ revision, shots: data.shots.map((item) => (item.id === shot.id ? { ...shot, resourceId: resource.id, sourceInMs: 0, assetsStale: false } : item)), cut: { ...data.cut, trims } });
+                            },
+                            { throwOnError: true },
+                        )
+                    }
+                />
+            )}
+            {tab === "成片" && !data.shots.length && <WorkspaceState icon="projects" title="本集还没有可剪的视频" description="先在片场完成分镜和视频制作，再进入成片工作区。" action={<Button onClick={() => setTab("片场")}>去片场</Button>} />}
+            {tab === "成片" && data.shots.length > 0 && (
+                <NarrationCut
+                    renderHash={data.renderHash}
+                    savedFinal={data.final}
+                    finalStale={data.finalStale}
+                    onPublish={async (resourceId, renderHash, cut, signal) => {
+                        const saved = await api.saveNarrationFinal(id, { resourceId, renderHash, cut }, signal);
+                        queryClient.setQueryData(["narration", userId, "episode", id], saved);
+                        void queryClient.invalidateQueries({ queryKey: ["narration", userId, "project", project.id] });
+                    }}
+                    storyboard={project.settings.storyboard}
+                    needsReview={data.needsReview}
+                    title={data.episode.title}
+                    onOpenStudio={() => setTab("片场")}
+                    episodeId={id}
+                    revision={data.episode.revision}
+                    durationMs={data.episode.durationMs}
+                    aspectRatio={project.aspectRatio}
+                    initialCut={data.cut as NarrationCutSettings}
+                    onSave={async (cut) => {
+                        await save({ revision: data.episode.revision, cut });
+                        await query.refetch();
+                    }}
+                    clips={data.shots.map((shot, index) => ({
+                        id: shot.id,
+                        url: shot.resourceId ? resourceFileUrl(shot.resourceId) : "",
+                        startMs: shot.startMs,
+                        endMs: shot.endMs,
+                        title: `镜头 ${index + 1}`,
+                        sceneId: (() => {
+                            const scenes = data.assets.filter((asset) => asset.kind === "scene" && shot.assetIds.includes(asset.id));
+                            return scenes.length === 1 ? scenes[0].id : undefined;
+                        })(),
+                    }))}
+                    subtitles={data.cues}
+                />
+            )}
+            <AppModal
+                title="修改集名称"
+                open={renaming}
+                onCancel={() => setRenaming(false)}
+                confirmLoading={busy}
+                okButtonProps={{ disabled: !title.trim() }}
+                onOk={() =>
+                    run(async () => {
+                        await save({ revision: editorRevision, title });
+                        setRenaming(false);
+                    })
+                }
+            >
+                <Input aria-label="集名称" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} />
+            </AppModal>
+        </>
+    );
+}

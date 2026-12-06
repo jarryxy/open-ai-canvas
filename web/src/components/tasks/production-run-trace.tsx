@@ -2,17 +2,17 @@ import { Activity, ArrowRight, Check, ChevronDown, CircleAlert, Clock3, Loader2 
 import { useState } from "react";
 
 import { progressFillStyle } from "@/lib/progress-fill";
-import type { DramaWorkflowSnapshot } from "@/services/api/drama";
+import type { ProductionTrace } from "@/lib/production-trace";
 
 type Props = {
-    workflow: DramaWorkflowSnapshot;
+    workflow: ProductionTrace;
     actionLabel?: string;
     actionBusy: boolean;
     onContinue: () => void;
     onStep: (key: string) => void;
 };
 
-export function DramaRunTrace({ workflow, actionLabel, actionBusy, onContinue, onStep }: Props) {
+export function ProductionRunTrace({ workflow, actionLabel, actionBusy, onContinue, onStep }: Props) {
     const [expanded, setExpanded] = useState(true);
     const current = workflow.steps.find((step) => step.state === "blocked") ?? workflow.steps.find((step) => step.state === "active");
     const { action } = workflow.primaryAction;
@@ -35,8 +35,14 @@ export function DramaRunTrace({ workflow, actionLabel, actionBusy, onContinue, o
                     <span className="drama-run-trace-progress" aria-hidden>
                         总进度
                         <strong>
-                            {workflow.progress}
-                            <small>%</small>
+                            {workflow.progress === undefined ? (
+                                "—"
+                            ) : (
+                                <>
+                                    {workflow.progress}
+                                    <small>%</small>
+                                </>
+                            )}
                         </strong>
                     </span>
                     <ChevronDown className="drama-run-trace-chevron size-4" aria-hidden />
@@ -48,8 +54,8 @@ export function DramaRunTrace({ workflow, actionLabel, actionBusy, onContinue, o
                     </button>
                 )}
             </div>
-            <div className="drama-overview-progress-track drama-run-trace-meter" role="progressbar" aria-label="制作总进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={workflow.progress}>
-                <span style={progressFillStyle(workflow.progress)} />
+            <div className="drama-overview-progress-track drama-run-trace-meter" role="progressbar" aria-label="制作总进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={workflow.progress} aria-busy={workflow.progress === undefined}>
+                <span style={progressFillStyle(workflow.progress ?? 0)} />
             </div>
             {expanded && (
                 <div className="drama-run-trace-panel">

@@ -1,11 +1,12 @@
-import { ArrowRight, Check, CircleAlert, Clapperboard, Clock3, FileText, Image, Loader2, MessageSquare, Settings2, Sparkles, Video } from "lucide-react";
+import { ProductionParameters, ProductionAttention, ProductionAssistant } from "@/components/tasks/production-overview-panels";
+import { ProductionProgressCell } from "@/components/tasks/production-progress-cell";
+import { ArrowRight, Check, CircleAlert, Clapperboard, FileText, Image, Loader2, Sparkles, Video } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import type { DramaEpisodeRow, DramaInboxItem, DramaSummary } from "@/services/api/drama";
 import { dramaAgentShortcuts } from "@/lib/agent-page-context";
 import { episodeIssueStep, episodeStepDone } from "@/lib/drama/workflow";
-import { progressFillStyle } from "@/lib/progress-fill";
-import { DramaRunTrace } from "./studio/drama-run-trace";
+import { ProductionRunTrace } from "@/components/tasks/production-run-trace";
 import { formatCredits, MEDIA_MODE_LABEL, REVIEW_LABEL, VIDEO_CONTINUITY_LABEL } from "./drama-shared";
 
 type OverviewTab = "script" | "board" | "final";
@@ -87,7 +88,7 @@ export function ProjectOverview({
     return (
         <section className="drama-overview" aria-label="项目总览">
             <div className="drama-overview-inner">
-                <DramaRunTrace
+                <ProductionRunTrace
                     workflow={workflow}
                     actionLabel={actionLabel}
                     actionBusy={actionBusy}
@@ -183,28 +184,12 @@ export function ProjectOverview({
                                             const review = summary.inbox.find((item) => item.episodeId === episode.id && item.kind === "review" && key === (item.media !== "prompt" && episode.stage === "done" ? "final" : "prompts"));
                                             const cell: MatrixCell = issue ? { state: "error", label: "待处理" } : review ? { state: "attention", label: "待确认" } : matrixState(episode, key);
                                             return (
-                                                <button
+                                                <ProductionProgressCell
                                                     key={key}
-                                                    type="button"
-                                                    className={`drama-overview-cell is-${cell.state}`}
+                                                    {...cell}
                                                     onClick={() => (issue || review ? onOpenInbox(issue || review) : onOpenEpisode(episode.id, tabForStep(key)))}
-                                                    aria-label={`第 ${episode.number} 集${label} ${cell.label}`}
-                                                >
-                                                    {cell.progress !== undefined ? (
-                                                        <span className="drama-overview-progress-track drama-overview-cell-meter" aria-hidden>
-                                                            <span style={progressFillStyle(cell.progress)} />
-                                                        </span>
-                                                    ) : cell.state === "active" ? (
-                                                        <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" />
-                                                    ) : cell.state === "done" ? (
-                                                        <Check className="size-3.5" />
-                                                    ) : cell.state === "error" ? (
-                                                        <CircleAlert className="size-3.5" />
-                                                    ) : cell.state === "attention" ? (
-                                                        <Clock3 className="size-3.5" />
-                                                    ) : null}
-                                                    <span>{cell.label}</span>
-                                                </button>
+                                                    ariaLabel={`第 ${episode.number} 集${label} ${cell.label}`}
+                                                />
                                             );
                                         })}
                                     </div>
@@ -218,102 +203,41 @@ export function ProjectOverview({
                             ) : null}
                         </section>
 
-                        <section className="drama-overview-section" aria-labelledby="drama-overview-settings">
-                            <div className="drama-overview-section-head">
-                                <h3 id="drama-overview-settings">当前制作参数</h3>
-                                <button type="button" className="drama-text-action" onClick={onSettings}>
-                                    <Settings2 className="size-3.5" />
-                                    制作设置
-                                </button>
-                            </div>
-                            <dl className="drama-overview-parameters">
-                                <div>
-                                    <dt>单集目标时长</dt>
-                                    <dd>{settings.episodeSeconds} 秒</dd>
-                                </div>
-                                <div>
-                                    <dt>审阅方式</dt>
-                                    <dd>{REVIEW_LABEL[settings.reviewMode].title}</dd>
-                                </div>
-                                <div>
-                                    <dt>素材生成</dt>
-                                    <dd>{MEDIA_MODE_LABEL[settings.mediaMode].title}</dd>
-                                </div>
-                                <div>
-                                    <dt>段落衔接</dt>
-                                    <dd>{settings.videoContinuity ? VIDEO_CONTINUITY_LABEL[settings.videoContinuity].title : "尾帧续接"}</dd>
-                                </div>
-                                <div>
-                                    <dt>同时生成数</dt>
-                                    <dd>{settings.concurrency}</dd>
-                                </div>
-                                <div>
-                                    <dt>视频分辨率</dt>
-                                    <dd>{settings.videoResolution || "模型默认"}</dd>
-                                </div>
-                            </dl>
-                        </section>
+                        <ProductionParameters
+                            onSettings={onSettings}
+                            items={[
+                                { label: "单集目标时长", value: `${settings.episodeSeconds} 秒` },
+                                { label: "审阅方式", value: REVIEW_LABEL[settings.reviewMode].title },
+                                { label: "素材生成", value: MEDIA_MODE_LABEL[settings.mediaMode].title },
+                                { label: "段落衔接", value: settings.videoContinuity ? VIDEO_CONTINUITY_LABEL[settings.videoContinuity].title : "尾帧续接" },
+                                { label: "同时生成数", value: settings.concurrency },
+                                { label: "视频分辨率", value: settings.videoResolution || "模型默认" },
+                            ]}
+                        />
                     </div>
 
                     <aside className="drama-overview-side">
-                        <section className="drama-overview-section drama-attention" aria-labelledby="drama-attention-title">
-                            <div className="drama-overview-section-head">
-                                <div>
-                                    <h3 id="drama-attention-title">待处理事项</h3>
-                                </div>
-                                {summary.inboxCount ? <span className={`drama-overview-count ${summary.inboxFailureCount ? "is-error" : ""}`}>{summary.inboxCount}</span> : null}
-                            </div>
-                            {attention.length ? (
-                                <div className="drama-attention-list">
-                                    {attention.map((item) => (
-                                        <div className={`drama-attention-item is-${item.severity}`} key={item.id}>
-                                            <button type="button" className="drama-attention-main" onClick={() => onOpenInbox(item)}>
-                                                <span className="drama-attention-icon">{item.severity === "error" ? <CircleAlert className="size-4" /> : item.kind === "review" ? <Check className="size-4" /> : <Image className="size-4" />}</span>
-                                                <span>
-                                                    <strong>{item.title}</strong>
-                                                    <small>{item.detail}</small>
-                                                </span>
-                                            </button>
-                                            {item.kind === "segment_failed" && item.media === "prompt" && workflow.primaryAction.action !== "blocked" ? (
-                                                <button type="button" className="drama-inline-action" disabled={Boolean(repairingPromptId)} onClick={() => onRepairPrompt(item)}>
-                                                    {item.id === repairingPromptId ? <Loader2 className="size-3 animate-spin motion-reduce:animate-none" /> : <Sparkles className="size-3" />}
-                                                    {item.id === repairingPromptId ? "提交中…" : "重写此段"}
-                                                </button>
-                                            ) : null}
-                                        </div>
-                                    ))}
-                                    {summary.inboxCount > attention.length ? (
-                                        <button type="button" className="drama-overview-more" onClick={() => onOpenInbox()}>
-                                            查看全部 {summary.inboxCount} 项
+                        <ProductionAttention
+                            total={summary.inboxCount}
+                            hasFailures={summary.inboxFailureCount > 0}
+                            onMore={() => onOpenInbox()}
+                            items={attention.map((item) => ({
+                                id: item.id,
+                                title: item.title,
+                                detail: item.detail,
+                                error: item.severity === "error",
+                                onClick: () => onOpenInbox(item),
+                                icon: item.severity === "error" ? <CircleAlert className="size-4" /> : item.kind === "review" ? <Check className="size-4" /> : <Image className="size-4" />,
+                                action:
+                                    item.kind === "segment_failed" && item.media === "prompt" && workflow.primaryAction.action !== "blocked" ? (
+                                        <button type="button" className="drama-inline-action" disabled={Boolean(repairingPromptId)} onClick={() => onRepairPrompt(item)}>
+                                            {item.id === repairingPromptId ? <Loader2 className="size-3 animate-spin motion-reduce:animate-none" /> : <Sparkles className="size-3" />}
+                                            {item.id === repairingPromptId ? "提交中…" : "重写此段"}
                                         </button>
-                                    ) : null}
-                                </div>
-                            ) : (
-                                <div className="drama-overview-empty">
-                                    <Check className="size-4" />
-                                    当前没有待处理事项
-                                </div>
-                            )}
-                        </section>
-
-                        <section className="drama-overview-section drama-live-status" aria-labelledby="drama-live-title">
-                            <div className="drama-overview-section-head">
-                                <h3 id="drama-live-title">小影制作助手</h3>
-                                <MessageSquare className="size-4" aria-hidden="true" />
-                            </div>
-                            <div className="drama-overview-shortcuts">
-                                {dramaAgentShortcuts.map((shortcut) => (
-                                    <button key={shortcut.label} type="button" onClick={() => onAskAgent(shortcut.prompt)}>
-                                        {shortcut.label}
-                                        <ArrowRight />
-                                    </button>
-                                ))}
-                                <button type="button" onClick={onAuditAssets}>
-                                    按集核对资产一致性
-                                    <ArrowRight />
-                                </button>
-                            </div>
-                        </section>
+                                    ) : undefined,
+                            }))}
+                        />
+                        <ProductionAssistant actions={[...dramaAgentShortcuts.map((shortcut) => ({ label: shortcut.label, onClick: () => onAskAgent(shortcut.prompt) })), { label: "按集核对资产一致性", onClick: onAuditAssets }]} />
                     </aside>
                 </div>
 

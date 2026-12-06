@@ -74,6 +74,13 @@ func (r *Repository) DeleteDetachedResources(resources []model.Resource, deletio
 		if len(logReferences) > 0 {
 			return ErrResourceCleanupStillReferenced
 		}
+		narrationReferences, err := New(tx).NarrationResourceReferences("", resourceIDs)
+		if err != nil {
+			return err
+		}
+		if len(narrationReferences) > 0 {
+			return ErrResourceCleanupStillReferenced
+		}
 		for _, check := range []struct {
 			model any
 			query string

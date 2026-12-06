@@ -673,8 +673,8 @@ export default function DramaStudioPage() {
                         </button>
                     </nav>
                     <div className="drama-topbar-controls">
-                        <CliEntryButton />
                         <div className="drama-topbar-actions" role="group" aria-label="制作操作">
+                            <CliEntryButton />
                             {!isFinal && (
                                 <button
                                     type="button"

@@ -58,6 +58,58 @@ function applySelectedModels({ source, models }: ModelDraft, catalog?: DramaMode
     return { settings, issue, resetResolutions };
 }
 
+export function StudioModelFields({ models, aspectRatio, disabled, onChange }: { models: Partial<DramaModels>; aspectRatio: string; disabled: boolean; onChange: (key: MenuModelKey, choice: DramaModelChoice) => void }) {
+    return (
+        <fieldset className="studio-model-fields" disabled={disabled}>
+            <fieldset>
+                <legend>默认模型</legend>
+                {defaultRows.map(({ key, label }) => (
+                    <div className="studio-model-row" role="group" aria-label={label} key={key}>
+                        <span className="studio-model-row-label">{label}</span>
+                        <DramaModelPicker
+                            capability={key}
+                            value={models[key]}
+                            placeholder={label}
+                            size="sm"
+                            adaptiveTrigger
+                            showPrice={false}
+                            aspectRatio={aspectRatio}
+                            onChange={(choice) => onChange(key, choice)}
+                            popoverClassName="studio-model-options"
+                        />
+                    </div>
+                ))}
+            </fieldset>
+            <fieldset>
+                <legend>参考图模型</legend>
+                {referenceRows.map(({ key, label }) => {
+                    const inherited = !dramaChoiceKey(models[key]);
+                    return (
+                        <div className="studio-model-row" role="group" aria-label={`${label}图片模型`} key={key}>
+                            <span className="studio-model-row-label">
+                                {label}
+                                <button type="button" className="studio-model-inherit" aria-label={`${label}图片模型跟随默认`} aria-pressed={inherited} disabled={inherited} onClick={() => onChange(key, {})}>
+                                    {inherited ? "已跟随默认" : "跟随默认"}
+                                </button>
+                            </span>
+                            <DramaModelPicker
+                                capability="image"
+                                value={inherited ? models.image : models[key]}
+                                placeholder={`${label}图片模型`}
+                                size="sm"
+                                adaptiveTrigger
+                                showPrice={false}
+                                onChange={(choice) => onChange(key, choice)}
+                                popoverClassName="studio-model-options"
+                            />
+                        </div>
+                    );
+                })}
+            </fieldset>
+        </fieldset>
+    );
+}
+
 export function StudioModelMenu({ projectId, summary, onChanged }: { projectId: string; summary: DramaSummary; onChanged: () => void }) {
     const queryClient = useQueryClient();
     const config = useEffectiveConfig();
@@ -140,53 +192,7 @@ export function StudioModelMenu({ projectId, summary, onChanged }: { projectId: 
                                 ) : catalog.isPending ? (
                                     <p role="status">正在读取制作模型…</p>
                                 ) : (
-                                    <fieldset className="studio-model-fields" disabled={save.isPending}>
-                                        <fieldset>
-                                            <legend>默认模型</legend>
-                                            {defaultRows.map(({ key, label }) => (
-                                                <div className="studio-model-row" role="group" aria-label={label} key={key}>
-                                                    <span className="studio-model-row-label">{label}</span>
-                                                    <DramaModelPicker
-                                                        capability={key}
-                                                        value={draft.models[key]}
-                                                        placeholder={label}
-                                                        size="sm"
-                                                        adaptiveTrigger
-                                                        showPrice={false}
-                                                        aspectRatio={settings.aspectRatio}
-                                                        onChange={(choice) => change(key, choice)}
-                                                        popoverClassName="studio-model-options"
-                                                    />
-                                                </div>
-                                            ))}
-                                        </fieldset>
-                                        <fieldset>
-                                            <legend>参考图模型</legend>
-                                            {referenceRows.map(({ key, label }) => {
-                                                const inherited = !dramaChoiceKey(draft.models[key]);
-                                                return (
-                                                    <div className="studio-model-row" role="group" aria-label={`${label}图片模型`} key={key}>
-                                                        <span className="studio-model-row-label">
-                                                            {label}
-                                                            <button type="button" className="studio-model-inherit" aria-label={`${label}图片模型跟随默认`} aria-pressed={inherited} disabled={inherited} onClick={() => change(key, {})}>
-                                                                {inherited ? "已跟随默认" : "跟随默认"}
-                                                            </button>
-                                                        </span>
-                                                        <DramaModelPicker
-                                                            capability="image"
-                                                            value={inherited ? draft.models.image : draft.models[key]}
-                                                            placeholder={`${label}图片模型`}
-                                                            size="sm"
-                                                            adaptiveTrigger
-                                                            showPrice={false}
-                                                            onChange={(choice) => change(key, choice)}
-                                                            popoverClassName="studio-model-options"
-                                                        />
-                                                    </div>
-                                                );
-                                            })}
-                                        </fieldset>
-                                    </fieldset>
+                                    <StudioModelFields models={draft.models} aspectRatio={settings.aspectRatio} disabled={save.isPending} onChange={change} />
                                 )}
                                 {modelUpdate.resetResolutions.length > 0 && (
                                     <p role="status" className="studio-model-message">

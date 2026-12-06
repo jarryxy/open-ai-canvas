@@ -1,0 +1,125 @@
+package model
+
+import (
+	"time"
+	"yingce/backend/internal/production"
+)
+
+type NarrationSkillRef struct {
+	SkillID   string `json:"skillId"`
+	SkillName string `json:"skillName,omitempty"`
+	Path      string `json:"path,omitempty"`
+}
+
+type NarrationModelChoice struct {
+	LogicalModelID string         `json:"logicalModelId,omitempty"`
+	Provider       string         `json:"provider,omitempty"`
+	Model          string         `json:"model,omitempty"`
+	Label          string         `json:"label,omitempty"`
+	Config         map[string]any `json:"config,omitempty"`
+}
+
+type NarrationSettings struct {
+	Storyboard      *NarrationStoryboard            `json:"storyboard,omitempty"`
+	ReviewMode      string                          `json:"reviewMode,omitempty"`
+	MediaMode       string                          `json:"mediaMode,omitempty"`
+	WorldNotes      string                          `json:"worldNotes,omitempty"`
+	StoryboardRules string                          `json:"storyboardRules,omitempty"`
+	VideoContinuity string                          `json:"videoContinuity,omitempty"`
+	VideoResolution string                          `json:"videoResolution,omitempty"`
+	ReferenceLimit  int                             `json:"referenceLimit,omitempty"`
+	Skills          map[string]*NarrationSkillRef   `json:"skills,omitempty"`
+	TextThinking    map[string]string               `json:"textThinking,omitempty"`
+	Assets          production.AssetSettings        `json:"assets"`
+	Models          map[string]NarrationModelChoice `json:"models"`
+	Concurrency     int                             `json:"concurrency"`
+}
+
+type NarrationStoryboard struct {
+	SegmentMode       string `json:"segmentMode"`
+	SegmentSeconds    int    `json:"segmentSeconds"`
+	SegmentMinSeconds int    `json:"segmentMinSeconds"`
+	SegmentMaxSeconds int    `json:"segmentMaxSeconds"`
+	Pacing            string `json:"pacing"`
+	Performance       int    `json:"performance"`
+	CameraMotion      int    `json:"cameraMotion"`
+	Transition        string `json:"transition"`
+	TransitionMs      int    `json:"transitionMs"`
+}
+
+type NarrationProject struct {
+	AssetsJSON  string            `json:"-" gorm:"type:text"`
+	ID          string            `json:"id" gorm:"primaryKey;size:36"`
+	UserID      string            `json:"-" gorm:"index;size:36;not null"`
+	Name        string            `json:"name" gorm:"size:160;not null"`
+	Style       string            `json:"style" gorm:"type:text"`
+	AspectRatio string            `json:"aspectRatio" gorm:"size:16"`
+	Revision    int64             `json:"revision" gorm:"not null;default:1"`
+	Status      string            `json:"status" gorm:"size:24;not null;default:idle;index"`
+	Settings    NarrationSettings `json:"settings" gorm:"serializer:json;type:text"`
+	CanvasID    string            `json:"canvasId,omitempty" gorm:"size:36"`
+	LeaseOwner  string            `json:"-" gorm:"size:36"`
+	LeaseUntil  *time.Time        `json:"-"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+}
+
+type NarrationEpisode struct {
+	ID         string    `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID  string    `json:"projectId" gorm:"index;size:36;not null"`
+	UserID     string    `json:"-" gorm:"index;size:36;not null"`
+	Title      string    `json:"title" gorm:"size:160"`
+	SortOrder  int       `json:"sortOrder" gorm:"not null;default:0"`
+	FileName   string    `json:"fileName" gorm:"size:255"`
+	Revision   int64     `json:"revision" gorm:"not null"`
+	DurationMs int64     `json:"durationMs"`
+	SRT        string    `json:"-" gorm:"type:text"`
+	StateJSON  string    `json:"-" gorm:"type:text"`
+	Released   bool      `json:"released" gorm:"not null;default:false"`
+	CreatedAt  time.Time `json:"createdAt"`
+	UpdatedAt  time.Time `json:"updatedAt"`
+}
+
+// Jobs persist explicit production authorization separately from provider tasks.
+// A slot is unique for one episode revision and target; retry advances Attempt.
+type NarrationJob struct {
+	ID          string    `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID   string    `json:"projectId" gorm:"index;size:36"`
+	EpisodeID   string    `json:"episodeId" gorm:"index;size:36"`
+	SlotKey     string    `json:"-" gorm:"size:64;uniqueIndex"`
+	Revision    int64     `json:"revision"`
+	Kind        string    `json:"kind" gorm:"size:16"`
+	TargetID    string    `json:"targetId,omitempty" gorm:"size:80"`
+	Status      string    `json:"status" gorm:"size:24;index"`
+	Attempt     int       `json:"attempt"`
+	Regenerate  bool      `json:"regenerate" gorm:"not null;default:false"`
+	TaskID      string    `json:"taskId,omitempty" gorm:"size:36"`
+	Error       string    `json:"error,omitempty" gorm:"type:text"`
+	RequestJSON string    `json:"-" gorm:"type:text"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+// Revisions preserve the exact input and selected media used by earlier tasks.
+type NarrationRevision struct {
+	ID        string `gorm:"primaryKey;size:36"`
+	EpisodeID string `gorm:"size:36;uniqueIndex:idx_narration_revision,priority:1"`
+	Revision  int64  `gorm:"uniqueIndex:idx_narration_revision,priority:2"`
+	SRT       string `gorm:"type:text"`
+	StateJSON string `gorm:"type:text"`
+	CreatedAt time.Time
+}
+
+type NarrationTask struct {
+	ID          string    `json:"id" gorm:"primaryKey;size:36"`
+	EpisodeID   string    `json:"episodeId" gorm:"index;size:36;uniqueIndex:idx_narration_request,priority:1"`
+	RequestKey  string    `json:"-" gorm:"size:100;uniqueIndex:idx_narration_request,priority:2"`
+	RequestHash string    `json:"-" gorm:"size:64"`
+	Revision    int64     `json:"revision"`
+	Kind        string    `json:"kind" gorm:"size:16"`
+	TargetID    string    `json:"targetId" gorm:"size:80"`
+	TaskID      string    `json:"taskId" gorm:"index;size:36"`
+	Applied     bool      `json:"applied"`
+	ApplyError  string    `json:"applyError,omitempty" gorm:"type:text"`
+	CreatedAt   time.Time `json:"createdAt"`
+}

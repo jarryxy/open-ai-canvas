@@ -38,6 +38,8 @@ tags:
   - name: workbench
   - name: dramas
     description: 短剧作品与角色、场景、道具设定
+  - name: narration
+    description: 文案解说作品、分集与成片
   - name: feedback
     description: 用户反馈与管理员收件箱
   - name: integration
@@ -1181,6 +1183,186 @@ paths:
                 revision: { type: integer, format: int64, minimum: 0 }
       responses:
         "200": { description: 业务信封的 data 为更新后的剧集 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/video-prepare:
+    parameters:
+      - name: episodeId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [narration]
+      summary: 准备文案解说本段实际视频请求，不提交任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, expectedStateHash, kind, targetId]
+              properties:
+                revision: { type: integer, format: int64 }
+                expectedStateHash: { type: string }
+                kind: { type: string, enum: [video] }
+                targetId: { type: string }
+                logicalModelId: { type: string }
+                provider: { type: string }
+                model: { type: string }
+                config: { type: object, additionalProperties: true }
+      responses:
+        "200": { description: "成功信封，data 包含 prompt、header、mode、config、choice、references；header 为系统附加设定，prompt 为 header 加正文。config 的 narrationMaxVideoSeconds、narrationPromptMaxChars、narrationModelMaxImages、narrationReferenceCapacity 为已读取的模型约束，narrationFirstFramePending 表示等待前段。预览允许空正文及待修正的引用，实际提交仍严格校验；续接可能抽取尾帧" }
+        "400": { description: 版本过期或生成规格无效 }
+        "404": { description: 本集不存在或无权访问 }
+  /narration/episodes/{episodeId}/video-restore:
+    parameters:
+      - name: episodeId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [narration]
+      summary: 恢复文案解说本段历史视频，不重新生成
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, expectedStateHash, targetId, takeId]
+              properties:
+                revision: { type: integer, format: int64 }
+                expectedStateHash: { type: string }
+                targetId: { type: string }
+                takeId: { type: string }
+      responses:
+        "200": { description: 成功信封，data 为更新后的分集 }
+        "400": { description: 版本或目标无效、时长不足或仍有任务处理中 }
+        "404": { description: 本集不存在或无权访问 }
+        "409": { description: 内容版本或素材状态冲突 }
+  /narration/projects/{projectId}/assets:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      tags: [narration]
+      summary: 读取文案解说作品资产、引用及版本
+      responses:
+        "200": { description: "成功信封，data 为资产数组，含 usage、status、locked、version、versions" }
+        "404": { description: 作品不存在或无权访问 }
+    post:
+      tags: [narration]
+      summary: 新增、保存、关联、恢复或删除文案解说资产
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action, episodeId, asset]
+              properties:
+                action: { type: string, enum: [create, save, adopt, link, restore, delete, merge] }
+                episodeId: { type: string }
+                asset: { type: object, description: "完整资产；已有资产必须携带 id 和 version。adopt 仅采用 resourceId 并锁定，允许替换已锁定图片；删除造型会将引用回到角色本体" }
+                sourceProjectId: { type: string }
+                sourceAssetId: { type: string }
+                versionId: { type: string }
+                targetAssetId: { type: string, description: 合并时保留的同类型资产 ID }
+                regenerate: { type: boolean, description: 保存后提交受影响镜头，按模型计费 }
+      responses:
+        "200": { description: "成功信封，data 为更新后的分集；assetOperation 可返回视频提交数量与逐项失败" }
+        "400": { description: 字段无效或仍存在引用 }
+        "409": { description: 资产锁定或版本冲突 }
+  /narration/projects/{projectId}/assets/image-prompt:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 按当前设定重新编排参考图提示词
+      description: 只预览，不保存设定、不创建模型任务或扣费。使用作品参考图方案、独立风格和造型身份约束，与生图提交共用编排规则。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [asset]
+              properties:
+                asset: { type: object, description: "包含 id、name、description、imageStyle；资产类型及所属角色取服务端记录" }
+      responses:
+        "200": { description: "成功信封，data.imagePrompt 为编排后的完整提示词" }
+        "400": { description: 资产不存在或描述无效 }
+        "404": { description: 作品不存在或无权访问 }
+  /narration/projects/{projectId}/assets/generate:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [narration]
+      summary: 批量生成文案解说资产参考图
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, mode]
+              properties:
+                ids: { type: array, minItems: 1, maxItems: 500, items: { type: string } }
+                mode: { type: string, enum: [missing, failed, regenerate] }
+      responses:
+        "200": { description: "成功信封，data 含 queued、skipped 和 failed；只对实际提交任务计费" }
+        "400": { description: 范围无效或作品暂停 }
+  /narration/episodes/{episodeId}/workflow:
+    parameters:
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 文案解说分集审阅与生成操作
+      description: approve 通过本集审阅，generate-media 在手动模式下开始本集媒体生成，approve-sample 确认首集样片。校验内容版本与状态摘要，原子更新流程状态并恢复作品调度，只将目标集加入制作，不增加内容版本。媒体生成遵守审阅、样片与参考图依赖，不重新生成已采用媒体。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, expectedStateHash, action]
+              properties:
+                revision: { type: integer, format: int64 }
+                expectedStateHash: { type: string, minLength: 64, maxLength: 64 }
+                action: { type: string, enum: [approve, generate-media, approve-sample] }
+      responses:
+        "200": { description: 业务信封 data 为最新分集详情，含 approved、mediaReleased、sampleApproved }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/final:
+    parameters:
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 保存文案解说本集成片
+      description: 登记本人已上传、就绪且带时长的 MP4，并原子保存本次合成使用的剪辑设置。renderHash 使用开始合成时分集详情返回的值；输入或作品设置在上传期间变化返回 409。重复保存同一资源和剪辑设置幂等。成片时长须与本集 SRT 相差不超过 100 毫秒；后续输入变化保留成片并通过 finalStale 标识过期。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resourceId, renderHash, cut]
+              properties:
+                resourceId: { type: string, minLength: 1 }
+                renderHash: { type: string, minLength: 64, maxLength: 64 }
+                cut: { type: object, additionalProperties: true, description: 本次合成使用的完整剪辑设置 }
+      responses:
+        "200": { description: 业务信封 data 为更新后的分集详情，包含 final（resourceId、renderHash、savedAt）、renderHash 和 finalStale }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }

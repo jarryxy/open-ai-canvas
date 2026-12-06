@@ -48,6 +48,7 @@ import { CanvasConfigComposer } from "@/components/canvas/canvas-config-composer
 import { CanvasConfigNodePanel } from "@/components/canvas/canvas-config-node-panel";
 import { CanvasActiveTaskPanel } from "@/components/canvas/canvas-active-task-panel";
 import { CanvasDramaSidebar } from "@/components/canvas/canvas-drama-sidebar";
+import { CanvasNarrationPanel } from "@/components/canvas/canvas-narration-panel";
 import { CanvasDramaAdoptModal } from "@/components/canvas/canvas-drama-adopt-modal";
 import { canvasStoryboardToDramaSource } from "@/lib/canvas/drama-canvas-projection";
 import { CanvasProjectAssetModal } from "@/components/canvas/canvas-project-asset-modal";
@@ -3060,7 +3061,37 @@ function CanvasViewportPage() {
                     className={`relative flex h-full min-h-0 overflow-clip outline-none ${!focusMode && !dramaCanvas ? `canvas-main-with-workspace ${workspaceOpen ? "canvas-workspace-expanded" : ""}` : ""}`}
                     style={{ background: resolvedCanvasAppearance.background, color: theme.node.text }}
                 >
-                    {!focusMode && !dramaCanvas ? (
+                    {!focusMode && searchParams.get("narration") ? (
+                        <CanvasNarrationPanel
+                            onOpenEditor={(nodeId, editor) => {
+                                setDramaPrevisEntry({ nodeId, mode: editor === "timeline" ? "animate" : "layout" });
+                                setPrevisNodeId(nodeId);
+                            }}
+                            key={projectId}
+                            projectId={searchParams.get("narration")!}
+                            canvasId={projectId}
+                            episodeId={searchParams.get("narrationEpisode") || undefined}
+                            loaded={projectLoaded}
+                            nodes={nodes}
+                            connections={connections}
+                            selectedIds={selectedNodeIds}
+                            setNodes={setNodes}
+                            setConnections={setConnections}
+                            onFocus={focusDramaNodes}
+                            onLocate={(id) => {
+                                const node = nodesRef.current.find((item) => item.id === id);
+                                if (!node) return;
+                                changeCanvasView("canvas");
+                                const selection = new Set([id]);
+                                selectedNodeIdsRef.current = selection;
+                                setSelectedNodeIds(selection);
+                                setSelectedConnectionId(null);
+                                const k = viewportRef.current.k;
+                                handleViewportChange({ x: size.width / 2 - (node.position.x + node.width / 2) * k, y: size.height / 2 - (node.position.y + node.height / 2) * k, k });
+                            }}
+                        />
+                    ) : null}
+                    {!focusMode && !dramaCanvas && !searchParams.get("narration") ? (
                         <CanvasWorkspacePanel
                             key={projectId}
                             heading={projectHeading}

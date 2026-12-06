@@ -1,7 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { App, Button } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
-import { AlertCircle, CheckCircle2, Clock3, Copy, Crosshair, Loader2, XCircle } from "lucide-react";
+import { AlertCircle, Copy, Crosshair } from "lucide-react";
+import { JobStatusIcon } from "@/components/tasks/production-task-status";
+import { formatJobTime, PRODUCTION_TASK_STATUS_LABEL as JOB_STATUS_LABEL } from "@/lib/production-queue";
+export { JobStatusIcon } from "@/components/tasks/production-task-status";
+export { formatJobTime, formatJobElapsed, PRODUCTION_TASK_STATUS_LABEL as JOB_STATUS_LABEL } from "@/lib/production-queue";
 
 import { AppModal } from "@/components/ui/product/app-modal";
 import { getDramaJob, type DramaJob, type DramaJobAttempt, type DramaJobTask } from "@/services/api/drama";
@@ -19,44 +23,6 @@ export const JOB_KIND_LABEL: Record<DramaJob["kind"], string> = {
     render: "合成成片",
     compose: "手动合成成片",
 };
-
-export const JOB_STATUS_LABEL: Record<string, string> = {
-    queued: "排队中",
-    running: "生成中",
-    succeeded: "已完成",
-    failed: "失败",
-    canceled: "已取消",
-    cancelled: "已取消",
-    rejected: "提交被拒绝",
-    auto_rewrite: "输出校验未通过，已排队重写",
-};
-
-export function JobStatusIcon({ status }: { status: string }) {
-    if (status === "running") return <Loader2 className="size-3.5 animate-spin text-[var(--workspace-accent)]" />;
-    if (status === "succeeded") return <CheckCircle2 className="size-3.5 text-[var(--status-success)]" />;
-    if (status === "failed" || status === "rejected") return <XCircle className="size-3.5 text-[var(--status-error)]" />;
-    if (status === "canceled" || status === "cancelled") return <XCircle className="size-3.5 opacity-35" />;
-    return <Clock3 className="size-3.5 opacity-50" />;
-}
-
-export function formatJobTime(value?: string) {
-    if (!value) return "—";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "—";
-    const today = new Date();
-    const sameDay = date.toDateString() === today.toDateString();
-    return date.toLocaleString("zh-CN", sameDay ? { hour: "2-digit", minute: "2-digit", second: "2-digit" } : { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
-}
-
-export function formatJobElapsed(start?: string, end?: string, now = Date.now()) {
-    if (!start) return "—";
-    const startedAt = new Date(start).getTime();
-    const finishedAt = end ? new Date(end).getTime() : now;
-    const ms = finishedAt - startedAt;
-    if (!Number.isFinite(ms) || ms < 0) return "—";
-    const seconds = Math.floor(ms / 1000);
-    return seconds >= 60 ? `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
-}
 
 function formatActivityStage(stage?: string) {
     switch (stage) {

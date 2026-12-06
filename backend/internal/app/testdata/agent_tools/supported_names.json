@@ -1,4 +1,10 @@
 [
+  "narration_asset_update",
+  "narration_studio_read",
+  "narration_shot_update",
+  "narration_open_view",
+  "narration_model_list",
+  "narration_settings_update",
   "memory_search",
   "mcp_list_tools",
   "mcp_call_tool",

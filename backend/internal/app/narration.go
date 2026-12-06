@@ -206,7 +206,17 @@ func (s *Service) SaveNarrationProject(user, id string, req NarrationProjectRequ
 	if req.AspectRatio != "16:9" && req.AspectRatio != "9:16" && req.AspectRatio != "1:1" {
 		return nil, BadAuthRequest("画幅无效")
 	}
-	v := &model.NarrationProject{ID: newID(), UserID: user, Revision: 1, Status: "idle", Settings: model.NarrationSettings{Models: map[string]model.NarrationModelChoice{}, Concurrency: 2}, CreatedAt: time.Now()}
+	v := &model.NarrationProject{
+		ID: newID(), UserID: user, Revision: 1, Status: "idle", CreatedAt: time.Now(),
+		Settings: model.NarrationSettings{
+			Models: map[string]model.NarrationModelChoice{}, Concurrency: 2,
+			Skills: map[string]*model.NarrationSkillRef{
+				"bible":  {SkillID: "yingce-narration-workflow", SkillName: "影策文案解说制作工作流", Path: "references/studio-assets.md"},
+				"script": {SkillID: "yingce-narration-workflow", SkillName: "影策文案解说制作工作流", Path: "references/studio-storyboard.md"},
+				"prompt": {SkillID: "yingce-narration-workflow", SkillName: "影策文案解说制作工作流", Path: "references/studio-video-prompt.md"},
+			},
+		},
+	}
 	if id != "" {
 		var err error
 		v, err = s.narrationOwnedProject(user, id)

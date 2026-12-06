@@ -41,11 +41,47 @@ func narrationTestEpisode(t *testing.T, s *Service) *NarrationDetail {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Workflow fixtures isolate narration from the separately tested skill catalog.
+	p.Settings.Skills = nil
+	if err := s.repo.SaveNarrationProject(p); err != nil {
+		t.Fatal(err)
+	}
 	d, err := s.CreateNarrationEpisode("owner", p.ID, NarrationSRTRequest{FileName: "第一集.srt", SRT: narrationTestSRT})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return d
+}
+
+func TestNarrationNewProjectDefaultSkillsPreserveExistingSettings(t *testing.T) {
+	s, _ := narrationTestService(t)
+	p, err := s.SaveNarrationProject("owner", "", NarrationProjectRequest{Name: "默认技能"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved, err := s.narrationOwnedProject("owner", p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for step, path := range map[string]string{
+		"bible": "references/studio-assets.md", "script": "references/studio-storyboard.md", "prompt": "references/studio-video-prompt.md",
+	} {
+		ref := saved.Settings.Skills[step]
+		if ref == nil || ref.SkillID != "yingce-narration-workflow" || ref.SkillName != "影策文案解说制作工作流" || ref.Path != path {
+			t.Fatalf("default %s skill not persisted: %#v", step, ref)
+		}
+	}
+	saved.Settings.Skills = map[string]*model.NarrationSkillRef{"prompt": {SkillID: "custom", Path: "SKILL.md"}}
+	if err := s.repo.SaveNarrationProject(saved); err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.SaveNarrationProject("owner", p.ID, NarrationProjectRequest{Name: "重命名"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(updated.Settings.Skills) != 1 || updated.Settings.Skills["prompt"].SkillID != "custom" {
+		t.Fatalf("editing existing project restored default skills: %#v", updated.Settings.Skills)
+	}
 }
 func TestNarrationOwnershipInvalidReplacementAndRevision(t *testing.T) {
 	s, _ := narrationTestService(t)

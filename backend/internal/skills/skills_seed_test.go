@@ -47,9 +47,20 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 			t.Fatalf("packaged license of %s: %v", entry.Key, err)
 		}
 	}
-	firstParty, err := svc.repo.Skill("yingce-short-drama-workflow")
-	if err != nil || firstParty.SourceType != "builtin" {
-		t.Fatalf("first-party workflow: %#v %v", firstParty, err)
+	for _, id := range []string{"yingce-short-drama-workflow", "yingce-narration-workflow"} {
+		firstParty, err := svc.repo.Skill(id)
+		if err != nil || firstParty.SourceType != "builtin" {
+			t.Fatalf("first-party workflow: %#v %v", firstParty, err)
+		}
+	}
+	reader, err := svc.OpenWritingSkill("owner", "yingce-narration-workflow", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"SKILL.md", "references/studio-assets.md", "references/studio-storyboard.md", "references/studio-video-prompt.md", "references/timeline-and-delivery.md"} {
+		if content, err := reader.ReadText(path); err != nil || content == "" {
+			t.Fatalf("narration writing file %s unavailable: %v", path, err)
+		}
 	}
 	admin, err := svc.repo.User("owner")
 	if err != nil {
@@ -65,10 +76,10 @@ func TestCuratedSkillsSeedOfflineAndPreserveCatalogState(t *testing.T) {
 		t.Fatal(err)
 	}
 	var versions, active int64
-	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(entries)) {
+	if err := db.Model(&model.SkillVersion{}).Count(&versions).Error; err != nil || versions != int64(len(entries)+1) {
 		t.Fatalf("unexpected versions after second boot: %d %v", versions, err)
 	}
-	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(entries)-1) {
+	if err := db.Model(&model.Skill{}).Where("status = 1").Count(&active).Error; err != nil || active != int64(len(entries)) {
 		t.Fatalf("deleted or disabled seeds returned: %d %v", active, err)
 	}
 }

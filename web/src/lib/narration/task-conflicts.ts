@@ -1,0 +1,27 @@
+import type { NarrationDetail, NarrationShot } from "@/services/api/narration";
+import { latestNarrationTasks } from "./progress";
+
+export function narrationPendingWrites(detail: NarrationDetail) {
+    return latestNarrationTasks(detail).filter((binding) => !binding.applied && ["pending", "queued", "running", "succeeded"].includes(binding.task?.status || ""));
+}
+
+export function narrationShotGenerationBlocked(detail: NarrationDetail, shot: NarrationShot): boolean {
+    const assets = new Set([...shot.assetIds, ...(shot.referenceAssetIds || [])]);
+    return narrationPendingWrites(detail).some((binding) => {
+        if (binding.kind === "image") return assets.has(binding.targetId || "");
+        if (binding.kind === "video" || binding.kind === "prompts") return !binding.targetId || binding.targetId === shot.id;
+        return true;
+    });
+}
+
+export function narrationImageGenerationBlocked(detail: NarrationDetail, assetId: string): boolean {
+    return narrationPendingWrites(detail).some((binding) => {
+        if (binding.kind === "image") return binding.targetId === assetId;
+        if (binding.kind === "video" || binding.kind === "prompts") {
+            if (!binding.targetId) return true;
+            const shot = detail.shots.find((item) => item.id === binding.targetId);
+            return !shot || shot.assetIds.includes(assetId) || !!shot.referenceAssetIds?.includes(assetId);
+        }
+        return true;
+    });
+}

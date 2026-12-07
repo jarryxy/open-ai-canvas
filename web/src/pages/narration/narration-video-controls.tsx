@@ -270,7 +270,7 @@ export function NarrationVideoControls({
                     ))}
                     <small>正文可直接修改</small>
                 </div>
-                <NarrationPromptRewrite detail={detail} shot={shot} prepared={prepared} model={promptModel} disabled={editingDisabled || pending || saving || promptState.busy} onApply={commit} />
+                <NarrationPromptRewrite detail={detail} shot={shot} prepared={prepared} model={promptModel} applyDisabled={editingDisabled || pending || saving || promptState.busy} onApply={commit} />
                 {(promptState.busy || promptState.error) && (
                     <div className={`drama-sd-notice is-${promptState.error ? "failed" : "running"}`} role="status">
                         {promptState.label}

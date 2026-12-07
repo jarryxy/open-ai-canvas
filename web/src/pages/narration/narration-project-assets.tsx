@@ -14,8 +14,18 @@ import { openNarrationCanvasPath } from "@/services/narration-canvas";
 import NarrationAssets from "./narration-assets";
 import NarrationAssetAudit from "./narration-asset-audit";
 import { NarrationAssetImport, NarrationAssetLibraryPicker } from "./narration-asset-picker";
+import { narrationImageGenerationBlocked } from "@/lib/narration/task-conflicts";
 
-type Props = { initialAssetId?: string; project: NarrationProject; detail: NarrationDetail; busy: boolean; canGenerate: boolean; imageModelControl: ReactNode | ((asset: NarrationAsset) => ReactNode); planningControls: ReactNode };
+type Props = {
+    initialAssetId?: string;
+    project: NarrationProject;
+    detail: NarrationDetail;
+    busy: boolean;
+    generationBusy?: boolean;
+    canGenerate: boolean;
+    imageModelControl: ReactNode | ((asset: NarrationAsset) => ReactNode);
+    planningControls: ReactNode;
+};
 export default function NarrationProjectAssets(props: Props) {
     const { project, detail } = props;
     const { message } = App.useApp();
@@ -87,13 +97,17 @@ export default function NarrationProjectAssets(props: Props) {
         return result;
     }
     async function generate(ids: string[], mode: "missing" | "failed" | "regenerate") {
-        const result = await generateNarrationAssets(project.id, { ids, mode });
-        void message.info(`已提交 ${result.queued} 项，跳过 ${result.skipped} 项，失败 ${result.failed.length} 项`);
+        const eligible = ids.filter((id) => !narrationImageGenerationBlocked(detail, id));
+        if (!eligible.length) throw new Error("所选资产有相关任务正在运行或回写，请稍后重试");
+        const result = await generateNarrationAssets(project.id, { ids: eligible, mode });
+        void message.info(`已提交 ${result.queued} 项，跳过 ${result.skipped + ids.length - eligible.length} 项，失败 ${result.failed.length} 项`);
         if (result.failed.length) throw new Error(result.failed.join("\n"));
     }
     if (query.isLoading) return <WorkspaceLoadingState label="正在读取作品资产" rows={2} />;
     if (query.isError && !query.data) return <WorkspaceErrorState title="作品资产读取失败" description={query.error.message} onRetry={() => void query.refetch()} />;
     const locked = props.busy || pending;
+    const generationBusy = (props.generationBusy ?? props.busy) || pending;
+    const mergeBlocked = locked || [merging?.id, mergeTarget].some((id) => assets.some((asset) => asset.id === id && (asset.status === "busy" || asset.status === "pending")));
     return (
         <>
             <section className="drama-assets-workspace" aria-label="项目资产">
@@ -125,6 +139,8 @@ export default function NarrationProjectAssets(props: Props) {
                         detail={{ ...detail, assets }}
                         assets={assets}
                         busy={locked}
+                        operationBusy={generationBusy}
+                        generationBlocked={(asset) => generationBusy || narrationImageGenerationBlocked(detail, asset.id)}
                         characterRatio={project.settings.assets?.characterRatio}
                         focusAssetId={focusAssetId}
                         onDirtyChange={setEditorDirty}
@@ -204,7 +220,7 @@ export default function NarrationProjectAssets(props: Props) {
                                             )
                                         }
                                     >
-                                        <Button disabled={locked || !props.canGenerate || !assets.length} icon={<RefreshCw size={14} />}>
+                                        <Button disabled={generationBusy || !props.canGenerate || !assets.some((asset) => !narrationImageGenerationBlocked(detail, asset.id))} icon={<RefreshCw size={14} />}>
                                             {label}
                                         </Button>
                                     </Popconfirm>
@@ -233,7 +249,12 @@ export default function NarrationProjectAssets(props: Props) {
                                             引用于 {new Set(view?.usage.map((u) => u.episodeId)).size} 集 · {view?.usage.length || 0} 个镜头
                                         </strong>
                                         {view?.usage.map((u) => (
-                                            <Button type="link" key={`${u.episodeId}:${u.shotId}`} disabled={disabled} onClick={() => navigate(`/narration/${project.id}/episodes/${u.episodeId}?stage=studio&shot=${encodeURIComponent(u.shotId)}`)}>
+                                            <Button
+                                                type="link"
+                                                key={`${u.episodeId}:${u.shotId}`}
+                                                disabled={generationBusy || dirty}
+                                                onClick={() => navigate(`/narration/${project.id}/episodes/${u.episodeId}?stage=studio&shot=${encodeURIComponent(u.shotId)}`)}
+                                            >
                                                 {u.episodeTitle} · {u.shotId}
                                                 {u.stale ? " · 待更新" : ""}
                                             </Button>
@@ -252,7 +273,9 @@ export default function NarrationProjectAssets(props: Props) {
                                                 )
                                             }
                                         >
-                                            <Button disabled={disabled || !props.canGenerate}>按当前方案重做本类</Button>
+                                            <Button disabled={generationBusy || dirty || !props.canGenerate || !assets.some((asset) => asset.kind === a.kind && !!asset.parentId === !!a.parentId && !narrationImageGenerationBlocked(detail, asset.id))}>
+                                                按当前方案重做本类
+                                            </Button>
                                         </Popconfirm>
                                         <Popconfirm
                                             title={`删除「${a.name}」？`}
@@ -378,11 +401,11 @@ export default function NarrationProjectAssets(props: Props) {
                 open={!!merging}
                 confirmLoading={pending}
                 okText="确认合并"
-                okButtonProps={{ disabled: !mergeTarget }}
+                okButtonProps={{ disabled: !mergeTarget || mergeBlocked }}
                 onCancel={() => !pending && setMerging(undefined)}
                 onOk={() =>
                     void run(async () => {
-                        if (!merging) return;
+                        if (!merging || mergeBlocked) return;
                         await mutate("merge", merging, { targetAssetId: mergeTarget });
                         setMerging(undefined);
                         setFocusAssetId(mergeTarget);
@@ -395,7 +418,7 @@ export default function NarrationProjectAssets(props: Props) {
                     className="w-full"
                     value={mergeTarget || undefined}
                     placeholder="选择保留的资产"
-                    options={assets.filter((a) => a.id !== merging?.id && a.kind === merging?.kind && (a.parentId || "") === (merging?.parentId || "")).map((a) => ({ value: a.id, label: a.name }))}
+                    options={assets.filter((a) => a.id !== merging?.id && a.kind === merging?.kind && (a.parentId || "") === (merging?.parentId || "")).map((a) => ({ value: a.id, label: a.name, disabled: a.status === "busy" || a.status === "pending" }))}
                     onChange={setMergeTarget}
                 />
                 {error ? <p role="alert">{error}</p> : null}

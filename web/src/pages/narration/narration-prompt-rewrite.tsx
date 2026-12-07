@@ -9,14 +9,14 @@ export function NarrationPromptRewrite({
     shot,
     model,
     prepared,
-    disabled,
+    applyDisabled,
     onApply,
 }: {
     detail: NarrationDetail;
     shot: NarrationShot;
     model?: NarrationModelChoice;
     prepared?: NarrationVideoPreparation;
-    disabled: boolean;
+    applyDisabled: boolean;
     onApply: (prompt: string) => Promise<void>;
 }) {
     const config = useEffectiveConfig();
@@ -31,7 +31,7 @@ export function NarrationPromptRewrite({
     const stale = !!source && source !== baseline;
     useEffect(() => () => abort.current?.abort(), []);
     async function rewrite() {
-        if (!prepared || !model || busy) return;
+        if (!prepared || !model || busy || applying || !shot.videoPrompt.trim() || !instruction.trim()) return;
         const controller = new AbortController();
         abort.current = controller;
         setBusy(true);
@@ -75,7 +75,7 @@ export function NarrationPromptRewrite({
                     </p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                    <Button loading={busy} disabled={disabled || applying || !prepared || !model || !shot.videoPrompt.trim() || !instruction.trim()} onClick={() => void rewrite()}>
+                    <Button loading={busy} disabled={busy || applying || !prepared || !model || !shot.videoPrompt.trim() || !instruction.trim()} onClick={() => void rewrite()}>
                         {candidate && !stale ? "按新要求继续修改" : "生成修改候选"}
                     </Button>
                     {candidate && (
@@ -83,8 +83,9 @@ export function NarrationPromptRewrite({
                             <Button
                                 type="primary"
                                 loading={applying}
-                                disabled={disabled || busy || applying || stale}
+                                disabled={applyDisabled || busy || applying || stale}
                                 onClick={async () => {
+                                    if (applyDisabled || busy || applying || stale) return;
                                     setApplying(true);
                                     setError("");
                                     try {
@@ -113,6 +114,7 @@ export function NarrationPromptRewrite({
                         </>
                     )}
                 </div>
+                {candidate && applyDisabled && <p className="text-sm text-muted-foreground">当前暂不可保存，可继续生成候选，待编辑限制解除后再采用。</p>}
             </div>
         </details>
     );

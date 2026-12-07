@@ -66,6 +66,55 @@ const host = dom.document.createElement("div");
 dom.document.body.append(host);
 const root = createRoot(host as unknown as HTMLElement);
 let restored = "";
+
+test("其他镜头运行时可生成、重写及精修当前段，内容写入仍锁定", async () => {
+    const running = { ...detail, tasks: [{ kind: "video", targetId: "other", revision: 1, applied: false, task: { status: "running" } }] } as NarrationDetail;
+    const render = async (value: NarrationDetail) => {
+        await act(async () =>
+            root.render(
+                <MemoryRouter>
+                    <QueryClientProvider client={client}>
+                        <ConfigProvider>
+                            <App>
+                                <Studio
+                                    key="conflict-check"
+                                    detail={value}
+                                    busy={false}
+                                    aspectRatio="9:16"
+                                    canGenerate
+                                    defaultVideoModel={{ provider: "system", model: "video-test" }}
+                                    promptModel={{ provider: "system", model: "text-test" }}
+                                    onSave={async () => {}}
+                                    onSaveSegments={async () => {}}
+                                    onGenerate={async () => {}}
+                                    onUpload={async () => {}}
+                                    onRestore={async () => {}}
+                                    onOpenCanvas={async () => {}}
+                                />
+                            </App>
+                        </ConfigProvider>
+                    </QueryClientProvider>
+                </MemoryRouter>,
+            ),
+        );
+        await flush();
+    };
+    await render(running);
+    await click("办公室");
+    const button = (label: string) => {
+        const found = [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes(label));
+        expect(found, label).toBeDefined();
+        return found!;
+    };
+    expect(button("重新生成视频").disabled).toBe(false);
+    expect(button("AI 重新撰写").disabled).toBe(false);
+    expect(button("精修镜头").disabled).toBe(false);
+    expect(button("上传镜头视频").disabled).toBe(true);
+    await render({ ...running, tasks: [{ ...running.tasks[0], targetId: "s" }] });
+    expect(button("视频生成中").disabled).toBe(true);
+    expect(button("AI 重新撰写").disabled).toBe(true);
+    await act(async () => root.render(<></>));
+});
 async function flush() {
     await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 25));

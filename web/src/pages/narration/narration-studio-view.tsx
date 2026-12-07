@@ -17,6 +17,7 @@ import { narrationPromptState } from "@/lib/narration/prompt";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import type { NarrationCanvasEditor } from "@/services/narration-canvas";
 import { latestNarrationTask } from "@/lib/narration/progress";
+import { narrationPendingWrites, narrationShotGenerationBlocked } from "@/lib/narration/task-conflicts";
 import "./narration-studio-view.css";
 import { useSearchParams } from "react-router";
 
@@ -136,7 +137,9 @@ export default function NarrationStudioView({
     const current = editor ? detail.shots.find((shot) => shot.id === editor.draft.id) : undefined;
     const dirty = !!editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.original);
     const stale = !!editor && (editor.revision !== detail.episode.revision || !current || JSON.stringify(current) !== JSON.stringify(editor.original));
-    const locked = busy || pending;
+    const operationBusy = busy || pending;
+    // 内容保存会递增整集版本；生成与查看不应继承此写入锁。
+    const locked = operationBusy || narrationPendingWrites(detail).length > 0;
     const shotIndex = editor ? detail.shots.findIndex((shot) => shot.id === editor.draft.id) : -1;
     const focusedIndex = focused ? detail.shots.indexOf(focused) : -1;
     const assetsById = useMemo(() => new Map(detail.assets.map((asset) => [asset.id, asset])), [detail.assets]);
@@ -222,7 +225,12 @@ export default function NarrationStudioView({
         const state = shotState(detail, shot);
         return (
             <Popconfirm title={`生成镜头 ${detail.shots.findIndex((item) => item.id === shot.id) + 1} 视频？`} description="将调用所选视频模型并按渠道规则计费，生成素材按镜头时长裁切使用。" onConfirm={() => perform(() => onGenerate(shot, revision))}>
-                <Button size="small" type={shot.resourceId ? "default" : "primary"} icon={<Play size={13} />} disabled={locked || !canGenerate || extraDisabled || detail.needsReview || state.id === "busy" || !shot.videoPrompt.trim()}>
+                <Button
+                    size="small"
+                    type={shot.resourceId ? "default" : "primary"}
+                    icon={<Play size={13} />}
+                    disabled={operationBusy || narrationShotGenerationBlocked(detail, shot) || !canGenerate || extraDisabled || detail.needsReview || state.id === "busy" || !shot.videoPrompt.trim()}
+                >
                     {state.id === "busy" ? state.label : shot.resourceId ? "重新生成" : "生成视频"}
                 </Button>
             </Popconfirm>
@@ -511,9 +519,9 @@ export default function NarrationStudioView({
                                             { key: "canvas", label: "自由画布", icon: <Brush className="size-4" />, onClick: () => void perform(() => onOpenCanvas(editor.draft, "canvas")) },
                                         ],
                                     }}
-                                    disabled={locked || dirty || stale}
+                                    disabled={operationBusy || dirty || stale}
                                 >
-                                    <Button icon={<Brush className="size-4" />} loading={pending} disabled={locked || dirty || stale}>
+                                    <Button icon={<Brush className="size-4" />} loading={pending} disabled={operationBusy || dirty || stale}>
                                         精修镜头 <ChevronDown className="size-3.5" />
                                     </Button>
                                 </Dropdown>
@@ -546,7 +554,7 @@ export default function NarrationStudioView({
                                     defaultModel={defaultVideoModel}
                                     promptModel={promptModel}
                                     aspectRatio={aspectRatio}
-                                    disabled={locked || dirty || stale}
+                                    disabled={operationBusy || narrationShotGenerationBlocked(detail, editor.draft) || dirty || stale}
                                     canGenerate={canGenerate}
                                     running={!!current && shotState(detail, current).id === "busy"}
                                     editingDisabled={locked || stale}
@@ -769,7 +777,7 @@ export default function NarrationStudioView({
                             <Button
                                 type="primary"
                                 loading={pending}
-                                disabled={busy || stale || !dirty}
+                                disabled={locked || stale || !dirty}
                                 onClick={() =>
                                     void perform(async () => {
                                         await onSave(editor.draft, editor.revision);

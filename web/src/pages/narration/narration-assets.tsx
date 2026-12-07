@@ -14,6 +14,8 @@ import "./narration-assets.css";
 type Props = {
     detail: NarrationDetail;
     busy: boolean;
+    operationBusy?: boolean;
+    generationBlocked?: (asset: NarrationAsset) => boolean;
     canGenerate: boolean;
     imageModelControl: ReactNode | ((asset: NarrationAsset) => ReactNode);
     planningControls?: ReactNode;
@@ -59,6 +61,8 @@ function AssetImage({ asset }: { asset: NarrationAsset }) {
 export default function NarrationAssets({
     detail,
     busy,
+    operationBusy = busy,
+    generationBlocked,
     canGenerate,
     imageModelControl,
     planningControls,
@@ -132,6 +136,7 @@ export default function NarrationAssets({
     );
     const active = detail.assets.find((asset) => asset.id === (focusedId || draft?.asset.id) && visible.some((v) => v.id === asset.id || v.id === asset.parentId)) || (dirty ? draft?.original : visible[0]);
     const locked = busy || pending !== null || (active ? ["busy", "pending"].includes(statuses.get(active.id) || "") : false);
+    const generationLocked = generationBlocked && active && !dirty ? generationBlocked(active) || pending !== null || ["busy", "pending"].includes(statuses.get(active.id) || "") : locked;
     const currentDraftAsset = detail.assets.find((asset) => asset.id === draft?.asset.id);
     const stale = !!draft && (draft.revision !== detail.episode.revision || !currentDraftAsset || (dirty && JSON.stringify(currentDraftAsset) !== JSON.stringify(draft.original)));
     const activeStatus = active ? statuses.get(active.id) || (active.resourceId ? "ready" : "draft") : undefined;
@@ -169,7 +174,7 @@ export default function NarrationAssets({
         setError("");
     }
     async function mutate(operation: "save" | "upload" | "generate", file?: File) {
-        if (!draft || (operation === "upload" ? busy || pending !== null : locked) || inProgress.current) return;
+        if (!draft || (operation === "generate" ? generationLocked : locked) || inProgress.current) return;
         if (operation !== "save" && dirty) {
             if (operation === "upload") {
                 void message.warning("请先保存设定，再上传参考图。");
@@ -489,7 +494,7 @@ export default function NarrationAssets({
                                         type="text"
                                         icon={<RefreshCw size={14} />}
                                         loading={pending === "prompt"}
-                                        disabled={locked || !draft.asset.description.trim()}
+                                        disabled={operationBusy || pending !== null || stale || !draft.asset.description.trim()}
                                         onClick={() => {
                                             const snapshot = draft;
                                             setPending("prompt");
@@ -539,11 +544,11 @@ export default function NarrationAssets({
                             <Button disabled={!dirty || locked || stale || !draft.asset.name.trim()} loading={pending === "save"} onClick={() => void mutate("save")}>
                                 保存设定
                             </Button>
-                            <Button icon={<Upload size={15} />} loading={pending === "upload"} disabled={busy || pending !== null || stale || dirty} onClick={() => fileInput.current?.click()}>
+                            <Button icon={<Upload size={15} />} loading={pending === "upload"} disabled={locked || stale || dirty} onClick={() => fileInput.current?.click()}>
                                 上传形象图
                             </Button>
                             {onLibrary ? (
-                                <Button className="drama-editor-wide" icon={<FolderOpen size={15} />} disabled={busy || pending !== null || stale || dirty} onClick={() => onLibrary(active)}>
+                                <Button className="drama-editor-wide" icon={<FolderOpen size={15} />} disabled={locked || stale || dirty} onClick={() => onLibrary(active)}>
                                     从素材库选择
                                 </Button>
                             ) : null}
@@ -553,7 +558,7 @@ export default function NarrationAssets({
                                 hidden
                                 accept="image/png,image/jpeg,image/webp"
                                 aria-label="上传资产参考图"
-                                disabled={busy || pending !== null || stale || dirty}
+                                disabled={locked || stale || dirty}
                                 onChange={(event) => {
                                     const file = event.target.files?.[0];
                                     event.target.value = "";
@@ -572,7 +577,7 @@ export default function NarrationAssets({
                             <Popconfirm
                                 title={`${active.resourceId ? "重新生成" : "生成"}${active.name}参考图？`}
                                 description="将调用所选图片模型，按渠道规则计费；生成成功并通过校验后自动采用。"
-                                disabled={locked || stale || active.locked || !canGenerate || !parentReady || !draft.asset.name.trim() || !draft.asset.description.trim()}
+                                disabled={generationLocked || stale || active.locked || !canGenerate || !parentReady || !draft.asset.name.trim() || !draft.asset.description.trim()}
                                 onConfirm={() => mutate("generate")}
                             >
                                 <Button
@@ -581,7 +586,7 @@ export default function NarrationAssets({
                                     icon={<RefreshCw size={15} />}
                                     loading={pending === "generate"}
                                     title={!parentReady ? "请先生成或上传角色本体图" : undefined}
-                                    disabled={locked || stale || active.locked || !canGenerate || !parentReady || !draft.asset.name.trim() || !draft.asset.description.trim()}
+                                    disabled={generationLocked || stale || active.locked || !canGenerate || !parentReady || !draft.asset.name.trim() || !draft.asset.description.trim()}
                                 >
                                     {active.resourceId ? (dirty ? "保存并重新生成" : "重新生成") : dirty ? "保存并生成参考图" : "生成参考图"}
                                 </Button>
@@ -590,7 +595,7 @@ export default function NarrationAssets({
                                 <Button
                                     className="drama-editor-wide"
                                     icon={<Brush size={15} />}
-                                    disabled={busy || pending !== null || dirty}
+                                    disabled={operationBusy || pending !== null || stale || dirty}
                                     loading={pending === "canvas"}
                                     onClick={() => {
                                         setPending("canvas");
@@ -603,7 +608,7 @@ export default function NarrationAssets({
                                 </Button>
                             ) : null}
                             {dirty ? (
-                                <Button className="drama-editor-wide" disabled={locked} onClick={reloadDraft}>
+                                <Button className="drama-editor-wide" disabled={operationBusy || pending !== null} onClick={reloadDraft}>
                                     取消修改
                                 </Button>
                             ) : null}

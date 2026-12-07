@@ -1,4 +1,5 @@
 import { narrationNeedsPolling, narrationEpisodeProgress } from "@/lib/narration/progress";
+import { narrationAssetEditingBlocked } from "@/lib/narration/asset-status";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { App, Button, Input, InputNumber, Popconfirm, Select, Upload as AntUpload } from "antd";
 import { ArrowLeft, Clapperboard, Film, LayoutDashboard, Pencil, RefreshCw, ScrollText, Trash2, Upload, UsersRound } from "lucide-react";
@@ -592,7 +593,7 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                     <span>本集待审阅：请核对分镜和视频提示词。{project.settings.mediaMode === "manual" ? "通过后可手动开始生成。" : "通过后自动继续生成视频。"}</span>
                     {tab === "文案" ? (
                         <Popconfirm title="通过本集审阅？" description="将恢复制作，已允许生成的任务会继续并按实际用量计费。" onConfirm={() => act("approve")}>
-                            <Button type="primary" disabled={locked}>
+                            <Button type="primary" disabled={busy}>
                                 通过本集审阅
                             </Button>
                         </Popconfirm>
@@ -605,7 +606,7 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                 <div className="narration-notice narration-workflow-notice" role="status">
                     <span>本集已准备好，可以开始生成参考图与镜头视频。</span>
                     <Popconfirm title="开始生成本集视频？" description="会恢复制作，生成本集需要的参考图与镜头视频；其他已允许生成的任务也会继续，按实际用量计费。" onConfirm={() => act("generate-media")}>
-                        <Button type="primary" disabled={locked}>
+                        <Button type="primary" disabled={busy}>
                             生成本集视频
                         </Button>
                     </Popconfirm>
@@ -616,7 +617,7 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                     <span>首集样片待确认，确认后继续后续集。</span>
                     {tab === "成片" ? (
                         <Popconfirm title="确认样片，继续后续集？" description="会恢复制作，后续任务按生成节奏继续并按实际用量计费。" onConfirm={() => act("approve-sample")}>
-                            <Button type="primary" disabled={locked}>
+                            <Button type="primary" disabled={busy}>
                                 确认样片，继续后续集
                             </Button>
                         </Popconfirm>
@@ -658,7 +659,8 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                     initialAssetId={assetFocus}
                     project={project}
                     detail={data}
-                    busy={!!locked}
+                    busy={busy || narrationAssetEditingBlocked(data)}
+                    generationBusy={busy}
                     canGenerate={!paused && !!(modelIds.image || modelIds.characterImage || modelIds.sceneImage || modelIds.propImage)}
                     imageModelControl={(asset) => modelSelect("image", `${asset.kind}Image` as api.NarrationModelKey)}
                     planningControls={
@@ -675,7 +677,7 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                 <NarrationStudioView
                     episodeNumber={episodeNumber}
                     detail={data}
-                    busy={!!locked}
+                    busy={busy}
                     aspectRatio={project.aspectRatio}
                     canGenerate={!!modelIds.video}
                     videoModelControl={modelSelect("video")}

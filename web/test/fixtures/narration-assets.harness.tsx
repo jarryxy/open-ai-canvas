@@ -1,6 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
 import { Window } from "happy-dom";
 import type { NarrationAsset, NarrationDetail, NarrationAssetView } from "../../src/services/api/narration";
+import { narrationAssetEditingBlocked } from "../../src/lib/narration/asset-status";
+import { narrationImageGenerationBlocked } from "../../src/lib/narration/task-conflicts";
 const dom = new Window({ url: "http://localhost/narration/p/episodes/e" });
 for (const [key, value] of Object.entries({
     window: dom,
@@ -38,13 +40,16 @@ const saved: NarrationAsset[] = [];
 const created: string[] = [];
 const locked: boolean[] = [];
 const library: string[] = [];
-const render = () => (
+const generated: string[] = [];
+const render = (key = "default") => (
     <ConfigProvider>
         <App>
             <NarrationAssets
+                key={key}
                 detail={{ ...detail, assets }}
                 assets={assets}
-                busy={false}
+                busy={narrationAssetEditingBlocked(detail)}
+                generationBlocked={(asset) => narrationImageGenerationBlocked(detail, asset.id)}
                 canGenerate
                 imageModelControl={(a) => <span>{a.kind}模型</span>}
                 characterRatio="3:4"
@@ -52,7 +57,9 @@ const render = () => (
                     saved.push(a);
                 }}
                 onUpload={async () => {}}
-                onGenerate={async () => {}}
+                onGenerate={async (a) => {
+                    generated.push(a.id);
+                }}
                 onCreate={(kind, parent) => created.push(`${kind}:${parent || ""}`)}
                 onLock={async (_, value) => {
                     locked.push(value);
@@ -78,6 +85,53 @@ afterAll(async () => {
     await act(async () => root.unmount());
     await dom.happyDOM.close();
 });
+test("generating and applying one asset allows switching, editing and generating another", async () => {
+    const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
+    for (const status of ["busy", "pending"] as const) {
+        assets = [{ ...base, status }, look, { ...prop }];
+        detail.tasks = [{ kind: "image", targetId: base.id, revision: 1, applied: false, task: { status: status === "busy" ? "running" : "succeeded" } }] as NarrationDetail["tasks"];
+        await act(async () => root.render(render("concurrency")));
+        await flush();
+        await click("角色1");
+        expect((host.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).disabled).toBe(true);
+        for (const text of ["重新生成", "上传形象图", "从素材库选择"]) expect(button(text).disabled).toBe(true);
+        await click("道具1");
+        expect((host.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).disabled).toBe(false);
+        for (const text of ["重新生成", "上传形象图", "从素材库选择"]) expect(button(text).disabled).toBe(false);
+        await click("重新编排提示词");
+        expect(button("保存设定").disabled).toBe(false);
+        await click("角色1");
+        expect((host.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).value).toBe("剑");
+        await click("保存设定");
+        expect(saved.at(-1)?.id).toBe(prop.id);
+        await click("重新生成");
+        const confirm = [...dom.document.querySelectorAll(".ant-popconfirm button")].find((b) => /OK|确/.test(b.textContent || ""));
+        expect(confirm).toBeDefined();
+        await act(async () => (confirm as unknown as HTMLButtonElement).click());
+        await flush();
+        expect(generated.at(-1)).toBe(prop.id);
+    }
+    assets = [base, look, prop];
+    detail.tasks = [];
+    saved.length = 0;
+});
+test("无关视频任务不锁参考图生成，引用该资产的视频仍保护生成和保存", async () => {
+    assets = [base, look, prop];
+    detail.shots = [{ id: "other", assetIds: ["unrelated"] }] as NarrationDetail["shots"];
+    detail.tasks = [{ kind: "video", targetId: "other", revision: 1, applied: false, task: { status: "running" } }] as NarrationDetail["tasks"];
+    await act(async () => root.render(render("video-conflicts")));
+    await flush();
+    const button = (text: string) => [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === text)!;
+    expect(button("重新生成").disabled).toBe(false);
+    expect(button("上传形象图").disabled).toBe(true);
+    detail.shots = [{ id: "other", assetIds: [base.id] }] as NarrationDetail["shots"];
+    await act(async () => root.render(render("video-conflicts")));
+    await flush();
+    expect(button("重新生成").disabled).toBe(true);
+    detail.tasks = [];
+    detail.shots = [];
+});
+
 test("real asset component uses category tabs, look hierarchy, ratios, locking and mutation controls", async () => {
     await act(async () => root.render(render()));
     await flush();

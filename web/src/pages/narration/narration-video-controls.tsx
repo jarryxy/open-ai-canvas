@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { App, Button, Popconfirm, Popover } from "antd";
+import { App, Button, Popconfirm, Popover, Select } from "antd";
 import { Check, Info, AlertTriangle, Copy, Play, Pencil, RefreshCw } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { generateNarrationTask, prepareNarrationVideo, type NarrationDetail, type NarrationModelChoice, type NarrationShot } from "@/services/api/narration";
@@ -177,6 +177,22 @@ export function NarrationVideoControls({
         <>
             <section className="drama-sdx-toolbar" aria-label="生成设置">
                 <div className="drama-sdx-toolbar-row">
+                    <Select<"default" | "scene_tail" | "restart">
+                        aria-label="镜头衔接"
+                        value={shot.continuity || "default"}
+                        disabled={editingDisabled || pending || saving}
+                        options={[
+                            { value: "default", label: "衔接：跟随作品" },
+                            { value: "scene_tail", label: "同场景续接" },
+                            { value: "restart", label: "重新起幅" },
+                        ]}
+                        onChange={(value) => {
+                            setSaving(true);
+                            void onSave({ ...shot, continuity: value === "default" ? undefined : value })
+                                .catch((error) => message.error(error instanceof Error ? error.message : "保存镜头衔接失败"))
+                                .finally(() => setSaving(false));
+                        }}
+                    />
                     <NarrationModelPicker capability="video" size="sm" className="drama-sdx-model" disabled={disabled || pending} value={choice} onChange={setOverride} aspectRatio={aspectRatio} requirements={requirements} />
                     <Tooltip title={maxSeconds ? `按本段镜头时长生成；模型单次最长 ${maxSeconds} 秒` : "按本段镜头时长生成"}>
                         <span className="drama-sdx-chip">{prepared ? `${prepared.config.videoSeconds}s` : "—"}</span>

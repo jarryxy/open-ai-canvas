@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
+	"yingce/backend/internal/protocol"
 )
 
 func validateNarrationWorkflow(settings *model.NarrationSettings) error {
@@ -68,6 +69,15 @@ func narrationPlanChanged(before, after NarrationState) bool {
 	return text(before) != text(after)
 }
 
+func narrationUsesContinuation(p *model.NarrationProject, state NarrationState, target string) bool {
+	for _, shot := range state.Shots {
+		if shot.ID == target {
+			return shot.Continuity == "scene_tail" || (shot.Continuity == "" && p.Settings.VideoContinuity == "scene_tail")
+		}
+	}
+	return false
+}
+
 // Scene identity comes from the confirmed scene asset, not similarity of prose.
 func narrationPreviousShot(state NarrationState, target string) *narration.Shot {
 	scenes := map[string]bool{}
@@ -90,6 +100,9 @@ func narrationPreviousShot(state NarrationState, target string) *narration.Shot 
 	}
 	for i, shot := range state.Shots {
 		if shot.ID == target && i > 0 {
+			if shot.Continuity == "restart" {
+				return nil
+			}
 			prev := state.Shots[i-1]
 			if scene(shot) != "" && scene(shot) == scene(prev) && prev.EndMs == shot.StartMs {
 				return &prev
@@ -125,7 +138,7 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 	profile, err := s.dramaVideoProfile(DramaModelChoice{LogicalModelID: req.LogicalModelID, ChannelID: stringValue(config["channelId"]), ModelKey: req.Model})
 	if err != nil {
 		// Without a declared profile, normal task admission remains authoritative.
-		if p.Settings.VideoContinuity != "scene_tail" && p.Settings.VideoResolution == "" && p.Settings.ReferenceLimit == 0 {
+		if !narrationUsesContinuation(p, state, req.TargetID) && p.Settings.VideoResolution == "" && p.Settings.ReferenceLimit == 0 {
 			return "", refs, nil
 		}
 		return "", nil, err
@@ -141,7 +154,7 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 	if len(refs) > 0 {
 		operation = "reference_to_video"
 	}
-	if p.Settings.VideoContinuity == "scene_tail" {
+	if narrationUsesContinuation(p, state, req.TargetID) {
 		if prev := narrationPreviousShot(state, req.TargetID); prev != nil {
 			if prev.ResourceID == "" {
 				if !req.Preview {
@@ -157,12 +170,17 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 			if err != nil {
 				return "", nil, narrationTailFrameError(err)
 			}
-			operation = profile.tailFrameOperation(false)
+			operation = profile.tailFrameOperation(len(refs) > 0 && profile.video.maxImagesFor("reference_to_video") > 1)
 			role := "first_frame"
-			if operation == "reference_to_video" {
+			if operation == "reference_to_video" && profile.tailFrameMode() == protocol.DramaTailFrameReference {
 				role = "reference_image"
 			}
-			refs = []any{map[string]any{"id": "continuation", "role": role, "storageKey": "resource:" + frame, "type": "image/png", "mimeType": "image/png"}}
+			tail := map[string]any{"id": "continuation", "role": role, "storageKey": "resource:" + frame, "type": "image/png", "mimeType": "image/png"}
+			if operation == "reference_to_video" {
+				refs = append([]any{tail}, refs...)
+			} else {
+				refs = []any{tail}
+			}
 			config["narrationPredecessor"] = narrationJSON(prev)
 		}
 	}
@@ -176,17 +194,20 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 		capacity = p.Settings.ReferenceLimit
 	}
 	config["narrationReferenceCapacity"] = capacity
-	if max > 0 && len(refs) > max {
-		refs = refs[:max]
+	if capacity > 0 && len(refs) > capacity {
+		refs = refs[:capacity]
 	}
 	return operation, refs, nil
 }
 
-func invalidateNarrationContinuations(before NarrationState, after *NarrationState) {
+func invalidateNarrationContinuations(before NarrationState, after *NarrationState, projects ...*model.NarrationProject) {
 	for i := range after.Shots {
+		if len(projects) > 0 && !narrationUsesContinuation(projects[0], before, after.Shots[i].ID) && !narrationUsesContinuation(projects[0], *after, after.Shots[i].ID) {
+			continue
+		}
 		old := narrationPreviousShot(before, after.Shots[i].ID)
 		next := narrationPreviousShot(*after, after.Shots[i].ID)
-		if old != nil && narrationJSON(old) != narrationJSON(next) {
+		if (old != nil || next != nil) && narrationJSON(old) != narrationJSON(next) {
 			after.Shots[i].ResourceID = ""
 			after.Shots[i].SourceInMs = 0
 			after.SampleApproved = false

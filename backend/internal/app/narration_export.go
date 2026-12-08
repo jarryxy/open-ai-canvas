@@ -70,6 +70,8 @@ type narrationPackageEpisode struct {
 	Assets   []narrationPackageAsset `json:"assets"`
 	Shots    []narrationPackageShot  `json:"shots"`
 	Audio    string                  `json:"audio,omitempty"`
+	Cut      map[string]any          `json:"cut,omitempty"`
+	CutMedia map[string]string       `json:"cutMedia,omitempty"`
 }
 
 type narrationPackageManifest struct {
@@ -228,6 +230,43 @@ func (s *Service) PrepareNarrationAssetPackage(user, projectID string, req Narra
 				if err != nil {
 					return nil, err
 				}
+			}
+			item.Cut = state.Cut
+			item.CutMedia = map[string]string{}
+			var walk func(any) error
+			walk = func(value any) error {
+				switch node := value.(type) {
+				case map[string]any:
+					for key, value := range node {
+						if strings.HasSuffix(strings.ToLower(key), "resourceid") {
+							id, _ := value.(string)
+							if id == "" || item.CutMedia[id] != "" {
+								continue
+							}
+							resource, err := s.repo.ResourceForUser(user, id)
+							if err != nil {
+								return narrationError(err)
+							}
+							path, err := s.narrationPackageResource(user, id, resource.Kind, fmt.Sprintf("%s/剪辑素材/%03d", base, len(item.CutMedia)+1), archive)
+							if err != nil {
+								return err
+							}
+							item.CutMedia[id] = path
+						} else if err := walk(value); err != nil {
+							return err
+						}
+					}
+				case []any:
+					for _, item := range node {
+						if err := walk(item); err != nil {
+							return err
+						}
+					}
+				}
+				return nil
+			}
+			if err = walk(state.Cut); err != nil {
+				return nil, err
 			}
 		}
 		if req.Prompts {

@@ -154,8 +154,9 @@ export async function openNarrationAssetPackage(file: Blob): Promise<NarrationAs
     };
 }
 
-function assetKey(asset: Pick<NarrationAsset, "kind" | "name" | "parentId">) {
-    return `${asset.kind}\u0000${asset.parentId ? "look" : "base"}\u0000${asset.name.trim()}`;
+function assetKey(asset: Pick<NarrationAsset, "kind" | "name" | "parentId">, assets: Array<{ id?: string; name: string; parentId?: string; kind: string }>) {
+    const parent = asset.parentId ? assets.find((item) => item.id === asset.parentId && item.kind === "character" && !item.parentId) : undefined;
+    return `${asset.kind}\u0000${asset.parentId ? `look\u0000${parent?.name.trim() || asset.parentId}` : "base"}\u0000${asset.name.trim()}`;
 }
 function countKeys<T>(items: T[], key: (item: T) => string) {
     const counts = new Map<string, number>();
@@ -189,16 +190,27 @@ export function buildNarrationAssetImportPlan(pkg: NarrationAssetPackage, option
             continue;
         }
         const operation: NarrationAssetImportOperation = { number: source.number, detail: target, assets: target.assets.map((asset) => ({ ...asset })), shots: target.shots.map((shot) => ({ ...shot })), images: [], labels: [] };
-        const sourceNames = countKeys(source.assets, assetKey);
-        const targetNames = countKeys(target.assets, assetKey);
+        const sourceNames = countKeys(source.assets, (asset) => assetKey(asset, source.assets));
+        const targetNames = countKeys(target.assets, (asset) => assetKey(asset, target.assets));
         for (const asset of source.assets) {
             if (!options.images && !options.descriptions) break;
-            const name = assetKey(asset);
+            if (asset.parentId) {
+                const parent = source.assets.find((item) => item.id === asset.parentId && item.kind === "character" && !item.parentId);
+                if (
+                    !parent ||
+                    source.assets.filter((item) => item.kind === "character" && !item.parentId && item.name.trim() === parent.name.trim()).length !== 1 ||
+                    target.assets.filter((item) => item.kind === "character" && !item.parentId && item.name.trim() === parent.name.trim()).length !== 1
+                ) {
+                    skipped.push(`${label} · ${asset.name}：所属角色缺失或有重名，未自动匹配造型`);
+                    continue;
+                }
+            }
+            const name = assetKey(asset, source.assets);
             if (sourceNames.get(name) !== 1 || targetNames.get(name) !== 1) {
                 skipped.push(`${label} · ${asset.name}：同类型名称缺失或有重复，未自动匹配`);
                 continue;
             }
-            const destination = operation.assets.find((item) => assetKey(item) === name)!;
+            const destination = operation.assets.find((item) => assetKey(item, operation.assets) === name)!;
             if (destination.locked) {
                 skipped.push(`${label} · ${asset.name}：已锁定，未覆盖设定和参考图`);
                 continue;

@@ -19,6 +19,25 @@ const prepared: NarrationCanvasPreparation = {
 };
 
 describe("narration canvas projection", () => {
+    it("syncs an existing tail-only shot to asset references and readable prompt", () => {
+        const input = { project, data, target: { kind: "shot" as const, id: "s" }, assets: new Map<string, string>(), nodes: [], connections: [] };
+        const first = projectNarrationTarget({ ...input, prepared: { ...prepared, prompt: "old JSON", references: [{ id: "continuation", storageKey: "resource:tail", role: "first_frame" }] } });
+        const old = first.nodes.find((n) => n.type === "video")!;
+        const refreshed = projectNarrationTarget({ ...input, ...first, prepared, refreshReferences: true });
+        const video = syncNarrationNode(
+            refreshed.nodes.find((n) => n.id === old.id)!,
+            prepared,
+            undefined,
+            undefined,
+            "settings",
+            "new",
+        );
+        expect(video.metadata?.composerContent).toBe(prepared.prompt);
+        expect(video.metadata?.videoStartFrameNodeId).toBeUndefined();
+        expect(refreshed.connections).toHaveLength(1);
+        expect(refreshed.nodes.find((n) => n.id === refreshed.connections[0].fromNodeId)?.metadata?.storageKey).toBe("resource:r");
+        expect(video.id).toBe(old.id);
+    });
     it("inherits canonical model and legal duration with silent audio", () => {
         const spec = narrationPreparedMetadata(prepared).generationSpec!;
         expect(spec.modelSelection).toEqual({ kind: "channel", channelId: "ch", modelKey: "m" });

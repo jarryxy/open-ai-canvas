@@ -7,11 +7,15 @@ description: 影策后端核心持久化表与状态边界
 
 ## 文案解说（Schema 123–127）
 
+`state_json.shots[].continuity` 保存镜头衔接覆盖：省略跟随作品，`scene_tail` 同场景续接，`restart` 重新起幅。沿用 JSON 列，无新增表或列。
+
 片场生成段沿用 `state_json.shots` 的视频任务目标；可选 `frames` 保存段内各镜头的原始 ID、SRT 区间、字幕与资产引用、动作和提示词。合并与拆分不改写 SRT。`state_json.videoTakes` 按段 ID 保存服务端登记的视频版本（资源、来源、任务 ID、实长与创建时间）；生成、上传采用及画布采用均保留旧资源，版本记录参与资源删除保护。恢复版本需要归属、内容版本、状态摘要和视频时长校验，不生成新任务。均使用现有 JSON 列，不新增表或列。
 
 段和段内镜头支持 `shotSize`、`camera`、`transition`；这些字段参与生成提示词，修改后已有视频标记为需重新生成。段内插镜划分原镜时间，删镜将时间交给相邻镜头，均保持本段与 SRT 边界。新视频版本另记 `model` 和默认正片时长 `contentDurationMs`，来源区分 `generated`、`uploaded`、`canvas` 与 `existing`；这些也是现有 JSON 列的字段，不新增数据库结构。
 
 段的可选 `referenceAssetIds` 保存手动参考图选择与编号顺序；省略时沿用镜头关联 `assetIds`，空数组表示手动清空。删除保护、合并重映射、素材变更失效和任务输入版本校验均包含手动参考及段内镜头引用。
+
+`narration_episodes.state_json.cut` 扩展独立剪辑设置：`editClips` 保存固定绝对时间槽、源镜头关联、视频资源、取用起点、速度、构图关键帧及淡化；`audioTracks` 保存补充配音／环境声／配乐及资源、源入点、时间线起点、音量和配乐闪避；`overlay` 保存画中画资源与显示范围。原主配音及 `trims` 保持现有含义。剪辑不写回 `shots` 或源 SRT，沿用 JSON 列，不新增关系表。资源引用与历史继续参与删除保护；完整剪辑参与 `renderHash` 和成片过期判断。
 
 版本 127 增加 `narration_projects.assets_json`，保存独立作品资产目录：稳定 ID、类型、分类、别名、所属角色 `parentId`、造型名、独立图像风格、锁定状态、资产版本及参考图历史。各集 `state_json.assets` 是目录的引用快照，镜头通过 `assetIds` 关联；目录和所有引用快照在同一事务更新。已有单集资产首次读取目录时登记，同 ID 的独立旧资产分别保留，不按名称自动合并。
 

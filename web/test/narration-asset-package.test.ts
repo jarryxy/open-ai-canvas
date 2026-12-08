@@ -41,6 +41,26 @@ function pkg(source = manifest()): NarrationAssetPackage {
 const options = { images: true, descriptions: true, prompts: true };
 
 describe("narration asset package boundaries", () => {
+    test("matches same-named looks by their parent character across different IDs", () => {
+        const source = manifest();
+        source.episodes[0].assets = [
+            { id: "source-a", kind: "character", name: "甲" },
+            { id: "source-b", kind: "character", name: "乙" },
+            { id: "source-look-a", kind: "character", parentId: "source-a", name: "婚服", description: "甲的红衣" },
+            { id: "source-look-b", kind: "character", parentId: "source-b", name: "婚服", description: "乙的白衣" },
+        ];
+        const target = detail();
+        target.assets = source.episodes[0].assets.map((asset) => ({ ...asset, id: asset.id!.replace("source", "target"), parentId: asset.parentId?.replace("source", "target"), description: "原设定", imagePrompt: "" }));
+        const plan = buildNarrationAssetImportPlan(pkg(source), { images: false, descriptions: true, prompts: false }, [{ number: 1, detail: target }]);
+        expect(plan.operations).toHaveLength(1);
+        expect(plan.operations[0].assets.find((asset) => asset.id === "target-look-a")?.description).toBe("甲的红衣");
+        expect(plan.operations[0].assets.find((asset) => asset.id === "target-look-b")?.description).toBe("乙的白衣");
+        source.episodes[0].assets = source.episodes[0].assets.filter((asset) => asset.id !== "source-look-b");
+        target.assets = target.assets.filter((asset) => asset.id !== "target-look-a");
+        const mismatch = buildNarrationAssetImportPlan(pkg(source), { images: false, descriptions: true, prompts: false }, [{ number: 1, detail: target }]);
+        expect(mismatch.operations).toHaveLength(0);
+        expect(mismatch.skipped.join(" ")).toContain("婚服");
+    });
     test("locked assets are skipped and shared project assets are imported only once", () => {
         const target = detail();
         target.assets[0].locked = true;

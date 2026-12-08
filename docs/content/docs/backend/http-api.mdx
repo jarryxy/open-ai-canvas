@@ -7,6 +7,12 @@ description: 信封、错误码与 OpenAPI
 
 ## 文案解说
 
+镜头 `continuity` 可省略以跟随作品，或设为 `scene_tail`（相邻同场景续接）、`restart`（重新起幅）。准备与生成、自动调度遵循同一选择。多图续接按模型能力保留尾帧及资产图片，尾帧排第一，总数受模型与作品参考图上限约束；单首帧模式仅发送尾帧。资产提示文字只包含名称、资产标识与描述，不序列化资源、任务和历史版本。已有画布通过“同步提示词与设置”更新提示词和参考连线。
+
+资产提取的文本结果使用扁平 `assets`：基础角色为 `kind: "character"`，额外妆造同为 `character`，通过 `parentId` 关联本体，`name/lookName` 为造型名，`description` 为完整外观及适用剧情。自动提取不保存模型返回的 `imagePrompt`，参考图生成按作品模板编排；用户手动提示词保持优先。每人最多 6 套额外妆造，按所属角色与名称归并，同外观复用，已有设定、锁定与图片不覆盖。临时 ID 归并后同步重映射引用。
+
+分镜文本结果可补充属于本集已有角色的新造型，不能新增角色本体、场景或道具；新增造型必须有外观描述。`shots[].assetIds` 和 `frames[].assetIds` 选择实际出镜造型，同一镜头不能同时选择一个人的多套造型，本体与其造型同时返回时采用造型。多镜头段保留各帧实际出镜造型集合，SRT 时间合同不变。造型参考图使用角色本体作为身份参考，模板中的角色名称取本体姓名。资产包导入按所属人物与造型名匹配，歧义项跳过。
+
 作品暂停时，单镜头任务接口仍允许带非空 `targetId` 的 `video` 和 `prompts` 手动请求；仅生成指定镜头的视频或提示词，作品保持暂停，不放行其他镜头。自动调度的任务提交仍在事务内校验暂停状态，防止暂停后继续派发。整集及批量制作仍使用原有继续制作和放行流程。
 
 - 作品列表同时返回 `episodeCount`（总集数）、`doneCount`（已保存且未过期、无需复核的成片集数）、`spentMicrocredits`（已结算实收）与 `heldMicrocredits`（尚未结算的冻结额）。费用包括作品所有历史制作任务和当前关联精修画布的任务，同一任务重复绑定只统计一次；校验作品、任务、画布及订单的用户归属。已退回订单不计入，读取失败返回错误，不降级为零消耗。卡片按短剧相同格式显示实收积分及最多 20 格成片进度。
@@ -84,6 +90,14 @@ description: 信封、错误码与 OpenAPI
 小影通过 `kind=narration` 绑定作品／集／镜头身份，独立工具为 `narration_studio_read`、`narration_model_list`、`narration_open_view`、`narration_shot_update` 和 `narration_settings_update`。写工具走公共审批和最终版本校验，不能修改 SRT 正文或时间码，不借用短剧对象身份。
 
 成片保存先通过公共资源上传取得视频资源 ID，再调用 `final`。集详情提供 `renderHash`、`final`（资源 ID、合成输入摘要和保存时间）及 `finalStale`。请求的摘要必须来自生成预览时的集详情，剪辑设置 `cut` 为该预览实际使用的设置。服务端核对素材归属、MP4 类型、就绪状态、时长及字幕复核状态；合成输入变化返回 HTTP 409 和 `narration_render_conflict`。项目版本与集状态联合检查，保存剪辑及成片绑定不会推进分镜输入版本；同一结果可幂等重试。字幕、镜头、参考素材、剪辑或画幅／转场设置变化后，已保存的成片保留并标记为过期。
+
+`cut.editClips` 保存独立剪辑时间槽，包含 `id/shotId/startMs/endMs/resourceId/sourceInMs/sourceDurationMs/speed/framing/framingKeys/fadeInMs/fadeOutMs`；`audioTracks` 保存补充音轨，`overlay` 保存画中画。PATCH 校验连续覆盖 SRT、资源归属／类型、合法速度和构图；草稿允许空画面槽，成片保存拒绝空槽。实际媒体时长优先使用服务端资源记录，配音越界不能静默截断。新增媒体引用参与已有资源删除保护，资产包导出包含剪辑设置和资源映射，不自动覆盖导入目标集的剪辑。
+
+`POST /api/narration/episodes/:episodeId/jianying-draft/preview` 接收 `{ draftRoot, captions }`，由后端校验集归属、SRT 复核状态、分镜连续性、资源归属与视频首字节可读性，返回分镜清单、可用／缺失／旧版数量、媒体大小、字幕数量和 `revision` 指纹。
+
+分镜清单的 `sourceDurationMs` 表示本次校验使用的素材时长，`durationEstimated` 标识是否为估算。优先使用资源实测时长；缺失时仅对生成视频查找同用户、成功任务、匹配输出资源及同次上游请求的成功创建记录，使用其中唯一的 `video_seconds` 估算。上传视频、关联不匹配或记录冲突不会回退；实测不足与缺少可信时长分别返回具体原因。估算会在清单和导入说明中提示，并参与下载复检指纹，不回写资源实测时长，也不改变 SRT 时间槽。
+
+`POST /api/narration/episodes/:episodeId/jianying-draft` 使用浏览器表单提交 `draftRoot/captions/revision/allowStale`，后端重新预检并核对指纹；清单变化返回 409，缺段或未确认旧版返回 400，成功流式输出 ZIP。原视频不经过浏览器抓取、编码或内存打包，草稿参数保留素材入点和原 SRT 时间并关闭原声。关闭导出面板不取消浏览器附件下载。两接口请求上限均为 16 KiB，`draftRoot` 只在 POST 正文传递并写入草稿素材路径，不访问用户电脑、不保存目录配置。旧 `jianying-metadata` 接口已移除。
 
 集详情的 `tasks[].billing` 复用通用任务计费摘要，包含冻结额、实收、退回额与订单状态；无计费订单时为 `null`。只按当前账号批量读取关联订单，读取失败返回错误，不能显示为零花费。队列累计已用仅统计已结算的 `chargedMicrocredits`，冻结额单独展示，已退回订单不计入已用或冻结。
 

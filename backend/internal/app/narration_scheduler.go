@@ -272,7 +272,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			if (candidate.kind == "image" || candidate.kind == "video") && !narrationMediaAllowed(p, d, candidate.kind) {
 				continue
 			}
-			if candidate.kind == "video" && p.Settings.VideoContinuity == "scene_tail" {
+			if candidate.kind == "video" && narrationUsesContinuation(p, d.NarrationState, candidate.target) {
 				if prev := narrationPreviousShot(d.NarrationState, candidate.target); prev != nil && prev.ResourceID == "" {
 					continue
 				}
@@ -364,7 +364,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 		if !job.Regenerate && (job.Kind == "image" || job.Kind == "video") && !narrationMediaAllowed(latestProject, d, job.Kind) {
 			continue
 		}
-		if job.Kind == "video" && latestProject.Settings.VideoContinuity == "scene_tail" {
+		if job.Kind == "video" && narrationUsesContinuation(latestProject, d.NarrationState, job.TargetID) {
 			if prev := narrationPreviousShot(d.NarrationState, job.TargetID); prev != nil && prev.ResourceID == "" {
 				continue
 			}

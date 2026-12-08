@@ -1,6 +1,21 @@
-export type NarrationClip = { id: string; url: string; startMs: number; endMs: number; title: string; sceneId?: string };
+import type { CutFraming, CutFramingKey } from "@/lib/drama/episode-cut";
+
+export type NarrationClip = { id: string; url: string; startMs: number; endMs: number; title: string; sceneId?: string; resourceId?: string; sourceInMs?: number; sourceDurationMs?: number; stale?: boolean };
+export type NarrationEditClip = Omit<NarrationClip, "url"> & { shotId?: string; speed?: number; framing?: CutFraming; framingKeys?: CutFramingKey[]; fadeInMs?: number; fadeOutMs?: number };
+export type NarrationAudioTrack = { id: string; audioResourceId: string; name: string; durationMs: number; role: "voice" | "ambience" | "music"; startMs: number; sourceInMs: number; volume: number; fadeMs?: number; duckVoice?: boolean };
+export type NarrationOverlay = { videoResourceId: string; name: string; sourceDurationMs: number; startMs: number; durationMs: number; corner: "tl" | "tr" | "bl" | "br"; scale: number };
 export type NarrationCue = { id: string; startMs: number; endMs: number; text: string };
-export type NarrationCutDraft = { trims: Record<string, number>; audio?: Blob; audioName?: string; audioOffsetMs: number; volume: number; captions: boolean };
+export type NarrationCutDraft = {
+    trims: Record<string, number>;
+    audio?: Blob;
+    audioName?: string;
+    audioOffsetMs: number;
+    volume: number;
+    captions: boolean;
+    editClips?: NarrationEditClip[];
+    audioTracks?: NarrationAudioTrack[];
+    overlay?: NarrationOverlay | null;
+};
 export type NarrationCutSettings = Omit<NarrationCutDraft, "audio"> & { audioResourceId?: string };
 
 export function validateNarrationTimeline(clips: NarrationClip[], durationMs: number) {

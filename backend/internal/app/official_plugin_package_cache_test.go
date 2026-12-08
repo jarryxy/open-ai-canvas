@@ -129,7 +129,7 @@ func TestOfficialPluginInspectionConcurrentCallersRemainIsolated(t *testing.T) {
 	group.Wait()
 }
 
-func TestOfficialPluginPackageCacheLinksSourceAndReusesDestination(t *testing.T) {
+func TestOfficialPluginPackageCacheIsolatesSourceAndReusesDestination(t *testing.T) {
 	data := officialCacheTestPackage(t, "Original", []byte("provider"))
 	source := writeOfficialCacheTestSource(t, data)
 	pkg, err := inspectOfficialPluginPackage(source)
@@ -144,8 +144,8 @@ func TestOfficialPluginPackageCacheLinksSourceAndReusesDestination(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !os.SameFile(pkg.source, linked) {
-		t.Fatal("same-filesystem cache did not reuse the inspected source")
+	if os.SameFile(pkg.source, linked) {
+		t.Fatal("cache must not share mutable source bytes")
 	}
 	actual, err := os.ReadFile(target)
 	if err != nil || !bytes.Equal(actual, data) {
@@ -158,9 +158,16 @@ func TestOfficialPluginPackageCacheLinksSourceAndReusesDestination(t *testing.T)
 	if err != nil || !os.SameFile(linked, again) {
 		t.Fatalf("existing content-addressed package was unnecessarily replaced: %v", err)
 	}
+	if err := os.WriteFile(source, []byte("changed source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	actual, err = os.ReadFile(target)
+	if err != nil || !bytes.Equal(actual, data) {
+		t.Fatalf("source update corrupted historical package: %v", err)
+	}
 }
 
-func TestOfficialPluginPackageCacheCopiesAndVerifiesWhenLinkUnavailable(t *testing.T) {
+func TestOfficialPluginPackageCacheRepairsIncompleteCopy(t *testing.T) {
 	data := officialCacheTestPackage(t, "Original", bytes.Repeat([]byte("provider"), 1024))
 	source := writeOfficialCacheTestSource(t, data)
 	pkg, err := inspectOfficialPluginPackage(source)
@@ -168,7 +175,7 @@ func TestOfficialPluginPackageCacheCopiesAndVerifiesWhenLinkUnavailable(t *testi
 		t.Fatal(err)
 	}
 	target := filepath.Join(t.TempDir(), pkg.hash+".yingce-plugin")
-	// 错误大小的现有文件使硬链接返回 EEXIST，确定性覆盖与跨文件系统相同的复制分支。
+	// 未完成的缓存必须经摘要校验后原子替换。
 	if err := os.WriteFile(target, []byte("incomplete"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -182,6 +189,29 @@ func TestOfficialPluginPackageCacheCopiesAndVerifiesWhenLinkUnavailable(t *testi
 	copied, err := os.Stat(target)
 	if err != nil || os.SameFile(pkg.source, copied) || copied.Mode().Perm() != 0o600 {
 		t.Fatalf("copy did not publish an independent private file: %v", err)
+	}
+}
+
+func TestOfficialPluginPackageCacheDetachesExistingHardLink(t *testing.T) {
+	data := officialCacheTestPackage(t, "Original", []byte("provider"))
+	source := writeOfficialCacheTestSource(t, data)
+	pkg, err := inspectOfficialPluginPackage(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(filepath.Dir(source), pkg.hash+".yingce-plugin")
+	if err := os.Link(source, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := cachePluginPackage(target, pkg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("changed source"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	actual, err := os.ReadFile(target)
+	if err != nil || !bytes.Equal(actual, data) {
+		t.Fatalf("existing hard link was not detached: %v", err)
 	}
 }
 

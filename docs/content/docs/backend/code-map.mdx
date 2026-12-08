@@ -7,6 +7,8 @@ description: 从产品功能快速定位主要代码入口
 
 ## 文案解说
 
+成片页 `narration-cut.tsx` 协调本集剪辑、用户隔离的本机草稿、服务端保存和导出；`narration-cut-tools.tsx`、`narration-cut-timeline.tsx`、`narration-cut-filmstrip.tsx` 提供属性、固定时间槽和缩略图。`lib/narration/cut-editor.ts` 保证精剪不移动 SRT 与配音，`lib/narration/render.ts` 保留独立合成规则并复用构图、画中画定位和混音函数。`services/narration-cut-export.ts` 复用 Timeline 工程格式，`app/narration_jianying_export.go` 独立处理服务端预检、指纹复检与剪映草稿适配，`handler/narration_export.go` 和 `app/narration_export.go` 输出流式 ZIP，前端 `services/api/narration-jianying.ts` 与 `services/narration-jianying-download.ts` 负责检查请求及浏览器表单下载；`app/narration_cut.go` 统一剪辑时间、资源归属及完整性校验。短剧页面、状态与业务逻辑保持原有实现。
+
 片场入口 `narration-studio-view.tsx` 负责生成段卡片与编辑器，`narration-video-controls.tsx` 展示本次模型、实际请求、报价匹配和单段重写；`lib/narration/segments.ts` 保留 SRT 区间完成合并／拆段。`app/narration_studio.go` 复用生成准备并维护视频历史与恢复，`narration.go` 在保存及任务采用时登记版本；画布查询参数 `narrationShot` 定向投送本段。
 
 作品资产入口为 `pages/narration/narration-project-assets.tsx`，列表与编辑为 `narration-assets.tsx`，素材库和作品关联为 `narration-asset-picker.tsx`；`narration-asset-audit.tsx` 按需读取分集，`lib/narration/asset-usage.ts` 汇总段、手动参考和逐镜配置。资产页复用短剧布局样式与风格选择器，数据继续走独立解说 API。`app/narration_assets.go` 编排资产 CRUD、显式采用、跨作品复制、引用查询和批量生成；`narration_asset_prompt.go` 统一提示词预览与生图正文；`internal/narration/assets.go` 定义锁定、造型数量与参考图版本规则；`repository/narration_assets.go` 原子同步作品目录和分集引用快照，删除造型时将引用恢复到本体。`cloud_agent_narration_assets.go` 将 Agent 审批写入连接到相同服务入口。

@@ -45,7 +45,7 @@ export type NarrationAsset = {
 };
 export type NarrationAssetView = NarrationAsset & { usage: { episodeId: string; episodeTitle: string; shotId: string; stale: boolean }[]; episodeId: string; status: "draft" | "ready" | "busy" | "pending" | "failed"; error?: string };
 export type NarrationFrame = { id: string; startMs: number; endMs: number; cueIds: string[]; action: string; imagePrompt: string; videoPrompt: string; assetIds: string[]; shotSize?: string; camera?: string; transition?: string };
-export type NarrationShot = NarrationFrame & { frames?: NarrationFrame[]; referenceAssetIds?: string[]; resourceId?: string; sourceInMs?: number; assetsStale?: boolean };
+export type NarrationShot = NarrationFrame & { continuity?: "scene_tail" | "restart"; frames?: NarrationFrame[]; referenceAssetIds?: string[]; resourceId?: string; sourceInMs?: number; assetsStale?: boolean };
 export type NarrationVideoTake = { id: string; resourceId: string; source: string; taskId?: string; durationMs: number; contentDurationMs?: number; model?: string; createdAt: string };
 export type NarrationTask = { id: string; episodeId: string; kind: string; revision: number; targetId?: string; taskId: string; applied: boolean; applyError?: string; task?: GenerationTask; billing: NonNullable<GenerationTask["billing"]> | null };
 export type NarrationFinal = { resourceId: string; renderHash: string; savedAt: string };

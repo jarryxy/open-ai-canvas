@@ -10,6 +10,7 @@
     padding: var(--space-3);
     color: var(--foreground);
     container-type: inline-size;
+    overflow: auto;
 }
 .narration-cut :is(button, input[type="range"]):focus-visible {
     outline: 2px solid var(--ring);
@@ -35,10 +36,10 @@
 }
 .narration-cut-workbody {
     flex: 1;
-    min-height: 0;
+    min-height: 660px;
     display: grid;
     grid-template-columns: minmax(0, 1fr) clamp(260px, 28%, 350px);
-    grid-template-rows: minmax(180px, 1fr) auto;
+    grid-template-rows: minmax(300px, 1fr) auto;
     grid-template-areas: "viewer inspector" "timeline timeline";
     gap: var(--space-3);
 }
@@ -159,9 +160,12 @@
     background: var(--surface);
 }
 .narration-cut-panel-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     flex: none;
     padding: var(--space-2);
     border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
 }
 .narration-cut-panel-tabs button,
 .narration-cut-mobile-dock button {
@@ -177,6 +181,7 @@
     font-size: var(--fs-caption);
     padding: var(--space-2);
     cursor: pointer;
+    white-space: nowrap;
 }
 .narration-cut-panel-tabs button[aria-pressed="true"],
 .narration-cut-mobile-dock button[aria-pressed="true"] {
@@ -276,7 +281,100 @@
 }
 .narration-cut-track-scroll {
     overflow: auto;
+    max-height: 280px;
     padding: var(--space-2) var(--space-3) var(--space-3);
+}
+.narration-cut-multitrack {
+    grid-template-rows: 32px 60px;
+    grid-auto-rows: 36px;
+}
+.narration-cut .narration-cut-boundary {
+    position: absolute;
+    top: 0;
+    width: 10px;
+    height: 100%;
+    transform: translateX(-50%);
+    z-index: 3;
+    border: 0;
+    padding: 0;
+    background: transparent;
+    cursor: ew-resize;
+    touch-action: none;
+}
+.narration-cut .narration-cut-boundary:hover,
+.narration-cut .narration-cut-boundary:focus-visible {
+    background: var(--workspace-accent-soft);
+}
+.narration-cut-key-lane > button {
+    width: 22px;
+    transform: translateX(-50%);
+}
+.narration-cut .cut-filmstrip {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    opacity: 0.4;
+    pointer-events: none;
+}
+.narration-cut .cut-filmstrip img {
+    width: 25%;
+    height: 100%;
+    object-fit: cover;
+}
+.narration-cut-picture-lane strong,
+.narration-cut-picture-lane small {
+    position: relative;
+}
+.narration-cut .cut-wave {
+    width: 100%;
+    height: 16px;
+}
+.narration-cut-audio-lane {
+    overflow: hidden;
+}
+.narration-cut > .cut-original {
+    flex: none;
+}
+.narration-cut .cut-music-fields {
+    display: grid;
+    gap: var(--space-2);
+    padding-block: var(--space-2);
+    border-bottom: 1px solid var(--border);
+}
+.narration-cut .cut-fields {
+    display: grid;
+    gap: var(--space-3);
+}
+.narration-cut .cut-control-heading,
+.narration-cut .cut-key-tools,
+.narration-cut .cut-choices {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+.narration-cut .cut-control-heading svg {
+    width: 16px;
+    height: 16px;
+}
+.narration-cut .cut-choices button {
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--control-radius);
+}
+.narration-cut .cut-choices button[aria-pressed="true"] {
+    background: var(--workspace-accent-soft);
+}
+.narration-cut .cut-trim {
+    display: flex;
+    gap: var(--space-2);
+}
+.narration-cut .cut-trim > label {
+    min-width: 0;
+    flex: 1;
+}
+.narration-cut .cut-trim .ant-input-number {
+    width: 100%;
 }
 .narration-cut-tracks {
     display: grid;
@@ -423,6 +521,19 @@
     display: none;
 }
 @container (max-width: 760px) {
+    .narration-cut .cut-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+        gap: var(--space-2);
+    }
+    .narration-cut .cut-heading {
+        flex: none;
+        width: 100%;
+    }
+    .narration-cut .cut-toolbar > .cut-actions {
+        flex-wrap: wrap;
+        justify-content: flex-start;
+    }
     .narration-cut-workbody {
         grid-template-columns: minmax(0, 1fr);
         grid-template-rows: minmax(200px, 1fr) auto minmax(210px, 0.8fr);
@@ -464,6 +575,6 @@
         overflow: auto;
     }
     .narration-cut-workbody {
-        min-height: 530px;
+        min-height: 660px;
     }
 }

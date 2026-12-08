@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Film } from "lucide-react";
 import { resourceFileUrl } from "@/services/api/resources";
+import { cutFramingAt, cutTransform, overlayPosition, type CutFraming } from "@/lib/drama/episode-cut";
+import { musicFadeLength } from "@/lib/drama/cut-audio";
+import { narrationMediaClip } from "@/lib/narration/cut-editor";
+import type { NarrationAudioTrack, NarrationEditClip } from "@/lib/narration/cut";
 import type { NarrationClip, NarrationCutSettings } from "@/lib/narration/cut";
 
 export default function NarrationCutPreview({
@@ -15,8 +19,14 @@ export default function NarrationCutPreview({
     onTime,
     onError,
     onAudioDuration,
+    editClip,
+    framingPreview,
+    durationMs,
 }: {
     clip?: NarrationClip;
+    editClip?: NarrationEditClip;
+    framingPreview?: CutFraming | null;
+    durationMs?: number;
     position: number;
     seekSerial: number;
     playing: boolean;
@@ -37,7 +47,28 @@ export default function NarrationCutPreview({
     callbacks.current = { onTime, onError, onAudioDuration };
     const [size, setSize] = useState({ width: 0, height: 0 });
     const [readyMediaKey, setReadyMediaKey] = useState("");
-    const trim = settings.trims[clip?.id || ""] ?? 0;
+    const trim = editClip?.sourceInMs ?? settings.trims[clip?.id || ""] ?? clip?.sourceInMs ?? 0;
+    const speed = editClip?.speed ?? 1;
+    const mediaClip = editClip ? narrationMediaClip(editClip) : undefined;
+    const framing = framingPreview ?? (mediaClip ? cutFramingAt(mediaClip, trim + Math.max(0, position - (clip?.startMs ?? 0)) * speed) : { scale: 1, panX: 0, panY: 0 });
+    const transform = cutTransform(framing);
+    const effectiveTransition = transition;
+    const overlay = settings.overlay;
+    const inset = useRef<HTMLVideoElement>(null);
+    const insetPosition = overlay ? overlayPosition({ ...overlay, asset: { id: overlay.videoResourceId, origin: "episode", name: overlay.name, durationMs: overlay.sourceDurationMs } }) : undefined;
+    useEffect(() => {
+        const video = inset.current;
+        if (!video || !overlay) return;
+        const time = (position - overlay.startMs) / 1000;
+        const sync = () => {
+            if (Math.abs(video.currentTime - Math.max(0, time)) > 0.12 || !playing) video.currentTime = Math.max(0, time);
+            if (playing && time >= 0 && time < overlay.durationMs / 1000) void video.play().catch(() => onError("画中画预览失败"));
+            else video.pause();
+        };
+        if (video.readyState >= 1) sync();
+        else video.addEventListener("loadedmetadata", sync, { once: true });
+        return () => video.removeEventListener("loadedmetadata", sync);
+    }, [overlay, position, playing, seekSerial]);
     const ratio = aspectRatio === "16:9" ? 16 / 9 : aspectRatio === "1:1" ? 1 : 9 / 16;
     const width = Math.min(size.width, size.height * ratio);
     const audioSrc = settings.audioResourceId ? resourceFileUrl(settings.audioResourceId) : undefined;
@@ -67,7 +98,8 @@ export default function NarrationCutPreview({
         let live = true;
         function sync() {
             if (!element || !clip || !live) return;
-            const target = (trim + Math.max(0, clock.current - clip.startMs)) / 1000;
+            element.playbackRate = speed;
+            const target = (trim + Math.max(0, clock.current - clip.startMs) * speed) / 1000;
             if (Math.abs(element.currentTime - target) > 0.002) element.currentTime = target;
             if (playing)
                 void element.play().catch((reason) => {
@@ -82,7 +114,7 @@ export default function NarrationCutPreview({
             element.pause();
             element.removeEventListener("loadedmetadata", sync);
         };
-    }, [clip?.id, clip?.url, clip?.startMs, trim, playing, seekSerial]);
+    }, [clip?.id, clip?.url, clip?.startMs, trim, speed, playing, seekSerial]);
 
     useEffect(() => {
         if (!playing || !clip?.url) return;
@@ -91,7 +123,7 @@ export default function NarrationCutPreview({
             const element = video.current;
             if (!element) return;
             if (element.readyState >= 2 && !element.seeking) {
-                const time = clip.startMs + element.currentTime * 1000 - trim;
+                const time = clip.startMs + (element.currentTime * 1000 - trim) / speed;
                 if (time >= clip.endMs - 10) {
                     element.pause();
                     callbacks.current.onTime(clip.endMs);
@@ -106,7 +138,7 @@ export default function NarrationCutPreview({
         };
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
-    }, [clip?.id, clip?.url, clip?.startMs, clip?.endMs, trim, playing, seekSerial]);
+    }, [clip?.id, clip?.url, clip?.startMs, clip?.endMs, trim, speed, playing, seekSerial]);
 
     useEffect(() => {
         const element = audio.current;
@@ -153,6 +185,7 @@ export default function NarrationCutPreview({
                         playsInline
                         preload="metadata"
                         src={clip.url}
+                        style={{ transform: `translate(${transform.x}%, ${transform.y}%) scale(${transform.scale})` }}
                         aria-label={`${clip.title}画面预览`}
                         onLoadStart={pauseAudio}
                         onWaiting={pauseAudio}
@@ -168,7 +201,7 @@ export default function NarrationCutPreview({
                         }}
                         onEnded={(event) => {
                             pauseAudio();
-                            if (event.currentTarget.duration * 1000 + 50 < trim + clip.endMs - clip.startMs) callbacks.current.onError(`「${clip.title}」素材时长不足，请调整取用起点或重新生成。`);
+                            if (event.currentTarget.duration * 1000 + 50 < trim + (clip.endMs - clip.startMs) * speed) callbacks.current.onError(`「${clip.title}」素材时长不足，请调整取用起点或重新生成。`);
                             else callbacks.current.onTime(clip.endMs);
                         }}
                     />
@@ -179,14 +212,66 @@ export default function NarrationCutPreview({
                         <span>在片场完成镜头后开始剪辑</span>
                     </div>
                 )}
-                {clip?.url && transition && <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", background: transition.color, opacity: transition.opacity }} />}
+                {clip?.url && effectiveTransition && <div aria-hidden style={{ position: "absolute", inset: 0, pointerEvents: "none", background: effectiveTransition.color, opacity: effectiveTransition.opacity }} />}
                 {clip?.url && caption ? (
                     <div className="narration-cut-preview-caption" style={{ fontSize: width ? width / 24 : undefined }}>
                         {caption}
                     </div>
                 ) : null}
+                {overlay && insetPosition && position >= overlay.startMs && position < overlay.startMs + overlay.durationMs && (
+                    <video
+                        ref={inset}
+                        muted
+                        playsInline
+                        src={resourceFileUrl(overlay.videoResourceId)}
+                        aria-label="画中画预览"
+                        style={{ position: "absolute", left: `${insetPosition.x * 100}%`, top: `${insetPosition.y * 100}%`, width: `${overlay.scale * 100}%`, height: `${overlay.scale * 100}%` }}
+                        onError={() => onError("无法读取画中画视频")}
+                    />
+                )}
             </div>
+            {(settings.audioTracks ?? []).map((track) => (
+                <NarrationTrackAudio key={track.id} track={track} position={position} playing={playing && readyMediaKey === mediaKey} durationMs={durationMs} onError={onError} />
+            ))}
             {audioSrc && <audio ref={audio} src={audioSrc} preload="metadata" onLoadedMetadata={(event) => callbacks.current.onAudioDuration(event.currentTarget.duration * 1000)} onError={() => callbacks.current.onError("无法读取外部配音文件。")} />}
         </div>
     );
+}
+
+function NarrationTrackAudio({ track, position, playing, durationMs, onError }: { track: NarrationAudioTrack; position: number; playing: boolean; durationMs?: number; onError: (message: string) => void }) {
+    const ref = useRef<HTMLAudioElement>(null);
+    useEffect(() => {
+        const audio = ref.current;
+        if (!audio) return;
+        let live = true;
+        const sync = () => {
+            if (!live) return;
+            const offset = position - track.startMs,
+                time = (offset + track.sourceInMs) / 1000;
+            const length = Math.min(track.durationMs - track.sourceInMs, (durationMs ?? Infinity) - track.startMs);
+            const fade = track.role === "music" ? musicFadeLength(track.fadeMs, length) : 0;
+            audio.volume = Math.max(0, Math.min(1, track.volume * (fade ? Math.min(1, offset / fade, (length - offset) / fade) : 1)));
+            if (offset < 0 || offset >= length) {
+                audio.pause();
+                return;
+            }
+            if (!playing || Math.abs(audio.currentTime - time) > 0.12) audio.currentTime = time;
+            if (playing && audio.paused)
+                void audio.play().catch(() => {
+                    if (live) onError(`无法播放「${track.name}」`);
+                });
+            else if (!playing) audio.pause();
+        };
+        if (audio.readyState >= 1) sync();
+        else audio.addEventListener("loadedmetadata", sync, { once: true });
+        return () => {
+            live = false;
+            audio.removeEventListener("loadedmetadata", sync);
+        };
+    }, [track, position, playing, durationMs]);
+    useEffect(() => {
+        const audio = ref.current;
+        return () => audio?.pause();
+    }, []);
+    return <audio ref={ref} preload="metadata" src={resourceFileUrl(track.audioResourceId)} onError={() => onError(`无法读取「${track.name}」`)} />;
 }

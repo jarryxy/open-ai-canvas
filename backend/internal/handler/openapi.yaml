@@ -1367,6 +1367,58 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/jianying-draft/preview:
+    parameters:
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 预检文案解说分镜剪映草稿
+      description: 后端校验集归属、SRT 复核状态、视频资源与首字节可读性，返回分镜清单和 revision 指纹。segments 中 sourceDurationMs 为校验时长，durationEstimated 标识是否按匹配的成功生成记录估算；资源实测时长优先，估算不回写资源且参与下载复检。请求最多 16 KiB，不生成 ZIP，不保存本机目录。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [draftRoot, captions]
+              properties:
+                draftRoot: { type: string, maxLength: 400 }
+                captions: { type: boolean }
+      responses:
+        "200": { description: 业务信封 data 含 draftRoot、revision、totalSegments、availableSegments、missingSegments、staleSegments、durationMs、mediaBytes、captionCount、segments 和 warnings }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/jianying-draft:
+    parameters:
+      - { in: path, name: episodeId, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 复检并流式下载文案解说剪映草稿
+      description: 后端重建清单并比较 revision，拒绝缺段和未确认的旧视频。视频原件流式写入 ZIP，草稿保留源入点、原声静音和原 SRT 时间。不进行浏览器转码。draftRoot 仅用于草稿素材路径。
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [draftRoot, revision]
+              properties:
+                draftRoot: { type: string, maxLength: 400 }
+                revision: { type: string }
+                captions: { type: string, enum: ["0", "1"] }
+                allowStale: { type: string, enum: ["0", "1"] }
+      responses:
+        "200":
+          description: ZIP 附件，含原视频、draft_content.json、draft_info.json、draft_meta_info.json、导入说明和可选文案字幕.srt
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /dramas/{id}/episodes/{episodeId}/jianying-draft/preview:
     parameters:
       - { in: path, name: id, required: true, schema: { type: string } }

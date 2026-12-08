@@ -1,0 +1,87 @@
+import { afterAll, expect, mock, test } from "bun:test";
+import { Window } from "happy-dom";
+const dom = new Window({ url: "http://localhost/narration" });
+for (const [key, value] of Object.entries({
+    window: dom,
+    document: dom.document,
+    navigator: dom.navigator,
+    localStorage: dom.localStorage,
+    HTMLElement: dom.HTMLElement,
+    HTMLBodyElement: dom.HTMLBodyElement,
+    HTMLHtmlElement: dom.HTMLHtmlElement,
+    Element: dom.Element,
+    Node: dom.Node,
+    SVGElement: dom.SVGElement,
+    ShadowRoot: dom.ShadowRoot,
+    Event: dom.Event,
+    MouseEvent: dom.MouseEvent,
+    ResizeObserver: dom.ResizeObserver,
+    getComputedStyle: dom.getComputedStyle.bind(dom),
+    IS_REACT_ACT_ENVIRONMENT: true,
+}))
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+const inspect = mock(async () => ({
+    draftRoot: "/Users/editor/Drafts",
+    revision: "checked-v1",
+    missingSegments: 0,
+    staleSegments: 1,
+    totalSegments: 1,
+    availableSegments: 1,
+    durationMs: 2000,
+    mediaBytes: 1024,
+    captionCount: 0,
+    warnings: ["部分视频缺少实测时长，已按对应生成记录估算"],
+    segments: [{ index: 0, title: "镜头 1", durationMs: 2000, sourceDurationMs: 6000, durationEstimated: true, included: true, stale: true, reason: "" }],
+}));
+const stopObserving = mock(() => {});
+const download = mock((_id: string, _options: unknown, _onError: (message: string) => void) => ({ stopObserving }));
+mock.module("../../src/services/api/narration-jianying", () => ({ previewNarrationJianying: inspect }));
+mock.module("../../src/services/narration-jianying-download", () => ({
+    downloadNarrationJianying: download,
+    savedJianyingDraftRoot: () => "/Users/editor/Drafts",
+    defaultJianyingDraftRoot: () => "/Users/example/Drafts",
+    jianyingDraftRootProblem: () => "",
+    saveJianyingDraftRoot: () => {},
+}));
+mock.module("../../src/lib/user-scope", () => ({ captureUserSession: () => ({ signal: new AbortController().signal }), assertCurrentUserSession: () => {} }));
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { NarrationJianyingPanel } = await import("../../src/pages/narration/narration-jianying-panel");
+afterAll(() => {
+    mock.restore();
+    return dom.happyDOM.abort();
+});
+
+test("真实面板要求旧版确认，下载复检，并在源版本变化时失效", async () => {
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const input = { episodeId: "episode", renderHash: "v1", clips: [{ id: "shot", title: "镜头 1", resourceId: "video", url: "video", startMs: 0, endMs: 2000, stale: true }], cues: [], durationMs: 2000, aspectRatio: "9:16", storageKey: "test" };
+    const mount = async (renderHash: string) => {
+        await act(async () => root.render(<NarrationJianyingPanel input={{ ...input, renderHash }} title="第一集" onClose={() => {}} />));
+    };
+    const button = (text: string) => [...host.querySelectorAll("button")].find((item) => item.textContent?.includes(text))!;
+    try {
+        await mount("v1");
+        await act(async () => button("检查导出内容").click());
+        expect(inspect).toHaveBeenCalledTimes(1);
+        expect(host.textContent).toContain("素材时长估算 6.0 秒");
+        expect(host.textContent).toContain("部分视频缺少实测时长");
+        expect(button("下载剪映草稿 ZIP").disabled).toBe(true);
+        await act(async () => (host.querySelectorAll('input[type="checkbox"]')[1] as HTMLInputElement).click());
+        expect(button("下载剪映草稿 ZIP").disabled).toBe(false);
+        await act(async () => button("下载剪映草稿 ZIP").click());
+        expect(inspect).toHaveBeenCalledTimes(1);
+        expect(download.mock.calls[0][1]).toEqual({ draftRoot: "/Users/editor/Drafts", captions: true, revision: "checked-v1", allowStale: true });
+        expect(download).toHaveBeenCalledTimes(1);
+        expect(host.textContent).toContain("关闭此面板不会中断下载");
+        expect(button("下载剪映草稿 ZIP").disabled).toBe(true);
+        await mount("v2");
+        expect(button("下载剪映草稿 ZIP")).toBeUndefined();
+        expect(button("检查导出内容")).toBeDefined();
+        expect(stopObserving).toHaveBeenCalled();
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});

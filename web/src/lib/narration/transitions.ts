@@ -1,4 +1,4 @@
-import { narrationClipFrames, type NarrationClip } from "./cut";
+import { narrationClipFrames, type NarrationClip, type NarrationEditClip } from "./cut";
 import { narrationStoryboard, type NarrationStoryboard } from "./storyboard";
 
 export type NarrationFade = { frames: number; color: "black" | "white" };
@@ -22,13 +22,20 @@ export function narrationTransitions(clips: NarrationClip[], value?: NarrationSt
 
 export function narrationFadeFilters(effect: NarrationClipTransition, totalFrames: number): string[] {
     const filters: string[] = [];
-    if (effect.in) filters.push(`fade=t=in:s=0:n=${effect.in.frames}:color=${effect.in.color}`);
-    if (effect.out) filters.push(`fade=t=out:s=${totalFrames - effect.out.frames}:n=${effect.out.frames}:color=${effect.out.color}`);
+    if (effect.in?.frames) filters.push(`fade=t=in:s=0:n=${effect.in.frames}:color=${effect.in.color}`);
+    if (effect.out?.frames) filters.push(`fade=t=out:s=${totalFrames - effect.out.frames}:n=${effect.out.frames}:color=${effect.out.color}`);
     return filters;
 }
 
+export function narrationEditedTransitions(clips: (NarrationClip & Partial<NarrationEditClip>)[], storyboard?: NarrationStoryboard) {
+    return narrationTransitions(clips, storyboard).map((effect, index) => ({
+        in: clips[index].fadeInMs === undefined ? effect.in : { frames: Math.round((clips[index].fadeInMs! * 30) / 1000), color: "black" as const },
+        out: clips[index].fadeOutMs === undefined ? effect.out : { frames: Math.round((clips[index].fadeOutMs! * 30) / 1000), color: "black" as const },
+    }));
+}
+
 export function narrationFadeOverlay(effect: NarrationClipTransition, totalFrames: number, localFrame: number) {
-    if (effect.in && localFrame < effect.in.frames) return { color: effect.in.color, opacity: Math.max(0, 1 - localFrame / effect.in.frames) };
-    if (effect.out && localFrame >= totalFrames - effect.out.frames) return { color: effect.out.color, opacity: Math.min(1, (localFrame - totalFrames + effect.out.frames) / effect.out.frames) };
+    if (effect.in?.frames && localFrame < effect.in.frames) return { color: effect.in.color, opacity: Math.max(0, 1 - localFrame / effect.in.frames) };
+    if (effect.out?.frames && localFrame >= totalFrames - effect.out.frames) return { color: effect.out.color, opacity: Math.min(1, (localFrame - totalFrames + effect.out.frames) / effect.out.frames) };
     return { color: "black", opacity: 0 };
 }

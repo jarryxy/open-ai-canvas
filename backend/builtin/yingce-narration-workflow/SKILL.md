@@ -2,7 +2,7 @@
 name: 影策文案解说制作工作流
 description: 以每集 SRT 为文案与时间依据，在影策文案解说制作台提取角色、场景和道具，拆分对时分镜，撰写静音视频提示词，核对参考素材与镜头连续性。适用于完整解说制作及单步资产、分镜、提示词任务，画外解说由用户后期加入。
 metadata:
-  version: "1.0.0"
+  version: "1.0.1"
   author: 影策
   owner: yingce-system
   skillId: "yingce-narration-workflow"

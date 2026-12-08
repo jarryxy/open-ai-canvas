@@ -739,6 +739,8 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                     needsReview={data.needsReview}
                     title={data.episode.title}
                     onOpenStudio={() => setTab("片场")}
+                    onOpenCopy={() => setTab("文案")}
+                    onOpenShot={(shotId) => navigate(`/narration/${project.id}/episodes/${id}?stage=studio&shot=${encodeURIComponent(shotId)}`)}
                     episodeId={id}
                     revision={data.episode.revision}
                     durationMs={data.episode.durationMs}
@@ -750,6 +752,10 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                     }}
                     clips={data.shots.map((shot, index) => ({
                         id: shot.id,
+                        resourceId: shot.resourceId,
+                        sourceInMs: shot.sourceInMs,
+                        stale: shot.assetsStale,
+                        sourceDurationMs: data.videoTakes?.[shot.id]?.find((take) => take.resourceId === shot.resourceId)?.durationMs,
                         url: shot.resourceId ? resourceFileUrl(shot.resourceId) : "",
                         startMs: shot.startMs,
                         endMs: shot.endMs,

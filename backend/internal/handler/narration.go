@@ -130,6 +130,7 @@ func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 		return svc.CreateNarrationEpisode(u, c.Param("projectId"), req)
 	}))
 	r.GET("/episodes/:episodeId", narrationRoute(svc, func(c *gin.Context, u string) (any, error) { return svc.NarrationEpisode(u, c.Param("episodeId")) }))
+
 	r.POST("/episodes/:episodeId/final", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationFinalRequest
 		if err := narrationBind(c, &req); err != nil {

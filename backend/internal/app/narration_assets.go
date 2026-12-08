@@ -472,57 +472,23 @@ func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetR
 }
 
 func (s *Service) mergeNarrationExtractedAssets(user, project string, existing, extracted []narration.Asset) ([]narration.Asset, error) {
+	assets, _, err := s.resolveNarrationExtractedAssets(user, project, existing, extracted)
+	return assets, err
+}
+
+func (s *Service) resolveNarrationExtractedAssets(user, project string, existing, extracted []narration.Asset) ([]narration.Asset, map[string]string, error) {
 	catalogue, err := s.repo.NarrationAssetCatalogue(user, project)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	pool := append(append([]narration.Asset(nil), catalogue...), existing...)
-	out := append([]narration.Asset(nil), existing...)
-	for _, a := range extracted {
-		matches := map[string]narration.Asset{}
-		for _, v := range pool {
-			if v.Kind != a.Kind || v.ParentID != "" {
-				continue
-			}
-			names := append([]string{v.Name}, v.Aliases...)
-			for _, name := range names {
-				if strings.EqualFold(strings.TrimSpace(name), strings.TrimSpace(a.Name)) {
-					matches[v.ID] = v
-				}
-			}
-		}
-		if len(matches) > 1 {
-			return nil, BadAuthRequest("资产名称存在多个匹配，请先调整名称或别名：" + a.Name)
-		}
-		if len(matches) == 1 {
-			for _, v := range matches {
-				a = v
-			}
-		} else {
-			id := a.ID
-			for _, v := range pool {
-				if v.ID == id {
-					id = ""
-					break
-				}
-			}
-			if id == "" {
-				id = newID()
-			}
-			a = narration.Asset{ID: id, Kind: a.Kind, Name: a.Name, Description: a.Description, ImagePrompt: a.ImagePrompt}
-		}
-		found := false
-		for _, v := range out {
-			if v.ID == a.ID {
-				found = true
-			}
-		}
-		if !found {
-			out = append(out, a)
-			pool = append(pool, a)
-		}
+	assets, ids, err := narration.MergeExtractedAssets(catalogue, existing, extracted)
+	if err != nil {
+		return nil, nil, BadAuthRequest(err.Error())
 	}
-	return out, nil
+	if err := s.validateNarrationAssetEdits(user, project, assets); err != nil {
+		return nil, nil, err
+	}
+	return assets, ids, nil
 }
 
 func (s *Service) regenerateNarrationAssetShots(user, project, id string) *NarrationAssetBatchResult {

@@ -46,6 +46,7 @@ type AssetVersion struct {
 }
 
 type Shot struct {
+	Continuity        string    `json:"continuity,omitempty"`
 	ReferenceAssetIDs *[]string `json:"referenceAssetIds,omitempty"`
 	ShotSize          string    `json:"shotSize,omitempty"`
 	Camera            string    `json:"camera,omitempty"`
@@ -174,6 +175,9 @@ func ValidatePlan(cues []Cue, assets []Asset, shots []Shot) error {
 	ids := map[string]bool{}
 	var end int64
 	for _, shot := range shots {
+		if shot.Continuity != "" && shot.Continuity != "scene_tail" && shot.Continuity != "restart" {
+			return errors.New("镜头衔接方式无效")
+		}
 		if shot.ReferenceAssetIDs != nil {
 			seen := map[string]bool{}
 			for _, id := range *shot.ReferenceAssetIDs {

@@ -60,10 +60,15 @@ func (s *Service) SaveNarrationFinal(user, id string, req NarrationFinalRequest)
 	if state.NeedsReview || len(state.Shots) == 0 {
 		return nil, BadAuthRequest("请先确认分镜并完成本集镜头视频")
 	}
-	for _, shot := range state.Shots {
-		if shot.ResourceID == "" {
-			return nil, BadAuthRequest("请先完成本集全部镜头视频")
+	if _, edited := (*req.Cut)["editClips"]; !edited {
+		for _, shot := range state.Shots {
+			if shot.ResourceID == "" {
+				return nil, BadAuthRequest("请先完成本集全部镜头视频")
+			}
 		}
+	}
+	if err = s.validateNarrationCut(user, *req.Cut, e.DurationMs, true); err != nil {
+		return nil, err
 	}
 	resource, err := s.repo.ResourceForUser(user, req.ResourceID)
 	if err != nil {

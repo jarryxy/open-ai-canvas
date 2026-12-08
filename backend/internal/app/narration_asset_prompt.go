@@ -8,12 +8,21 @@ import (
 )
 
 // Preview and submission share the same template, custom-prompt and ratio rules.
-func buildNarrationAssetImagePrompt(project *model.NarrationProject, asset narration.Asset) string {
+func buildNarrationAssetImagePrompt(project *model.NarrationProject, asset narration.Asset, catalogue ...narration.Asset) string {
 	settings := project.Settings.Assets.Normalized()
 	style := firstNonEmpty(asset.ImageStyle, project.Style)
+	name := asset.Name
+	if asset.ParentID != "" {
+		for _, parent := range catalogue {
+			if parent.ID == asset.ParentID {
+				name = parent.Name
+				break
+			}
+		}
+	}
 	prompt := strings.TrimSpace(asset.ImagePrompt)
 	if prompt == "" {
-		prompt = production.CastImagePrompt(settings, asset.Kind, asset.Name, asset.Description, style, "")
+		prompt = production.CastImagePrompt(settings, asset.Kind, name, asset.Description, style, "")
 	} else if asset.ImageStyle != "" {
 		style = production.StripFrameDirectives(production.RenderStylePrompt(style))
 		if style != "" && !strings.Contains(prompt, style) {
@@ -65,7 +74,7 @@ func (s *Service) PreviewNarrationAssetImagePrompt(user, project string, req Nar
 		if err := s.validateNarrationAssetEdits(user, project, []narration.Asset{asset}); err != nil {
 			return nil, err
 		}
-		return map[string]string{"imagePrompt": buildNarrationAssetImagePrompt(p, asset)}, nil
+		return map[string]string{"imagePrompt": buildNarrationAssetImagePrompt(p, asset, assets...)}, nil
 	}
 	return nil, BadAuthRequest("资产不存在")
 }

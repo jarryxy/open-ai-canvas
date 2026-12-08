@@ -1131,7 +1131,7 @@ func (c *pluginRuntime) writeRegistry(records []pluginRegistryRecord) error {
 // 官方包随镜像不可变发布。已存在的摘要文件和同文件系统硬链接继续复用，
 // 跨文件系统则流式复制并校验摘要后原子发布，不需要把整包再次读入内存。
 func cachePluginPackage(path string, official officialPluginPackage) error {
-	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() == official.source.Size() {
+	if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() && info.Size() == official.source.Size() && !os.SameFile(info, official.source) {
 		return nil
 	}
 	source, err := os.Open(official.path)
@@ -1146,16 +1146,7 @@ func cachePluginPackage(path string, official officialPluginPackage) error {
 	if !sameOfficialPluginFile(official.source, info) {
 		return errors.New("官方插件包在缓存落盘前发生变化")
 	}
-	if os.Link(official.path, path) == nil {
-		linked, err := os.Stat(path)
-		if err == nil && sameOfficialPluginFile(official.source, linked) {
-			return nil
-		}
-		if removeErr := os.Remove(path); removeErr != nil {
-			return fmt.Errorf("清理变化的官方插件包缓存失败：%w", removeErr)
-		}
-		return errors.New("官方插件包在缓存链接期间发生变化")
-	}
+	// 历史请求绑定包摘要；独立副本避免源码包原地更新时同时改写历史缓存。
 	temporary, err := os.CreateTemp(filepath.Dir(path), ".plugin-*.tmp")
 	if err != nil {
 		return err

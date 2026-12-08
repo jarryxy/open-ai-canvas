@@ -6,7 +6,48 @@ import (
 	"testing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
+	"yingce/backend/internal/production"
 )
+
+func TestNarrationExtractedAssetPromptMatchesDrama(t *testing.T) {
+	s, _ := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	p, err := s.narrationOwnedProject("owner", d.Episode.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Style = "水彩"
+	p.Settings.Assets = production.AssetSettings{Mode: "custom", CharacterRatio: "3:4", CharacterPrompt: "角色模板 {{角色名称}} {{角色设定}} {{项目画风}}", ScenePrompt: "场景模板 {{场景名称}} {{场景设定}}", PropPrompt: "道具模板 {{道具名称}} {{道具设定}}"}
+	for _, kind := range []string{"character", "scene", "prop"} {
+		t.Run(kind, func(t *testing.T) {
+			assets, err := s.mergeNarrationExtractedAssets("owner", p.ID, nil, []narration.Asset{{ID: kind, Kind: kind, Name: "主体", Description: "外观细节", ImagePrompt: "模型额外返回的提示词"}})
+			if err != nil || len(assets) != 1 {
+				t.Fatalf("merge: %v, %+v", err, assets)
+			}
+			a := assets[0]
+			if a.ImagePrompt != "" {
+				t.Fatal("extraction persisted a complete prompt")
+			}
+			for _, custom := range []string{"", "用户完整提示词"} {
+				a.ImagePrompt = custom
+				settings := DramaSettings{}
+				settings.Assets, settings.StylePrompt = p.Settings.Assets, p.Style
+				want := buildDramaCastImagePrompt(settings, dramaBibleMeta{}, model.DramaCast{Kind: kind, Name: a.Name, Appearance: a.Description, ImagePrompt: custom})
+				prepared, err := s.prepareNarrationGeneration("owner", p, d.Episode, NarrationState{Assets: []narration.Asset{a}}, NarrationGenerationRequest{Kind: "image", TargetID: a.ID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if prepared.Prompt != want {
+					t.Fatalf("prompt differs from drama: got %q, want %q", prepared.Prompt, want)
+				}
+			}
+			merged, err := s.mergeNarrationExtractedAssets("owner", p.ID, []narration.Asset{a}, []narration.Asset{{ID: "again", Kind: kind, Name: a.Name, Description: "新外观", ImagePrompt: "新提示词"}})
+			if err != nil || len(merged) != 1 || merged[0].ImagePrompt != a.ImagePrompt || merged[0].Description != a.Description {
+				t.Fatalf("re-extraction overwrote existing edits: %v, %+v", err, merged)
+			}
+		})
+	}
+}
 
 func TestNarrationExplicitAdoptionReplacesLockedImageOnly(t *testing.T) {
 	s, db := narrationTestService(t)

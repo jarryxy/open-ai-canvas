@@ -1,22 +1,34 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Checkbox, InputNumber } from "antd";
-import { WorkspaceState } from "@/components/layout/workspace-state";
-import { ArrowDownToLine, AudioLines, Captions, Film, Pause, Play, Ratio, Redo2, Save, SkipBack, SkipForward, StepBack, StepForward, Undo2, Upload, VolumeX, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowDownToLine, AudioLines, Captions, ChevronRight, Film, Pause, Play, Ratio, Save, SkipBack, SkipForward, StepBack, StepForward, Upload, VolumeX } from "lucide-react";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
 import type { NarrationFinal } from "@/services/api/narration";
 import type { NarrationClip, NarrationCue, NarrationCutSettings } from "@/lib/narration/cut";
 import NarrationCutPreview from "./narration-cut-preview";
 import type { NarrationStoryboard } from "@/lib/narration/storyboard";
-import { narrationTransitions, narrationFadeOverlay } from "@/lib/narration/transitions";
+import { narrationEditedTransitions, narrationFadeOverlay } from "@/lib/narration/transitions";
 import { narrationClipFrames } from "@/lib/narration/cut";
 import "../projects/studio/episode-cut.css";
 import "./narration-cut.css";
 
-const defaults: NarrationCutSettings = { trims: {}, audioOffsetMs: 0, volume: 1, captions: true };
+import localforage from "localforage";
+import { probeMediaDurationMs } from "@/lib/media-metadata";
+import { downloadCutFile } from "@/services/drama-cut-media";
+import { narrationEditClips, editNarrationClips, validateNarrationEdits } from "@/lib/narration/cut-editor";
+import type { NarrationEditClip } from "@/lib/narration/cut";
+import type { CutFraming } from "@/lib/drama/episode-cut";
+import { NarrationCutTools, type NarrationCutPanel, type NarrationImportKind } from "./narration-cut-tools";
+import { NarrationCutTimeline } from "./narration-cut-timeline";
+import { NarrationJianyingPanel } from "./narration-jianying-panel";
+import { narrationStoryboardSettings } from "@/lib/narration/storyboard-export";
+import { readNarrationMedia } from "@/services/narration-media";
+const drafts = localforage.createInstance({ name: "yingce", storeName: "narration_cuts" });
+
+const defaults: NarrationCutSettings = { trims: {}, audioOffsetMs: 0, volume: 1, captions: true, audioResourceId: undefined, audioName: undefined, editClips: undefined, audioTracks: undefined, overlay: undefined };
 function settingsSignature(cut?: NarrationCutSettings) {
     const value = { ...defaults, ...cut };
-    return JSON.stringify([Object.entries(value.trims).sort(([a], [b]) => a.localeCompare(b)), value.audioResourceId || "", value.audioName || "", value.audioOffsetMs, value.volume, value.captions]);
+    return JSON.stringify([Object.entries(value.trims).sort(([a], [b]) => a.localeCompare(b)), value.audioResourceId || "", value.audioName || "", value.audioOffsetMs, value.volume, value.captions, value.editClips, value.audioTracks, value.overlay]);
 }
 function timecode(ms: number) {
     const seconds = Math.max(0, ms) / 1000;
@@ -32,7 +44,7 @@ function timecode(ms: number) {
 export default function NarrationCut({
     episodeId,
     revision,
-    clips,
+    clips: sourceClips,
     subtitles,
     durationMs = Math.max(0, ...subtitles.map((cue) => cue.endMs)),
     aspectRatio = "9:16",
@@ -46,6 +58,8 @@ export default function NarrationCut({
     title = "本集剪辑",
     onOpenStudio,
     needsReview = false,
+    onOpenCopy,
+    onOpenShot,
 }: {
     episodeId: string;
     revision: number;
@@ -63,6 +77,8 @@ export default function NarrationCut({
     title?: string;
     onOpenStudio?: () => void;
     needsReview?: boolean;
+    onOpenCopy?: () => void;
+    onOpenShot?: (id: string) => void;
 }) {
     const [settings, setSettings] = useState<NarrationCutSettings>({ ...defaults, ...initialCut });
     const [dirty, setDirty] = useState(false);
@@ -75,10 +91,22 @@ export default function NarrationCut({
     const [head, setHead] = useState(0);
     const [seekSerial, setSeekSerial] = useState(0);
     const [playing, setPlaying] = useState(false);
-    const [panel, setPanel] = useState<"picture" | "audio" | "captions">("picture");
+    const [panel, setPanel] = useState<NarrationCutPanel>("picture");
     const [dock, setDock] = useState<"timeline" | "properties">("timeline");
     const [previewMode, setPreviewMode] = useState<"edit" | "rendered">(savedFinal ? "rendered" : "edit");
-    const [zoom, setZoom] = useState(1);
+    const [copied, setCopied] = useState<NarrationEditClip>();
+    const [framingPreview, setFramingPreview] = useState<CutFraming | null>(null);
+    const [draftStatus, setDraftStatus] = useState("");
+    const [draftOpen, setDraftOpen] = useState(false);
+    const [recovered, setRecovered] = useState<{ sourceKey: string; cut: NarrationCutSettings }>();
+    const [session] = useState(() => captureUserSession());
+    const storageKey = JSON.stringify([session.scope, "narration", episodeId]);
+    const draftWrites = useRef(Promise.resolve());
+    const edits = useMemo(() => narrationEditClips(sourceClips, settings), [sourceClips, settings]);
+    const clips = useMemo(
+        () => edits.map((clip) => ({ ...clip, url: clip.resourceId ? resourceFileUrl(clip.resourceId) : !settings.editClips ? sourceClips.find((source) => source.id === clip.id)?.url || "" : "" })),
+        [edits, settings.editClips, sourceClips],
+    );
     const [history, setHistory] = useState<{ past: NarrationCutSettings[]; future: NarrationCutSettings[] }>({ past: [], future: [] });
     const controller = useRef<AbortController | null>(null);
     const operation = useRef(0);
@@ -86,7 +114,7 @@ export default function NarrationCut({
     const observedSnapshot = useRef("");
     const inFlightSave = useRef<{ sourceKey: string; cutKey: string } | null>(null);
     const audioInput = useRef<HTMLInputElement>(null);
-    const sourceKey = JSON.stringify([episodeId, clips, subtitles, aspectRatio, durationMs, storyboard]);
+    const sourceKey = JSON.stringify([episodeId, sourceClips, subtitles, aspectRatio, durationMs, storyboard]);
     const initialKey = settingsSignature(initialCut);
     const snapshotKey = JSON.stringify([sourceKey, revision, initialKey, renderHash]);
     const renderedUrl = rendered?.url || (savedFinal ? resourceFileUrl(savedFinal.resourceId) : "");
@@ -94,7 +122,7 @@ export default function NarrationCut({
     const activeIndex = position >= durationMs ? clips.length - 1 : clips.findIndex((clip) => clip.startMs <= position && clip.endMs > position);
     const activeClip = clips[activeIndex];
     const transition = activeClip
-        ? narrationFadeOverlay(narrationTransitions(clips, storyboard)[activeIndex], narrationClipFrames(activeClip.startMs, activeClip.endMs), Math.max(0, Math.floor((position * 30) / 1000) - Math.round((activeClip.startMs * 30) / 1000)))
+        ? narrationFadeOverlay(narrationEditedTransitions(clips, storyboard)[activeIndex], narrationClipFrames(activeClip.startMs, activeClip.endMs), Math.max(0, Math.floor((position * 30) / 1000) - Math.round((activeClip.startMs * 30) / 1000)))
         : undefined;
     const caption = settings.captions
         ? subtitles
@@ -107,8 +135,6 @@ export default function NarrationCut({
     const playbackClip = position >= durationMs ? clips[0] : activeClip;
     const canPlay = Boolean(playbackClip?.url);
     const disabled = !!busy || conflict || needsReview;
-    const voiceStart = Math.max(0, settings.audioOffsetMs);
-    const voiceEnd = Math.min(durationMs, (audioDurationMs ?? durationMs) + settings.audioOffsetMs);
 
     function loadSnapshot(ownSave = false) {
         if (!ownSave) {
@@ -173,7 +199,15 @@ export default function NarrationCut({
 
     function change(patch: Partial<NarrationCutSettings>) {
         if (disabled) return;
+        assertCurrentUserSession(session);
         const next = { ...settings, ...patch };
+        try {
+            validateNarrationEdits(narrationEditClips(sourceClips, next), durationMs);
+        } catch (cause) {
+            fail(cause instanceof Error ? cause.message : String(cause));
+            return;
+        }
+        setFramingPreview(null);
         if (JSON.stringify(next) === JSON.stringify(settings)) return;
         inFlightSave.current = null;
         setHistory((current) => ({ past: [...current.past.slice(-49), settings], future: [] }));
@@ -198,6 +232,7 @@ export default function NarrationCut({
         setSeekSerial((value) => value + 1);
     }
     function seek(ms: number) {
+        setFramingPreview(null);
         setError("");
         setHead(Math.max(0, Math.min(durationMs, ms)));
         setSeekSerial((value) => value + 1);
@@ -283,18 +318,18 @@ export default function NarrationCut({
             setDock("properties");
         });
     }
-    function preview() {
+    function preview(download = false) {
         if (disabled || !canPreview) return;
         void work("正在准备成片预览…", async (signal) => {
             let audio: Blob | undefined;
             if (settings.audioResourceId) {
-                const response = await fetch(resourceFileUrl(settings.audioResourceId), { credentials: "include", signal });
+                const response = await readNarrationMedia(settings.audioResourceId, signal);
                 if (!response.ok) throw new Error(`读取配音失败（${response.status}）`);
                 audio = await response.blob();
             }
             const { renderNarrationCut } = await import("@/lib/narration/render");
             const blob = await renderNarrationCut({
-                clips,
+                clips: sourceClips,
                 cues: subtitles,
                 durationMs,
                 aspectRatio,
@@ -306,6 +341,7 @@ export default function NarrationCut({
                 },
             });
             signal.throwIfAborted();
+            if (download) downloadCutFile(blob, `${title}.mp4`);
             setRendered({ url: URL.createObjectURL(blob), blob, renderHash, cut: structuredClone(settings), uploadKey: crypto.randomUUID() });
             setPreviewMode("rendered");
         });
@@ -338,11 +374,131 @@ export default function NarrationCut({
             }
         });
     }
+    function importMedia(file: File, kind: NarrationImportKind) {
+        if (disabled) return;
+        void work("正在导入剪辑素材…", async (signal) => {
+            if ((kind === "voice" || kind === "ambience") && (settings.audioTracks?.length ?? 0) >= 32) throw new Error("最多添加 32 条补充音轨，请先移除不用的音轨");
+            const mediaKind = kind === "video" || kind === "overlay" ? "video" : "audio";
+            if (!file.type.startsWith(mediaKind + "/")) throw new Error("请选择正确的媒体文件");
+            const mediaDuration = await probeMediaDurationMs(file);
+            signal.throwIfAborted();
+            if (!mediaDuration) throw new Error("无法读取媒体时长");
+            if (kind === "video" && (!activeClip || mediaDuration + 50 < activeClip.endMs - activeClip.startMs)) throw new Error("素材不足以覆盖当前片段");
+            const resource = await uploadResourceFile(file, mediaKind, { fileName: file.name, durationMs: mediaDuration, expectedUserId: session.userId, signal });
+            signal.throwIfAborted();
+            assertCurrentUserSession(session);
+            if (kind === "video" && activeClip)
+                change({
+                    editClips: editNarrationClips(
+                        edits,
+                        { type: "replace", id: activeClip.id, source: { id: activeClip.id, startMs: activeClip.startMs, endMs: activeClip.endMs, title: file.name, resourceId: resource.id, sourceInMs: 0, sourceDurationMs: mediaDuration, speed: 1 } },
+                        durationMs,
+                    ),
+                });
+            else if (kind === "overlay")
+                change({
+                    overlay: {
+                        videoResourceId: resource.id,
+                        name: file.name,
+                        sourceDurationMs: mediaDuration,
+                        startMs: Math.min(position, durationMs - 1),
+                        durationMs: Math.min(mediaDuration, durationMs - Math.min(position, durationMs - 1)),
+                        corner: "tr",
+                        scale: 0.35,
+                    },
+                });
+            else if (kind !== "video")
+                change({
+                    audioTracks: [
+                        ...(kind === "music" ? (settings.audioTracks ?? []).filter((track) => track.role !== "music") : (settings.audioTracks ?? [])),
+                        { id: crypto.randomUUID(), audioResourceId: resource.id, name: file.name, durationMs: mediaDuration, role: kind, startMs: position >= durationMs ? 0 : position, sourceInMs: 0, volume: kind === "voice" ? 1 : 0.35 },
+                    ],
+                });
+        });
+    }
+    function titleCard(text: string) {
+        if (!activeClip) return;
+        void work("正在制作黑底字卡…", async (signal) => {
+            const file = await (await import("@/services/drama-cut-render")).createCutTitleCard(text, activeClip.endMs - activeClip.startMs, aspectRatio, signal);
+            signal.throwIfAborted();
+            const resource = await uploadResourceFile(file, "video", { fileName: file.name, durationMs: activeClip.endMs - activeClip.startMs, expectedUserId: session.userId, signal });
+            signal.throwIfAborted();
+            change({
+                editClips: editNarrationClips(
+                    edits,
+                    {
+                        type: "replace",
+                        id: activeClip.id,
+                        source: { id: activeClip.id, title: file.name, startMs: activeClip.startMs, endMs: activeClip.endMs, resourceId: resource.id, sourceDurationMs: activeClip.endMs - activeClip.startMs, sourceInMs: 0, speed: 1 },
+                    },
+                    durationMs,
+                ),
+            });
+        });
+    }
+    function exportProject() {
+        void work("正在打包剪辑工程…", async (signal) => {
+            const { exportNarrationCutProject } = await import("@/services/narration-cut-export");
+            const blob = await exportNarrationCutProject({ clips: sourceClips, cues: subtitles, settings, durationMs, aspectRatio, storyboard, storageKey, signal, progress: setBusy });
+            signal.throwIfAborted();
+            downloadCutFile(blob, `${title}.timeline`);
+        });
+    }
+    function exportStoryboard() {
+        void work("正在按分镜合成…", async (signal) => {
+            const { renderNarrationCut } = await import("@/lib/narration/render");
+            const blob = await renderNarrationCut({
+                clips: sourceClips,
+                cues: subtitles,
+                draft: narrationStoryboardSettings(sourceClips),
+                durationMs,
+                aspectRatio,
+                storyboard,
+                signal,
+                progress: (label) => {
+                    if (!signal.aborted) setBusy(label);
+                },
+            });
+            signal.throwIfAborted();
+            assertCurrentUserSession(session);
+            downloadCutFile(blob, `${title}-分镜版.mp4`);
+        });
+    }
+    useEffect(() => {
+        let live = true;
+        setRecovered(undefined);
+        setDraftStatus("");
+        void drafts
+            .getItem<{ sourceKey: string; cut: NarrationCutSettings }>(storageKey)
+            .then((draft) => {
+                if (live && draft && settingsSignature(draft.cut) !== initialKey) setRecovered(draft);
+            })
+            .catch(() => {
+                if (live) setDraftStatus("本机草稿读取失败");
+            });
+        return () => {
+            live = false;
+        };
+    }, [storageKey]);
+    useEffect(() => {
+        if (!dirty || conflict || needsReview) return;
+        const payload = { sourceKey, cut: settings };
+        draftWrites.current = draftWrites.current
+            .catch(() => {})
+            .then(async () => {
+                assertCurrentUserSession(session);
+                await drafts.setItem(storageKey, payload);
+            })
+            .then(
+                () => setDraftStatus("本机草稿已保存"),
+                () => setDraftStatus("本机草稿保存失败，请保存到服务端"),
+            );
+    }, [settings, dirty, conflict, needsReview, sourceKey, storageKey, session]);
+
     function openPanel(value: typeof panel) {
         setPanel(value);
         setDock("properties");
     }
-    const trackStyle = (start: number, end: number) => ({ left: `${(100 * Math.max(0, start)) / (durationMs || 1)}%`, width: `${(100 * Math.max(0, Math.min(durationMs, end) - Math.max(0, start))) / (durationMs || 1)}%` });
 
     return (
         <section
@@ -351,7 +507,7 @@ export default function NarrationCut({
             data-dock={dock}
             tabIndex={-1}
             onKeyDown={(event) => {
-                if (disabled || event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest("input,textarea,select,video,audio,[role=combobox],[contenteditable=true]")) return;
+                if (disabled || event.defaultPrevented || event.nativeEvent.isComposing || (event.target as HTMLElement).closest("input,textarea,select,video,audio,[role=combobox],[role=slider],[contenteditable=true]")) return;
                 if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "z") {
                     event.preventDefault();
                     travel(event.shiftKey ? "redo" : "undo");
@@ -378,6 +534,9 @@ export default function NarrationCut({
                     </div>
                 </div>
                 <div className="cut-actions">
+                    <Button size="small" disabled={disabled || !canPreview} onClick={exportProject}>
+                        下载工程
+                    </Button>
                     {onSave && (
                         <Button
                             size="small"
@@ -398,8 +557,8 @@ export default function NarrationCut({
                             <span className="cut-action-label">保存剪辑</span>
                         </Button>
                     )}
-                    <Button size="small" type={rendered ? "default" : "primary"} icon={<Film size={14} />} aria-label="生成成片预览" title="生成成片预览" disabled={disabled || !canPreview} onClick={preview}>
-                        <span className="cut-action-label">生成成片预览</span>
+                    <Button size="small" type={rendered ? "default" : "primary"} icon={<Film size={14} />} aria-label="生成成片预览" title="生成成片预览" disabled={disabled || !canPreview} onClick={() => preview(true)}>
+                        <span className="cut-action-label">本机导出 MP4</span>
                     </Button>
                     {rendered && (
                         <Button size="small" type="primary" icon={<Save size={14} />} disabled={disabled} onClick={publish}>
@@ -425,6 +584,39 @@ export default function NarrationCut({
                     if (file) uploadAudio(file);
                 }}
             />
+            {settings.audioResourceId && <audio hidden preload="metadata" src={resourceFileUrl(settings.audioResourceId)} onLoadedMetadata={(event) => setAudioDurationMs(event.currentTarget.duration * 1000)} />}
+            {recovered && (
+                <Alert
+                    type="info"
+                    title={recovered.sourceKey === sourceKey ? "发现未同步的本机剪辑草稿" : "本机草稿对应的源内容已变化，请先核对分镜"}
+                    action={
+                        <>
+                            <Button
+                                disabled={disabled || recovered.sourceKey !== sourceKey}
+                                onClick={() => {
+                                    change({ ...defaults, ...recovered.cut });
+                                    setRecovered(undefined);
+                                }}
+                            >
+                                恢复草稿
+                            </Button>
+                            <Button
+                                onClick={() => {
+                                    setRecovered(undefined);
+                                    void drafts.removeItem(storageKey).catch(() => setDraftStatus("本机草稿清理失败"));
+                                }}
+                            >
+                                忽略草稿
+                            </Button>
+                        </>
+                    }
+                />
+            )}
+            {draftStatus && (
+                <span role="status" className="cut-save">
+                    {draftStatus}
+                </span>
+            )}
             {error && <Alert type="error" showIcon title={error} closable onClose={() => setError("")} />}
             {savedFinal && <Alert type={finalStale || dirty ? "warning" : "success"} showIcon title={finalStale || dirty ? "已有成片未包含最新修改，请重新生成并保存" : "本集成片已保存，刷新后可继续查看和下载"} />}
             {conflict && (
@@ -488,7 +680,10 @@ export default function NarrationCut({
                         </div>
                     ) : (
                         <NarrationCutPreview
+                            durationMs={durationMs}
                             transition={transition}
+                            editClip={edits[activeIndex]}
+                            framingPreview={framingPreview}
                             clip={activeClip}
                             position={position}
                             seekSerial={seekSerial}
@@ -539,8 +734,11 @@ export default function NarrationCut({
                         {(
                             [
                                 { id: "picture", label: "画面", icon: Film },
-                                { id: "audio", label: "配音", icon: AudioLines },
+                                { id: "clip", label: "精剪", icon: Film },
+                                { id: "audio", label: "混音", icon: AudioLines },
                                 { id: "captions", label: "字幕", icon: Captions },
+                                { id: "overlay", label: "画中画", icon: Film },
+                                { id: "assets", label: "素材", icon: Film },
                             ] as const
                         ).map(({ id, label, icon: Icon }) => (
                             <button key={id} type="button" aria-pressed={panel === id} onClick={() => setPanel(id)}>
@@ -550,56 +748,28 @@ export default function NarrationCut({
                         ))}
                     </div>
                     <div className="narration-cut-properties thin-scrollbar">
-                        {panel === "picture" &&
-                            (activeClip ? (
-                                <>
-                                    <h3>{activeClip.title}</h3>
-                                    <div className="narration-cut-property-meta">
-                                        <span>
-                                            {timecode(activeClip.startMs)} — {timecode(activeClip.endMs)}
-                                        </span>
-                                        <strong>{((activeClip.endMs - activeClip.startMs) / 1000).toFixed(2)} 秒</strong>
-                                    </div>
-                                    <label className="narration-cut-field">
-                                        素材取用起点（秒）
-                                        <InputNumber
-                                            aria-label={`${activeClip.title}素材取用起点`}
-                                            min={0}
-                                            step={0.1}
-                                            disabled={disabled}
-                                            value={(settings.trims[activeClip.id] ?? 0) / 1000}
-                                            onChange={(value) => value !== null && change({ trims: { ...settings.trims, [activeClip.id]: Math.round(value * 1000) } })}
-                                        />
-                                    </label>
-                                    <p className="narration-cut-hint">取用起点只裁切视频素材，镜头时长和 SRT 时间保持不变。</p>
-                                    {!activeClip.url && (
-                                        <Alert
-                                            type="warning"
-                                            title="本镜头尚无视频"
-                                            action={
-                                                onOpenStudio && (
-                                                    <Button size="small" onClick={onOpenStudio}>
-                                                        去片场
-                                                    </Button>
-                                                )
-                                            }
-                                        />
-                                    )}
-                                </>
-                            ) : (
-                                <WorkspaceState
-                                    compact
-                                    title="选择镜头查看画面属性"
-                                    description="在时间线中选择要调整的镜头。"
-                                    action={
-                                        onOpenStudio && (
-                                            <Button size="small" onClick={onOpenStudio}>
-                                                去片场制作镜头
-                                            </Button>
-                                        )
-                                    }
-                                />
-                            ))}
+                        <NarrationCutTools
+                            panel={panel}
+                            clips={edits}
+                            sources={sourceClips}
+                            active={edits[activeIndex]}
+                            position={position}
+                            durationMs={durationMs}
+                            settings={settings}
+                            disabled={disabled}
+                            copied={copied}
+                            onCopy={setCopied}
+                            onChange={change}
+                            onImport={importMedia}
+                            onTitleCard={titleCard}
+                            onOpenShot={onOpenShot}
+                            framingPreview={framingPreview}
+                            onFramingPreview={(value) => {
+                                setPlaying(false);
+                                setFramingPreview(value);
+                            }}
+                            onMix={() => preview()}
+                        />
                         {panel === "audio" && (
                             <>
                                 <h3>外部配音</h3>
@@ -644,6 +814,26 @@ export default function NarrationCut({
                         {panel === "captions" && (
                             <>
                                 <h3>SRT 字幕</h3>
+                                <div className="narration-cut-actions">
+                                    <Button
+                                        onClick={() => {
+                                            const time = (ms: number) => {
+                                                const value = Math.round(ms);
+                                                return `${Math.floor(value / 3600000)
+                                                    .toString()
+                                                    .padStart(2, "0")}:${Math.floor((value / 60000) % 60)
+                                                    .toString()
+                                                    .padStart(2, "0")}:${Math.floor((value / 1000) % 60)
+                                                    .toString()
+                                                    .padStart(2, "0")},${(value % 1000).toString().padStart(3, "0")}`;
+                                            };
+                                            downloadCutFile(new Blob([subtitles.map((cue, index) => `${index + 1}\n${time(cue.startMs)} --> ${time(cue.endMs)}\n${cue.text}\n`).join("\n")], { type: "application/x-subrip" }), `${title}.srt`);
+                                        }}
+                                    >
+                                        导出 SRT
+                                    </Button>
+                                    {onOpenCopy && <Button onClick={onOpenCopy}>查看或替换源 SRT</Button>}
+                                </div>
                                 <Checkbox disabled={disabled} checked={settings.captions} onChange={(event) => change({ captions: event.target.checked })}>
                                     成片显示字幕
                                 </Checkbox>
@@ -662,108 +852,48 @@ export default function NarrationCut({
                         )}
                     </div>
                 </aside>
-                <section className="narration-cut-timeline" aria-label="剪辑时间线">
-                    <header className="narration-cut-tools">
-                        <h3>时间线</h3>
-                        <span>
-                            {clips.length} 镜 · {readyCount} 个视频就绪
-                        </span>
-                        <div className="narration-cut-actions">
-                            <Button size="small" type="text" icon={<Undo2 size={15} />} aria-label="撤销剪辑修改" title="撤销" disabled={disabled || !history.past.length} onClick={() => travel("undo")} />
-                            <Button size="small" type="text" icon={<Redo2 size={15} />} aria-label="重做剪辑修改" title="重做" disabled={disabled || !history.future.length} onClick={() => travel("redo")} />
-                            <Button size="small" type="text" icon={<ZoomOut size={15} />} aria-label="缩小时间线" disabled={zoom === 1} onClick={() => setZoom(zoom / 2)} />
-                            <output>{zoom}×</output>
-                            <Button size="small" type="text" icon={<ZoomIn size={15} />} aria-label="放大时间线" disabled={zoom === 8} onClick={() => setZoom(zoom * 2)} />
-                        </div>
-                    </header>
-                    <div className="narration-cut-track-scroll thin-scrollbar">
-                        <div className="narration-cut-tracks" style={{ width: `calc(${zoom * 100}% - ${(zoom - 1) * 64}px)`, minWidth: Math.max(400, clips.length * 48 * zoom) }}>
-                            <div className="narration-cut-lane-title">时间</div>
-                            <div className="narration-cut-ruler">
-                                <div className="narration-cut-ticks" aria-hidden>
-                                    {Array.from({ length: zoom * 4 + 1 }, (_, index) => (
-                                        <span key={index}>{timecode((index * durationMs) / (zoom * 4)).slice(0, 5)}</span>
-                                    ))}
-                                </div>
-                                <input type="range" aria-label="时间线播放头" min={0} max={durationMs || 1} step={1} value={position} disabled={disabled || !durationMs} onChange={(event) => seek(Number(event.target.value))} />
-                            </div>
-                            <div className="narration-cut-lane-title">
-                                <Film size={14} />
-                                画面
-                            </div>
-                            <div className="narration-cut-lane narration-cut-picture-lane">
-                                {clips.map((clip) => (
-                                    <button
-                                        type="button"
-                                        key={clip.id}
-                                        style={trackStyle(clip.startMs, clip.endMs)}
-                                        aria-label={`选择${clip.title}`}
-                                        aria-pressed={activeClip?.id === clip.id}
-                                        data-missing={!clip.url}
-                                        onClick={() => {
-                                            seek(clip.startMs);
-                                            openPanel("picture");
-                                        }}
-                                    >
-                                        <Film size={15} />
-                                        <strong>{clip.title}</strong>
-                                        <small>{clip.url ? `${((clip.endMs - clip.startMs) / 1000).toFixed(1)}s` : "暂无视频"}</small>
-                                    </button>
-                                ))}
-                                <span className="narration-cut-playhead" style={{ left: `${(100 * position) / (durationMs || 1)}%` }} aria-hidden />
-                            </div>
-                            <div className="narration-cut-lane-title">
-                                <AudioLines size={14} />
-                                配音
-                            </div>
-                            <div
-                                className="narration-cut-lane narration-cut-audio-lane"
-                                onDragOver={(event) => {
-                                    if (!disabled && event.dataTransfer.types.includes("Files")) event.preventDefault();
-                                }}
-                                onDrop={(event) => {
-                                    event.preventDefault();
-                                    const file = event.dataTransfer.files[0];
-                                    if (!disabled && file) uploadAudio(file);
-                                }}
-                            >
-                                {settings.audioResourceId && audioDurationMs !== undefined && voiceEnd > voiceStart ? (
-                                    <button type="button" style={trackStyle(voiceStart, voiceEnd)} onClick={() => openPanel("audio")}>
-                                        <AudioLines size={15} />
-                                        <span>{settings.audioName || "外部配音"}</span>
-                                    </button>
-                                ) : (
-                                    <button className="narration-cut-lane-add" type="button" disabled={disabled} onClick={() => (settings.audioResourceId ? openPanel("audio") : audioInput.current?.click())}>
-                                        <Upload size={13} />
-                                        {settings.audioResourceId ? (audioDurationMs === undefined ? "正在读取配音时长…" : "配音位于本集范围之外") : "导入外部配音"}
-                                    </button>
-                                )}
-                            </div>
-                            <div className="narration-cut-lane-title">
-                                <Captions size={14} />
-                                字幕
-                            </div>
-                            <div className="narration-cut-lane narration-cut-caption-lane" data-hidden={!settings.captions}>
-                                {subtitles.map((cue) => (
-                                    <button
-                                        key={cue.id}
-                                        type="button"
-                                        title={cue.text}
-                                        aria-label={`定位字幕：${cue.text}`}
-                                        style={trackStyle(cue.startMs, cue.endMs)}
-                                        onClick={() => {
-                                            seek(cue.startMs);
-                                            openPanel("captions");
-                                        }}
-                                    >
-                                        <span>{cue.text}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    </div>
-                </section>
+                <NarrationCutTimeline
+                    clips={edits}
+                    settings={settings}
+                    cues={subtitles}
+                    duration={durationMs}
+                    position={position}
+                    activeId={activeClip?.id}
+                    storageKey={storageKey}
+                    disabled={disabled}
+                    canUndo={!!history.past.length}
+                    canRedo={!!history.future.length}
+                    audioDurationMs={audioDurationMs}
+                    onSeek={seek}
+                    onPanel={openPanel}
+                    onChange={change}
+                    onHistory={travel}
+                    onError={fail}
+                />
             </div>
+            {sourceClips.length > 0 && (
+                <details className="cut-original">
+                    <summary>
+                        <ChevronRight />
+                        分镜合成与剪映导出
+                    </summary>
+                    <div className="cut-original-body">
+                        <p>
+                            使用本集分镜顺序与原 SRT 时间。{sourceClips.some((clip) => !clip.url) && "请先补齐缺段视频，保持字幕与画面同步。"}
+                            {sourceClips.some((clip) => clip.stale) && "部分镜头沿用旧版视频。"}
+                        </p>
+                        <div className="cut-actions">
+                            <Button size="small" disabled={disabled || sourceClips.some((clip) => !clip.url)} onClick={exportStoryboard}>
+                                按分镜在本机合成 MP4
+                            </Button>
+                            <Button size="small" disabled={disabled} aria-expanded={draftOpen} onClick={() => setDraftOpen(!draftOpen)}>
+                                导出剪映草稿
+                            </Button>
+                        </div>
+                        {draftOpen && !disabled && <NarrationJianyingPanel title={title} input={{ episodeId, renderHash }} onClose={() => setDraftOpen(false)} />}
+                    </div>
+                </details>
+            )}
         </section>
     );
 }

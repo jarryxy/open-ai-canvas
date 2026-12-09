@@ -1,4 +1,3 @@
-import { useCanvasReferencePick } from "./canvas-reference-pick-mode";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { agentNodeEntranceDelay } from "@/lib/canvas/agent-canvas-entrance";
@@ -180,8 +179,6 @@ export const CanvasNode = React.memo(function CanvasNode({
     const assetTags = data.metadata?.assetTags?.filter((tag) => tag.trim()) || [];
     const scriptMinHeight = data.type === CanvasNodeType.Script ? storyboardMinNodeHeight(data.metadata?.storyboardComposerHeight) : null;
     const textareaRef = useRef<HTMLTextAreaElement>(null);
-    const referencePick = useCanvasReferencePick();
-    const pickStatus = referencePick.statuses.get(data.id);
     const nodeRef = useRef<HTMLDivElement>(null);
     const shellRef = useRef<HTMLDivElement>(null);
     const resizeMotion = useCanvasNodeResizeStyle(nodeRef, data, dragOffset);
@@ -246,8 +243,6 @@ export const CanvasNode = React.memo(function CanvasNode({
         <div
             ref={nodeRef}
             data-node-id={data.id}
-            data-reference-pick-state={referencePick.active ? (pickStatus?.selectable ? "available" : "disabled") : undefined}
-            data-reference-pick-target={pickStatus?.target || undefined}
             data-node-kind={data.metadata?.workflowKind === "character" ? "character" : data.type}
             data-popover-anchor-container
             data-node-lod={effectiveRenderLOD}

@@ -17,7 +17,79 @@ const { renderEditableContent, serializeEditableValue, setEditableSelection, get
 const { getNineGridMenuItems } = await import("../../src/components/canvas/canvas-image-toolbar-tools");
 const { CanvasNineGridPicker } = await import("../../src/components/canvas/canvas-nine-grid-picker");
 const { ConfigProvider } = await import("antd");
+const { ConnectedReferenceShelf } = await import("../../src/components/canvas/canvas-node-prompt-references");
+const { canvasThemes } = await import("../../src/lib/canvas-theme");
 afterAll(() => dom.happyDOM.abort());
+
+for (const identity of ["image", "binding:ref"] as const) {
+    test(`上游参考图交互支持预览、标签插入、手柄排序和拖放替换：${identity}`, async () => {
+        const host = document.createElement("div");
+        document.body.append(host);
+        const root = createRoot(host);
+        const references: CanvasResourceReference[] = [0, 1, 2].map((index) => ({
+            id: `${identity}-${index}`,
+            nodeId: `${identity}-${index}`,
+            kind: "image",
+            label: `图片${index + 1}`,
+            title: `参考图 ${index + 1}`,
+            previewUrl: "data:image/png;base64,iVBORw0KGgo=",
+            active: true,
+            ...(identity.startsWith("binding:") ? { mentionToken: `@[${identity}-${index}]`, storageKey: `resource:resource-${index}` } : {}),
+        }));
+        const inserted: string[] = [];
+        const ordered: string[][] = [];
+        const replacements: string[][] = [];
+        let picked = 0;
+        const drag = async (element: Element, type: string, dataTransfer: InstanceType<typeof dom.DataTransfer>) => {
+            const event = new dom.Event(type, { bubbles: true, cancelable: true });
+            Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
+            await act(async () => element.dispatchEvent(event));
+        };
+        try {
+            await act(async () =>
+                root.render(
+                    <ConnectedReferenceShelf
+                        targetNodeId="target"
+                        references={references}
+                        theme={canvasThemes.light}
+                        onInsert={(reference) => inserted.push(canvasResourceMentionToken(reference))}
+                        onPick={() => {
+                            picked += 1;
+                        }}
+                        onReorder={(ids) => ordered.push(ids)}
+                        onReplaceReference={(reference, sourceNodeId) => replacements.push([reference.nodeId, sourceNodeId])}
+                    />,
+                ),
+            );
+            const preview = host.querySelector<HTMLButtonElement>(".canvas-node-reference-preview")!;
+            expect(preview.getAttribute("draggable")).not.toBe("true");
+            await act(async () => preview.click());
+            expect(inserted).toEqual([]);
+            expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+            await act(async () => host.querySelector<HTMLButtonElement>(".canvas-node-reference-label")!.click());
+            expect(inserted).toEqual([canvasResourceMentionToken(references[0])]);
+            await act(async () => host.querySelector<HTMLButtonElement>(".canvas-node-reference-add")!.click());
+            expect(picked).toBe(1);
+
+            const handles = host.querySelectorAll<HTMLButtonElement>(".canvas-node-reference-drag-handle");
+            const transfer = new dom.DataTransfer();
+            await drag(handles[0], "dragstart", transfer);
+            await drag(host.querySelectorAll("[data-reference-chip]")[2], "drop", transfer);
+            expect(ordered).toEqual([[references[1].nodeId, references[2].nodeId, references[0].nodeId]]);
+            expect(inserted).toHaveLength(1);
+            await act(async () => handles[1].dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true, cancelable: true })));
+            expect(ordered[1]).toEqual([references[1].nodeId, references[0].nodeId, references[2].nodeId]);
+
+            const replacement = new dom.DataTransfer();
+            replacement.setData("application/x-canvas-image-node-id", "replacement-source");
+            await drag(host.querySelector("[data-reference-chip]")!, "drop", replacement);
+            expect(replacements).toEqual([[references[0].nodeId, "replacement-source"]]);
+        } finally {
+            await act(async () => root.unmount());
+            host.remove();
+        }
+    });
+}
 
 test("添加素材直接展示未连接的画布视频，选择后建立引用", async () => {
     const host = document.createElement("div");

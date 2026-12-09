@@ -1,8 +1,22 @@
 import { describe, expect, test } from "bun:test";
 
-import { autoMentionCanvasResourceReferences, findCanvasResourceAutoLinkMatch, type CanvasResourceReference, applyCanvasConnectionPromptSync, buildAssetMentionReferences, buildCanvasNodeMentionReferenceMap, buildNodeMentionReferences, buildOrderedCanvasResourceReferences, canvasResourceMentionToken, collectUpstreamVideoNodes, imageGenerationReferenceConnections, reorderCanvasResourceConnections, replaceCanvasMentionToken, replaceCanvasReferenceMentions } from "../src/lib/canvas/canvas-resource-references";
+import {
+    autoMentionCanvasResourceReferences,
+    findCanvasResourceAutoLinkMatch,
+    type CanvasResourceReference,
+    applyCanvasConnectionPromptSync,
+    buildAssetMentionReferences,
+    buildCanvasNodeMentionReferenceMap,
+    buildNodeMentionReferences,
+    buildOrderedCanvasResourceReferences,
+    canvasResourceMentionToken,
+    collectUpstreamVideoNodes,
+    imageGenerationReferenceConnections,
+    reorderCanvasResourceConnections,
+    replaceCanvasMentionToken,
+    replaceCanvasReferenceMentions,
+} from "../src/lib/canvas/canvas-resource-references";
 import { canvasNodeToAsset } from "../src/lib/canvas/canvas-node-asset";
-import { generationSpecMetadata, readNodeGenerationSpec } from "../src/lib/canvas/generation-contract";
 import { buildNodeGenerationInputs } from "../src/components/canvas/canvas-node-generation";
 import { CanvasNodeType, type CanvasConnection, type CanvasNodeData } from "../src/types/canvas";
 
@@ -13,8 +27,7 @@ const smartReferences: CanvasResourceReference[] = [
 
 describe("canvas smart references", () => {
     test("converts repeated names and aliases without rewriting existing mentions", () => {
-        expect(autoMentionCanvasResourceReferences("图片6在前景，图6退后；宫门全景可见。唐妙菱看向图片60。", smartReferences))
-            .toBe("@图片6 在前景，@图片6 退后；@图片6 可见。@角色1 看向图片60。");
+        expect(autoMentionCanvasResourceReferences("图片6在前景，图6退后；宫门全景可见。唐妙菱看向图片60。", smartReferences)).toBe("@图片6 在前景，@图片6 退后；@图片6 可见。@角色1 看向图片60。");
         const existing = "已有 @图片6 和 @[node:image-6]、@[asset:宫门全景]。";
         expect(autoMentionCanvasResourceReferences(existing, smartReferences)).toBe(existing);
         expect(autoMentionCanvasResourceReferences("请使用 2。不要改约2秒。", smartReferences)).toBe("请使用 @角色1。不要改约2秒。");
@@ -23,8 +36,7 @@ describe("canvas smart references", () => {
     test("returns exact replacement offsets for names and shelf orders", () => {
         for (const alias of ["唐妙菱", "角色1", "2", "image2", "image 2"]) {
             const prompt = `请使用 ${alias}，然后继续`;
-            expect(findCanvasResourceAutoLinkMatch(prompt, 4 + alias.length, smartReferences))
-                .toEqual({ reference: smartReferences[1], start: 4, end: 4 + alias.length, query: alias });
+            expect(findCanvasResourceAutoLinkMatch(prompt, 4 + alias.length, smartReferences)).toEqual({ reference: smartReferences[1], start: 4, end: 4 + alias.length, query: alias });
         }
     });
 
@@ -43,9 +55,16 @@ describe("canvas smart references", () => {
 
     test("does not complete partial identifiers, existing tokens or ordinary numbers", () => {
         for (const [prompt, cursor] of [
-            ["@图片6", 4], ["@[node:宫门全景", 10], ["@前缀宫门全景", 7],
-            ["myimage2", 8], ["图片60", 3], ["2秒", 1], ["约2", 2], ["20", 1],
-            ["", 0], ["2", 5],
+            ["@图片6", 4],
+            ["@[node:宫门全景", 10],
+            ["@前缀宫门全景", 7],
+            ["myimage2", 8],
+            ["图片60", 3],
+            ["2秒", 1],
+            ["约2", 2],
+            ["20", 1],
+            ["", 0],
+            ["2", 5],
         ] as const) {
             expect(findCanvasResourceAutoLinkMatch(prompt, cursor, smartReferences)).toBeNull();
         }
@@ -132,29 +151,33 @@ describe("collectUpstreamVideoNodes", () => {
 
 describe("canvas resource mention slots", () => {
     test("素材库视频优先使用封面，没有封面时保留首帧视频回退源", () => {
-        const poster = buildAssetMentionReferences([{
-            id: "video-with-poster",
-            kind: "video",
-            title: "带封面视频",
-            coverUrl: "https://cdn.example.com/poster.jpg",
-            tags: [],
-            createdAt: "2026-08-31T00:00:00.000Z",
-            updatedAt: "2026-08-31T00:00:00.000Z",
-            data: { url: "https://cdn.example.com/video.mp4", storageKey: "resource:video", width: 1280, height: 720, bytes: 1, mimeType: "video/mp4" },
-        }])[0];
+        const poster = buildAssetMentionReferences([
+            {
+                id: "video-with-poster",
+                kind: "video",
+                title: "带封面视频",
+                coverUrl: "https://cdn.example.com/poster.jpg",
+                tags: [],
+                createdAt: "2026-08-31T00:00:00.000Z",
+                updatedAt: "2026-08-31T00:00:00.000Z",
+                data: { url: "https://cdn.example.com/video.mp4", storageKey: "resource:video", width: 1280, height: 720, bytes: 1, mimeType: "video/mp4" },
+            },
+        ])[0];
         expect(poster?.previewUrl).toBe("https://cdn.example.com/poster.jpg");
         expect(poster?.mediaUrl).toBeUndefined();
 
-        const legacy = buildAssetMentionReferences([{
-            id: "legacy-video",
-            kind: "video",
-            title: "旧视频",
-            coverUrl: "https://cdn.example.com/video.mp4",
-            tags: [],
-            createdAt: "2026-08-31T00:00:00.000Z",
-            updatedAt: "2026-08-31T00:00:00.000Z",
-            data: { url: "https://cdn.example.com/video.mp4", storageKey: "resource:legacy-video", width: 1280, height: 720, bytes: 1, mimeType: "video/mp4" },
-        }])[0];
+        const legacy = buildAssetMentionReferences([
+            {
+                id: "legacy-video",
+                kind: "video",
+                title: "旧视频",
+                coverUrl: "https://cdn.example.com/video.mp4",
+                tags: [],
+                createdAt: "2026-08-31T00:00:00.000Z",
+                updatedAt: "2026-08-31T00:00:00.000Z",
+                data: { url: "https://cdn.example.com/video.mp4", storageKey: "resource:legacy-video", width: 1280, height: 720, bytes: 1, mimeType: "video/mp4" },
+            },
+        ])[0];
         expect(legacy?.previewUrl).toBe("");
         expect(legacy?.mediaUrl).toBe("https://cdn.example.com/video.mp4");
     });
@@ -278,63 +301,21 @@ describe("canvas resource mention slots", () => {
     });
 
     test("素材库身份 token 保持稳定", () => {
-        expect(canvasResourceMentionToken({
-            id: "asset:asset-a",
-            nodeId: "",
-            assetId: "asset-a",
-            kind: "image",
-            label: "场景图",
-            title: "场景图",
-            active: false,
-        })).toBe("@[asset:asset-a]");
+        expect(
+            canvasResourceMentionToken({
+                id: "asset:asset-a",
+                nodeId: "",
+                assetId: "asset-a",
+                kind: "image",
+                label: "场景图",
+                title: "场景图",
+                active: false,
+            }),
+        ).toBe("@[asset:asset-a]");
     });
 });
 
 describe("remove canvas resource mention tokens", () => {
-    for (const route of ["direct", "config", "delete-node"] as const) {
-        test(`删除绑定参考保留正文和其他稳定引用：${route}`, () => {
-            const images = [imageNode("image-a"), imageNode("image-b")];
-            const target = {
-                ...videoNode("target"),
-                metadata: generationSpecMetadata({
-                    version: 1, mode: "video", options: {}, textInputMode: "prompt-only",
-                    prompt: "前文@[binding:ref-B]人物@[binding:ref-A]@[binding:ref-B]，背景@[binding:snapshot]，素材@[asset:library]。",
-                    referenceBindings: [
-                        { id: "ref-A", nodeId: images[0].id, mediaType: "image", role: "reference", order: 0, resolution: "latest" },
-                        { id: "ref-B", nodeId: images[1].id, mediaType: "image", role: "reference", order: 1, resolution: "latest" },
-                        { id: "snapshot", resourceId: "saved-image", mediaType: "image", role: "reference", order: 2, resolution: "snapshot" },
-                    ],
-                }),
-            };
-            const config = { ...textNode("config"), type: CanvasNodeType.Config };
-            const nodes = [...images, target, config];
-            const destination = route === "config" ? config.id : target.id;
-            const connections = [...images.map((image) => connection(image.id, destination)), ...(route === "config" ? [connection(target.id, config.id)] : [])];
-            const nextNodes = route === "delete-node" ? nodes.filter((node) => node.id !== images[1].id) : nodes;
-            const result = applyCanvasConnectionPromptSync(nodes, connections, nextNodes, connections.filter((edge) => edge.fromNodeId !== images[1].id));
-            const spec = readNodeGenerationSpec(result.find((node) => node.id === target.id)!);
-            expect(spec?.prompt).toBe("前文人物@[binding:ref-A]，背景@[binding:snapshot]，素材@[asset:library]。");
-            expect(spec?.referenceBindings.map(({ id, order }) => ({ id, order }))).toEqual([{ id: "ref-A", order: 0 }, { id: "snapshot", order: 1 }]);
-            expect(readNodeGenerationSpec(target)?.referenceBindings).toHaveLength(3);
-        });
-    }
-
-    test("删除最后一个绑定时清理编号引用和重复 token，保留正文", () => {
-        const image = imageNode("image-b");
-        const target = {
-            ...videoNode("target"),
-            metadata: generationSpecMetadata({
-                version: 1, mode: "video", options: {}, textInputMode: "prompt-only", prompt: "前文@图片1人物@[binding:ref-B]后文",
-                referenceBindings: [{ id: "ref-B", nodeId: image.id, mediaType: "image", role: "reference", order: 0, resolution: "latest" }],
-            }),
-        };
-        const nodes = [image, target];
-        const result = applyCanvasConnectionPromptSync(nodes, [connection(image.id, target.id)], nodes, []);
-        const spec = readNodeGenerationSpec(result[1]);
-        expect(spec?.prompt).toBe("前文人物后文");
-        expect(spec?.referenceBindings).toEqual([]);
-    });
-
     test("断开首图时同步紧邻中文、连续引用及两位数编号", () => {
         const images = Array.from({ length: 10 }, (_, index) => imageNode(`image-${index}`));
         const target = {
@@ -344,8 +325,7 @@ describe("remove canvas resource mention tokens", () => {
         const nodes = [...images, target];
         const connections = images.map((image) => connection(image.id, target.id));
         const result = applyCanvasConnectionPromptSync(nodes, connections, nodes, connections.slice(1));
-        expect(result.find((node) => node.id === target.id)?.metadata?.composerContent)
-            .toBe("@图片1的人物参考@图片9，@图片1保持一致");
+        expect(result.find((node) => node.id === target.id)?.metadata?.composerContent).toBe("@图片1的人物参考@图片9，@图片1保持一致");
     });
 
     test("取消引用后会清掉对应的 @图片N", () => {

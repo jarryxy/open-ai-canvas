@@ -1,4 +1,3 @@
-import { useCanvasReferencePick } from "./canvas-reference-pick-mode";
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AudioLines, Clock3, FileText, Image, Layers, Pencil, Search, X } from "lucide-react";
@@ -69,8 +68,6 @@ export function CanvasWorkspaceNodeListPanel({
 }
 
 const CanvasNodeListItem = memo(function CanvasNodeListItem({ node, config, active, onSelect }: { node: CanvasNodeData; config: AiConfig; active: boolean; onSelect: () => void }) {
-    const referencePick = useCanvasReferencePick();
-    const pickStatus = referencePick.statuses.get(node.id);
     const times = canvasNodeSearchTimes(node);
     const materialSummary = canvasNodeMaterialSummary(node, config);
     const context = canvasNodeSearchContext(node);
@@ -78,10 +75,6 @@ const CanvasNodeListItem = memo(function CanvasNodeListItem({ node, config, acti
         <button
             type="button"
             role="option"
-            data-reference-pick-id={node.id}
-            data-reference-pick-state={referencePick.active ? (pickStatus?.selectable ? "available" : "disabled") : undefined}
-            aria-disabled={referencePick.active && !pickStatus?.selectable}
-            title={referencePick.active ? pickStatus?.reason : undefined}
             aria-selected={active}
             className="grid w-full grid-cols-[44px_minmax(0,1fr)] items-center gap-2 rounded-[var(--r-md)] px-2 py-2 text-left transition-[background-color,box-shadow] hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
             style={{
@@ -90,7 +83,7 @@ const CanvasNodeListItem = memo(function CanvasNodeListItem({ node, config, acti
                 contentVisibility: "auto",
                 containIntrinsicSize: "48px",
             }}
-            onClick={() => (referencePick.active ? referencePick.select(node.id) : onSelect())}
+            onClick={onSelect}
         >
             <CanvasNodeListThumbnail node={node} />
             <span className="min-w-0 self-center">

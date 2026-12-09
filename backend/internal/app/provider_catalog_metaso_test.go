@@ -16,16 +16,27 @@ func TestMetasoCatalogBuild(t *testing.T) {
 	if err != nil || len(warnings) > 0 {
 		t.Fatalf("parse: %v, %v", err, warnings)
 	}
-	svc, _ := newChannelModelTestService(t)
+	var provider *providercatalog.Provider
+	for i := range catalog.Providers {
+		if catalog.Providers[i].ID == "metaso" {
+			provider = &catalog.Providers[i]
+			break
+		}
+	}
+	if provider == nil {
+		t.Fatal("metaso provider missing")
+	}
 	var entry providercatalog.Model
-	for _, provider := range catalog.Providers {
-		if provider.ID == "metaso" && len(provider.Models) > 0 {
-			entry = provider.Models[0]
+	for _, candidate := range provider.Models {
+		if candidate.ModelKey == "MiniMax-H3" {
+			entry = candidate
+			break
 		}
 	}
 	if entry.ModelKey == "" {
-		t.Fatal("missing metaso catalog entry")
+		t.Fatal("MiniMax-H3 model missing")
 	}
+	svc, _ := newChannelModelTestService(t)
 	item, tiers, err := svc.buildCatalogChannelModel(&model.ModelChannel{ID: "test"}, entry, 3000, 0)
 	if err != nil {
 		t.Fatal(err)

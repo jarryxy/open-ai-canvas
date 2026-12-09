@@ -336,7 +336,10 @@ export const StoryboardRules = memo(function StoryboardRules({
             </div>
             <div className="drama-sbrules-row">
                 <span className="drama-sbrules-label">镜头节奏</span>
-                <ChoiceSlider label="镜头节奏" value={rules.pacing} options={PACING} onChange={(pacing) => set({ pacing })} />
+                <div className="drama-sbrules-segment">
+                    <Segmented label="镜头节奏" value={rules.pacing} options={PACING} onChange={(pacing) => set({ pacing })} />
+                    <span className="drama-sbrules-hint">{PACING.find((item) => item.value === rules.pacing)?.detail}</span>
+                </div>
             </div>
             <div className="drama-sbrules-row">
                 <span className="drama-sbrules-label">对白密度</span>
@@ -362,13 +365,15 @@ export const StoryboardRules = memo(function StoryboardRules({
                     单句 {dialogue.lineMaxRunes} 字按每秒 {dialogue.speechRate} 字要约 {longest} 秒说完，长于每 {dialogue.lineSeconds} 秒一句，实际台词会比设定稀。可调快语速、缩短单句或拉长间隔。
                 </p>
             ) : null}
-            <div className="drama-sbrules-row">
-                <span className="drama-sbrules-label">表演强度</span>
-                <LevelSlider label="表演强度" value={rules.performance} bands={PERFORMANCE_BANDS} onChange={(performance) => set({ performance })} />
-            </div>
-            <div className="drama-sbrules-row">
-                <span className="drama-sbrules-label">运镜动感</span>
-                <LevelSlider label="运镜动感" value={rules.cameraMotion} bands={CAMERA_BANDS} onChange={(cameraMotion) => set({ cameraMotion })} />
+            <div className="drama-sbrules-levels">
+                <div className="drama-sbrules-level-card">
+                    <span className="drama-sbrules-label">表演强度</span>
+                    <LevelSlider label="表演强度" value={rules.performance} bands={PERFORMANCE_BANDS} onChange={(performance) => set({ performance })} />
+                </div>
+                <div className="drama-sbrules-level-card">
+                    <span className="drama-sbrules-label">运镜动感</span>
+                    <LevelSlider label="运镜动感" value={rules.cameraMotion} bands={CAMERA_BANDS} onChange={(cameraMotion) => set({ cameraMotion })} />
+                </div>
             </div>
             <div className="drama-sbrules-row">
                 <span className="drama-sbrules-label">转场</span>

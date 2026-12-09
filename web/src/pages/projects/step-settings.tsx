@@ -93,11 +93,11 @@ export const DramaTextSteps = memo(function DramaTextSteps({
     return (
         <div className="drama-steps" role="list" aria-label="文字步骤">
             {canUseSkills && (
-                <div className="drama-step-field">
+                <div className="drama-steps-head">
+                    <small className="drama-step-note">{recommendation.isError ? "平台推荐读取失败，可重试或单独选择技能。" : "按平台推荐一次配置以下四步的写作技能"}</small>
                     <Button size="small" loading={recommendation.isFetching} onClick={applyDirectorSkills}>
                         应用短剧导演预设
                     </Button>
-                    <small className="drama-step-note">{recommendation.isError ? "平台推荐读取失败，可重试或单独选择技能。" : `按平台推荐设置这${includePlanning ? "四" : "三"}步的写作技能。`}</small>
                 </div>
             )}
             {includePlanning && (

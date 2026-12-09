@@ -26,7 +26,8 @@ func TestProtocolReceiptLogOutcome(t *testing.T) {
 		{"processing", protocol.StatusProcessing, 200, nil, nil, model.ApiCallStatusSucceeded, ""},
 		{"failed", protocol.StatusFailed, 200, nil, nil, model.ApiCallStatusFailed, "task_failed"},
 		{"cancelled", protocol.StatusCancelled, 200, nil, nil, model.ApiCallStatusFailed, "task_cancelled"},
-		{"parse error retains fallback", protocol.StatusSucceeded, 200, errors.New("invalid response"), nil, model.ApiCallStatusFailed, "200"},
+		{"parse error retains successful HTTP-style envelope fallback", protocol.StatusSucceeded, 200, errors.New("invalid response"), nil, model.ApiCallStatusSucceeded, ""},
+		{"parse error retains business failure fallback", protocol.StatusFailed, 200, errors.New("invalid response"), nil, model.ApiCallStatusFailed, "provider_failed"},
 		{"HTTP failure", protocol.StatusSucceeded, 500, nil, nil, model.ApiCallStatusFailed, ""},
 		{"network failure", protocol.StatusSucceeded, 200, nil, context.DeadlineExceeded, model.ApiCallStatusFailed, "upstream_timeout"},
 	} {
@@ -43,6 +44,9 @@ func TestProtocolReceiptLogOutcome(t *testing.T) {
 				t.Fatal(err)
 			}
 			body := []byte(`{"code":200,"data":{"status":"completed"}}`)
+			if tc.parseErr != nil && tc.state == protocol.StatusFailed {
+				body = []byte(`{"code":200,"data":{"status":"failed","error":{"code":"provider_failed","message":"provider reason"}}}`)
+			}
 			if tc.httpCode >= 400 || tc.requestErr != nil {
 				body = nil
 			}

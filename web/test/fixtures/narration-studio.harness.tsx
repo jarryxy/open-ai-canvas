@@ -1,6 +1,6 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import type { NarrationDetail } from "../../src/services/api/narration";
+import type { NarrationDetail, NarrationShot } from "../../src/services/api/narration";
 
 const dom = new Window({ url: "http://localhost/narration/p" });
 for (const [key, value] of Object.entries({
@@ -27,7 +27,7 @@ for (const [key, value] of Object.entries({
     IS_REACT_ACT_ENVIRONMENT: true,
 }))
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-const { act } = await import("react");
+const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MemoryRouter } = await import("react-router");
 const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
@@ -35,6 +35,8 @@ const { App, ConfigProvider } = await import("antd");
 const { http } = await import("../../src/services/api/request");
 const { useUserStore } = await import("../../src/stores/use-user-store");
 const { default: Studio } = await import("../../src/pages/narration/narration-studio-view");
+const { NarrationSegmentShots } = await import("../../src/pages/narration/narration-segment-shots");
+const { applyNarrationShotEdit } = await import("../../src/lib/narration/cue-editing");
 useUserStore.setState({ user: { id: "owner" } as NonNullable<ReturnType<typeof useUserStore.getState>["user"]> });
 const requests: { path: string; input: unknown }[] = [];
 const get = spyOn(http, "get").mockImplementation(async () => ({ models: [], channels: [], options: { text: [], image: [], video: [] } }));
@@ -66,6 +68,66 @@ const host = dom.document.createElement("div");
 dom.document.body.append(host);
 const root = createRoot(host as unknown as HTMLElement);
 let restored = "";
+
+test("真实分镜编辑可选择字幕、联动切点并保存，非法范围保留草稿", async () => {
+    const source = {
+        ...detail,
+        cues: [
+            { id: "c1", startMs: 0, endMs: 1000, text: "开门" },
+            { id: "c2", startMs: 1000, endMs: 2000, text: "坐下" },
+            { id: "c3", startMs: 2000, endMs: 3000, text: "回头" },
+        ],
+        shots: [
+            { ...detail.shots[0], endMs: 1000, cueIds: ["c1"] },
+            { ...detail.shots[0], id: "next", startMs: 1000, endMs: 3000, cueIds: ["c2", "c3"] },
+        ],
+    };
+    let saved: NarrationShot[] = [];
+    function Editor() {
+        const [draft, setDraft] = useState(source.shots[0]);
+        return (
+            <App>
+                <NarrationSegmentShots
+                    detail={source}
+                    shot={draft}
+                    disabled={false}
+                    onChange={setDraft}
+                    onSave={async () => {
+                        saved = applyNarrationShotEdit(source.shots, draft, source.cues);
+                    }}
+                />
+            </App>
+        );
+    }
+    await act(async () => root.render(<Editor />));
+    await click("编辑");
+    const select = dom.document.querySelector('[aria-label="选择对应字幕"]');
+    expect(select).not.toBeNull();
+    await act(async () => select!.dispatchEvent(new dom.MouseEvent("mousedown", { bubbles: true })));
+    await flush();
+    const choose = async (text: string) => {
+        const option = [...dom.document.querySelectorAll<HTMLElement>(".ant-select-item-option")].find((node) => node.textContent?.includes(text));
+        expect(option, text).toBeDefined();
+        await act(async () => option!.click());
+        await flush();
+    };
+    await choose("坐下");
+    await click("应用字幕选择");
+    expect(dom.document.querySelector(".drama-sdx-shot-time")?.textContent).toBe("0s–2s");
+    await choose("回头");
+    await click("应用字幕选择");
+    expect(dom.document.querySelector('[role="alert"]')?.textContent).toContain("时长");
+    expect(dom.document.querySelector(".drama-sdx-shot-time")?.textContent).toBe("0s–2s");
+    await choose("回头");
+    await click("完成");
+    expect(saved.map((shot) => [shot.startMs, shot.endMs, shot.cueIds])).toEqual([
+        [0, 2000, ["c1", "c2"]],
+        [2000, 3000, ["c3"]],
+    ]);
+    expect(source.cues.map((cue) => cue.text)).toEqual(["开门", "坐下", "回头"]);
+    expect(dom.document.querySelector('[aria-label="选择对应字幕"]')).toBeNull();
+    await act(async () => root.render(<></>));
+});
 
 test("其他镜头运行时可生成、重写及精修当前段，内容写入仍锁定", async () => {
     const running = { ...detail, tasks: [{ kind: "video", targetId: "other", revision: 1, applied: false, task: { status: "running" } }] } as NarrationDetail;

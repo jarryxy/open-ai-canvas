@@ -1,5 +1,7 @@
 import { narrationNeedsPolling, narrationEpisodeProgress } from "@/lib/narration/progress";
 import { narrationAssetEditingBlocked } from "@/lib/narration/asset-status";
+import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
+import { NarrationCueEditor } from "./narration-cue-editor";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { App, Button, Input, InputNumber, Popconfirm, Select, Upload as AntUpload } from "antd";
 import { ArrowLeft, Clapperboard, Film, LayoutDashboard, Pencil, RefreshCw, ScrollText, Trash2, Upload, UsersRound } from "lucide-react";
@@ -484,15 +486,14 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
             if (shotEdit)
                 await save({
                     revision: editorRevision,
-                    shots: data.shots.map((item, index) =>
-                        item.id === shotEdit.id ? shotEdit : data.shots[index + 1]?.id === shotEdit.id ? { ...item, endMs: shotEdit.startMs } : data.shots[index - 1]?.id === shotEdit.id ? { ...item, startMs: shotEdit.endMs } : item,
-                    ),
+                    shots: applyNarrationShotEdit(data.shots, shotEdit, data.cues),
                 });
             setShotEdit(null);
         });
     const shotFields = shotEdit && (
         <div className="narration-fields">
             <p className="narration-muted">调整切点时，相邻镜头边界同步移动，字幕时间不变。</p>
+            <NarrationCueEditor key={shotEdit.id} cueIds={shotEdit.cueIds} cues={data.cues} disabled={!!locked} onApply={(ids) => setShotEdit(selectNarrationShotCues(data.shots, shotEdit, ids, data.cues))} />
             <div className="narration-shot-times">
                 <label>
                     开始时间（秒）
@@ -700,9 +701,7 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                             () =>
                                 save({
                                     revision,
-                                    shots: data.shots.map((item, index) =>
-                                        item.id === shot.id ? shot : data.shots[index + 1]?.id === shot.id ? { ...item, endMs: shot.startMs } : data.shots[index - 1]?.id === shot.id ? { ...item, startMs: shot.endMs } : item,
-                                    ),
+                                    shots: applyNarrationShotEdit(data.shots, shot, data.cues),
                                 }),
                             { throwOnError: true },
                         )

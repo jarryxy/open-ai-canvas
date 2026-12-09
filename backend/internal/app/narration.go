@@ -477,7 +477,7 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 				if next.ID == old.ID && next.Continuity != old.Continuity && next.ResourceID != "" {
 					next.AssetsStale = true
 				}
-				if next.ID == old.ID && next.ResourceID != "" && next.ResourceID == old.ResourceID && (next.VideoPrompt != old.VideoPrompt || next.Action != old.Action || next.ImagePrompt != old.ImagePrompt || next.ShotSize != old.ShotSize || next.Camera != old.Camera || next.Transition != old.Transition || narrationJSON(next.AssetIDs) != narrationJSON(old.AssetIDs) || narrationJSON(next.ReferenceAssetIDs) != narrationJSON(old.ReferenceAssetIDs) || narrationJSON(next.Frames) != narrationJSON(old.Frames) || next.StartMs != old.StartMs || next.EndMs != old.EndMs) {
+				if next.ID == old.ID && next.ResourceID != "" && next.ResourceID == old.ResourceID && (next.VideoPrompt != old.VideoPrompt || next.Action != old.Action || next.ImagePrompt != old.ImagePrompt || next.ShotSize != old.ShotSize || next.Camera != old.Camera || next.Transition != old.Transition || narrationJSON(next.CueIDs) != narrationJSON(old.CueIDs) || narrationJSON(next.AssetIDs) != narrationJSON(old.AssetIDs) || narrationJSON(next.ReferenceAssetIDs) != narrationJSON(old.ReferenceAssetIDs) || narrationJSON(next.Frames) != narrationJSON(old.Frames) || next.StartMs != old.StartMs || next.EndMs != old.EndMs) {
 					next.AssetsStale = true
 				}
 			}

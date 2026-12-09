@@ -3,6 +3,8 @@ import { App, Button, Input, Select, Tooltip } from "antd";
 import { Pencil, Plus, Trash2, MessageCircle } from "lucide-react";
 import { narrationFrames, insertNarrationFrame, deleteNarrationFrame } from "@/lib/narration/segments";
 import type { NarrationDetail, NarrationShot, NarrationFrame } from "@/services/api/narration";
+import { selectNarrationFrameCues } from "@/lib/narration/cue-editing";
+import { NarrationCueEditor } from "./narration-cue-editor";
 
 export function NarrationSegmentShots({
     detail,
@@ -34,7 +36,7 @@ export function NarrationSegmentShots({
         <section className="drama-sdx-section" aria-label="本段镜头">
             <div className="drama-sdx-section-head">
                 <strong>本段镜头</strong>
-                <small>按 SRT 时间排列，文案与时间保持不变</small>
+                <small>可调整对应字幕及镜头切点，原 SRT 保持不变</small>
             </div>
             <ol className="drama-sdx-shots">
                 {narrationFrames(shot).map((frame, index) => {
@@ -128,10 +130,7 @@ export function NarrationSegmentShots({
                             </div>
                             {editing === frame.id ? (
                                 <div className="drama-sd-form">
-                                    <div className="drama-sd-quote">
-                                        <span className="drama-sd-label">文案（SRT）</span>
-                                        <p>{rows.find(([label]) => label === "文案")?.[1] || "无字幕区间"}</p>
-                                    </div>
+                                    <NarrationCueEditor cueIds={frame.cueIds} cues={detail.cues} disabled={disabled} onApply={(ids) => onChange(selectNarrationFrameCues(detail.shots, shot, frame.id, ids, detail.cues))} />
                                     <div className="drama-sd-row is-three">
                                         {(
                                             [

@@ -19,7 +19,6 @@ type ImageNodeActionToolId =
     | "layerDecomposition"
     | "emotion"
     | "portraitTexture"
-    | "faceTools"
     | "crop"
     | "split"
     | "upscale"
@@ -41,7 +40,6 @@ type ImageToolHandlers = {
     onLayerDecomposition: (node: CanvasNodeData) => void;
     onEmotion: (node: CanvasNodeData) => void;
     onPortraitTexture: (node: CanvasNodeData) => void;
-    onFaceTools: (node: CanvasNodeData) => void;
     onCrop: (node: CanvasNodeData) => void;
     onUpscale: (node: CanvasNodeData) => void;
     onSuperResolve: (node: CanvasNodeData) => void;
@@ -169,7 +167,6 @@ const imageToolDefinitions: ImageToolDefinition[] = [
         run: (node, handlers) => handlers.onPrevis(node),
     },
     // 图片工具：不调用模型的裁剪、尺寸和标记
-    { id: "faceTools", label: "canvasB.imageTools.faceToolsLabel", icon: () => <Smile className="size-3.5" />, group: "process", order: 47, section: "canvasB.imageTools.sectionSplitMark", run: (node, handlers) => handlers.onFaceTools(node) },
     {
         id: "crop",
         label: "canvasB.imageTools.cropLabel",

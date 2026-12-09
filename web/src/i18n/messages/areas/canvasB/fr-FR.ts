@@ -175,7 +175,6 @@ export const frFR: DeepStringRecord<typeof zhCN> = {
         characterFaceDesc: "Portraits de face, de trois quarts et de profil, yeux à la même hauteur",
         productThreeViewLabel: "Produit 3 vues",
         productThreeViewDesc: "Face, profil et dos du produit à la même échelle",
-        faceToolsLabel: "Face tools",
         cropLabel: "Recadrer",
         cropDesc: "Conserver la zone sélectionnée dans une nouvelle image",
         upscaleLabel: "Redimensionner",

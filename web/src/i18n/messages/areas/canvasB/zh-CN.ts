@@ -173,7 +173,6 @@ export const zhCN = {
         characterFaceDesc: "正脸、四分之三侧脸、正侧脸，统一眼线和头部比例",
         productThreeViewLabel: "产品三视图",
         productThreeViewDesc: "同一产品正、侧、背三面，同尺度对齐结构和材质",
-        faceToolsLabel: "人脸工具",
         cropLabel: "裁剪",
         cropDesc: "保留所选区域，生成新图片",
         upscaleLabel: "调整尺寸",

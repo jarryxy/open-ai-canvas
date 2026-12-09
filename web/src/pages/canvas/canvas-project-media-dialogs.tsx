@@ -1,4 +1,3 @@
-import { CanvasFaceToolsDialog, type FaceOutput } from "@/components/canvas/canvas-face-tools-dialog";
 import { CanvasNodeAnnotationDialog, type CanvasImageAnnotationPayload } from "@/components/canvas/canvas-node-annotation-dialog";
 import { CanvasNodeCropDialog, type CanvasImageCropRect } from "@/components/canvas/canvas-node-crop-dialog";
 import { CanvasNodeRegionEditDialog, type CanvasImageRegionEditPayload } from "@/components/canvas/canvas-node-region-edit-dialog";
@@ -10,9 +9,6 @@ import type { CanvasNodeData } from "@/types/canvas";
 import type { AiConfig } from "@/stores/use-config-store";
 
 type CanvasProjectMediaDialogsProps = {
-    faceToolsNode: CanvasNodeData | null;
-    onCloseFaceTools: () => void;
-    onFaceResults: (node: CanvasNodeData, results: FaceOutput[]) => Promise<void>;
     cropNode: CanvasNodeData | null;
     annotationNode: CanvasNodeData | null;
     annotationEditNode: CanvasNodeData | null;
@@ -43,9 +39,6 @@ type CanvasProjectMediaDialogsProps = {
 };
 
 export function CanvasProjectMediaDialogs({
-    faceToolsNode,
-    onCloseFaceTools,
-    onFaceResults,
     cropNode,
     annotationNode,
     annotationEditNode,
@@ -76,7 +69,6 @@ export function CanvasProjectMediaDialogs({
 }: CanvasProjectMediaDialogsProps) {
     return (
         <>
-            {faceToolsNode?.metadata?.content ? <CanvasFaceToolsDialog key={faceToolsNode.id + ":" + faceToolsNode.metadata.content} node={faceToolsNode} onClose={onCloseFaceTools} onConfirm={(outputs) => onFaceResults(faceToolsNode, outputs)} /> : null}
             {cropNode?.metadata?.content ? <CanvasNodeCropDialog dataUrl={cropNode.metadata.content} open onClose={onCloseCrop} onConfirm={(crop) => onCrop(cropNode, crop)} /> : null}
             {annotationNode?.metadata?.content ? (
                 <CanvasNodeAnnotationDialog

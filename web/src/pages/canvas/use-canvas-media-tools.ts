@@ -149,7 +149,6 @@ export function useCanvasMediaTools({
     const layerSubmissionIds = useRef(new Set<string>());
     const [activeLayerGroupIds, setActiveLayerGroupIds] = useState<ReadonlySet<string>>(new Set());
     const [cropNodeId, setCropNodeId] = useState<string | null>(null);
-    const [faceToolsNodeId, setFaceToolsNodeId] = useState<string | null>(null);
     const [annotationNodeId, setAnnotationNodeId] = useState<string | null>(null);
     const [annotationEditNodeId, setAnnotationEditNodeId] = useState<string | null>(null);
     const [regionEditNodeId, setRegionEditNodeId] = useState<string | null>(null);
@@ -324,32 +323,6 @@ export function useCanvasMediaTools({
 
         if (image.pendingRemoteUpload) message.warning(translate("canvasPage.imageCollage.savedLocally"));
         else await persistMediaNodes([child]);
-    }
-
-    async function saveFaceResults(node: CanvasNodeData, outputs: import("@/components/canvas/canvas-face-tools-dialog").FaceOutput[]) {
-        if (!node.id || !nodesRef.current.some((current) => current.id === node.id)) throw new Error("原图片节点已不存在");
-        const children: CanvasNodeData[] = [];
-        let localOnly = false;
-        for (const output of outputs) {
-            const image = await uploadImage(new File([output.blob], output.name + ".png", { type: "image/png" }));
-            localOnly ||= Boolean(image.pendingRemoteUpload);
-            const size = fitImageNodeSize(image.width, image.height);
-            children.push({
-                id: nanoid(),
-                type: CanvasNodeType.Image,
-                title: (node.title || "图片") + " · " + output.name,
-                position: findAvailableGenerationGroupPosition([...nodesRef.current, ...children], { x: node.position.x + node.width + 96, y: node.position.y }, size),
-                ...size,
-                metadata: imageMetadata(image),
-            });
-        }
-        if (!nodesRef.current.some((current) => current.id === node.id)) throw new Error("原图片节点已不存在");
-        setNodes((current) => [...current, ...children]);
-        setConnections((current) => [...current, ...children.map((child) => ({ id: nanoid(), fromNodeId: node.id, toNodeId: child.id }))]);
-        setSelectedNodeIds(new Set(children.map((child) => child.id)));
-        setSelectedConnectionId(null);
-        if (localOnly) message.warning("处理结果已添加到画布，仅保存到本地缓存");
-        else await persistMediaNodes(children);
     }
 
     const saveAnnotatedImageNode = useCallback(
@@ -2166,9 +2139,6 @@ export function useCanvasMediaTools({
         imageEditPreset,
         layerDecompositionNodeId,
         textEditNodeId,
-        faceToolsNodeId,
-        setFaceToolsNodeId,
-        saveFaceResults,
         saveAnnotatedImageNode,
         segmentDialogMode,
         segmentDialogNodeId,

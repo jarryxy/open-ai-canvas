@@ -2415,7 +2415,7 @@
 }
 @media (max-width: 780px) {
     .drama-cast-modal-body {
-        grid-template-columns: 1fr;
+        display: block;
         overflow-y: auto;
     }
     .drama-cast-modal-media {
@@ -4945,6 +4945,9 @@
 }
 
 /* 制作设置：左侧真分页选项卡 + 作品摘要，右侧按分组展示紧凑 SettingsRow / 表单流。 */
+.drama-view-scroll:has(.drama-cfg) {
+    scrollbar-gutter: stable;
+}
 .drama-cfg {
     display: grid;
     grid-template-columns: 212px minmax(0, 920px);
@@ -5076,6 +5079,14 @@
     }
     .drama-cfg-epmode-control {
         justify-items: start;
+    }
+}
+@media (max-width: 480px) {
+    .drama-cfg-panel .drama-sbrules-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .drama-cfg-panel .drama-sbrules-row:has(.drama-sbrules-number) .drama-sbrules-label {
+        width: 100%;
     }
 }
 .drama-cfg-card {

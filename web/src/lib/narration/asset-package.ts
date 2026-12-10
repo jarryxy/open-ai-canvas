@@ -5,8 +5,23 @@ export const NARRATION_ASSET_PACKAGE_FORMAT = "yingce.narration-asset-package";
 const MAX_MANIFEST = 20 << 20;
 const MAX_IMAGE = 40 << 20;
 const MAX_ENTRIES = 50_000;
+const VOICE_TYPES: Record<string, string> = { mp3: "audio/mpeg", wav: "audio/wav", m4a: "audio/mp4", mp4: "audio/mp4", aac: "audio/aac", ogg: "audio/ogg", opus: "audio/ogg", flac: "audio/flac", webm: "audio/webm" };
 const IMAGE_TYPES: Record<string, string> = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
-type PackageAsset = { id?: string; parentId?: string; category?: string; aliases?: string[]; imageStyle?: string; lookName?: string; kind: string; name: string; description?: string; imagePrompt?: string; image?: string };
+type PackageAsset = {
+    id?: string;
+    parentId?: string;
+    category?: string;
+    aliases?: string[];
+    imageStyle?: string;
+    lookName?: string;
+    kind: string;
+    name: string;
+    description?: string;
+    imagePrompt?: string;
+    voiceInstructions?: string;
+    voice?: string;
+    image?: string;
+};
 type PackageShot = { startMs: number; endMs: number; cueIds: string[]; action?: string; imagePrompt?: string; videoPrompt?: string; video?: string };
 export type NarrationPackageEpisode = { number: number; title: string; fileName: string; srt: string; cues: NarrationCue[]; assets: PackageAsset[]; shots: PackageShot[]; audio?: string };
 export type NarrationAssetManifest = {
@@ -17,12 +32,13 @@ export type NarrationAssetManifest = {
     episodes: NarrationPackageEpisode[];
 };
 export type NarrationAssetPackage = { file: Blob; manifest: NarrationAssetManifest; entry: (path: string) => ZipEntry | undefined };
-export type NarrationImportOptions = { images: boolean; descriptions: boolean; prompts: boolean };
+export type NarrationImportOptions = { images: boolean; voices?: boolean; descriptions: boolean; prompts: boolean };
 export type NarrationAssetImportOperation = {
     number: number;
     detail: NarrationDetail;
     assets: NarrationAsset[];
     shots: NarrationShot[];
+    voices: Array<{ assetId: string; entry: ZipEntry; mime: string; fileName: string }>;
     images: Array<{ assetId: string; entry: ZipEntry; mime: string; fileName: string }>;
     labels: string[];
 };
@@ -68,6 +84,8 @@ export function parseNarrationAssetManifest(value: unknown): NarrationAssetManif
                 !isText(asset.name, 160) ||
                 !asset.name.trim() ||
                 !optionalText(asset.description) ||
+                !optionalText(asset.voiceInstructions) ||
+                (asset.voice !== undefined && (!safePath(asset.voice) || asset.kind !== "character" || !!asset.parentId)) ||
                 !optionalText(asset.imagePrompt) ||
                 !optionalText(asset.id) ||
                 !optionalText(asset.parentId) ||
@@ -178,6 +196,7 @@ export function buildNarrationAssetImportPlan(pkg: NarrationAssetPackage, option
     const operations: NarrationAssetImportOperation[] = [];
     const skipped: string[] = [];
     const shared = new Set<string>();
+    const importedVoices = new Set<string>();
     for (const source of pkg.manifest.episodes) {
         const target = targets.find((item) => item.number === source.number)?.detail;
         const label = `第 ${source.number} 集`;
@@ -189,11 +208,11 @@ export function buildNarrationAssetImportPlan(pkg: NarrationAssetPackage, option
             skipped.push(`${label}：SRT 更新后的分镜尚未复核，请先完成重新规划`);
             continue;
         }
-        const operation: NarrationAssetImportOperation = { number: source.number, detail: target, assets: target.assets.map((asset) => ({ ...asset })), shots: target.shots.map((shot) => ({ ...shot })), images: [], labels: [] };
+        const operation: NarrationAssetImportOperation = { number: source.number, detail: target, assets: target.assets.map((asset) => ({ ...asset })), shots: target.shots.map((shot) => ({ ...shot })), images: [], voices: [], labels: [] };
         const sourceNames = countKeys(source.assets, (asset) => assetKey(asset, source.assets));
         const targetNames = countKeys(target.assets, (asset) => assetKey(asset, target.assets));
         for (const asset of source.assets) {
-            if (!options.images && !options.descriptions) break;
+            if (!options.images && !options.descriptions && !options.voices) break;
             if (asset.parentId) {
                 const parent = source.assets.find((item) => item.id === asset.parentId && item.kind === "character" && !item.parentId);
                 if (
@@ -211,6 +230,18 @@ export function buildNarrationAssetImportPlan(pkg: NarrationAssetPackage, option
                 continue;
             }
             const destination = operation.assets.find((item) => assetKey(item, operation.assets) === name)!;
+            if (options.voices && asset.voice && !importedVoices.has(destination.id)) {
+                const entry = pkg.entry(asset.voice);
+                const fileName = asset.voice.split("/").pop()!;
+                const mime = VOICE_TYPES[fileName.split(".").pop()!.toLowerCase()];
+                if (!entry || !mime || !entry.size || entry.size > 20 << 20 || entry.compressedSize > 20 << 20) skipped.push(label + " · " + asset.name + "：声音样本缺失、格式不支持或超过 20 MB");
+                else {
+                    importedVoices.add(destination.id);
+                    operation.voices.push({ assetId: destination.id, entry, mime, fileName });
+                    operation.labels.push(asset.name + " · 角色音色");
+                }
+            }
+            if (!options.images && !options.descriptions) continue;
             if (destination.locked) {
                 skipped.push(`${label} · ${asset.name}：已锁定，未覆盖设定和参考图`);
                 continue;
@@ -222,7 +253,7 @@ export function buildNarrationAssetImportPlan(pkg: NarrationAssetPackage, option
             shared.add(destination.id);
             if (options.descriptions && pkg.manifest.includes.prompts) {
                 let changed = false;
-                for (const key of ["description", "imagePrompt", "category", "imageStyle", "lookName"] as const)
+                for (const key of ["description", "imagePrompt", "category", "imageStyle", "lookName", "voiceInstructions"] as const)
                     if (asset[key] !== undefined && asset[key] !== destination[key]) {
                         destination[key] = asset[key]!;
                         changed = true;

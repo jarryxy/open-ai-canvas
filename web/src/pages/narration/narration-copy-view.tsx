@@ -1,7 +1,8 @@
+import { ScreenplayScene, ScreenplaySelection, SourceComparisonToggle, SourceComparisonPane } from "@/components/production/script-controls";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Button } from "antd";
 import { WorkspaceState } from "@/components/layout/workspace-state";
-import { ArrowLeft, ArrowDownToLine, BookOpen, PanelRightClose, PanelRightOpen, Pencil, Quote, Upload } from "lucide-react";
+import { ArrowLeft, ArrowDownToLine, BookOpen, Pencil, Quote, Upload } from "lucide-react";
 
 import type { NarrationCue, NarrationDetail, NarrationShot } from "@/services/api/narration";
 
@@ -116,24 +117,15 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
     };
 
     return (
-        <div className={`narration-copy-view${sourceOpen ? "" : " is-source-hidden"}${mobileSource ? " is-mobile-source" : ""}`}>
+        <div className={`drama-scriptv narration-copy-view${sourceOpen ? "" : " is-source-hidden"}${mobileSource ? " is-mobile-source" : ""}`}>
             <input ref={fileInput} type="file" accept=".srt" hidden disabled={replacingDisabled} onChange={onReplace} aria-label="替换本集 SRT 字幕文件" />
-            <div ref={mainPane} className="narration-copy-main thin-scrollbar">
+            <div ref={mainPane} className="drama-scriptv-main narration-copy-main thin-scrollbar">
                 <section className="drama-scriptv-brief">
                     <div className="drama-scriptv-brief-head flex-wrap">
                         <span className="drama-eyebrow">本集文案</span>
                         <span className="drama-scriptv-format">素材：SRT 字幕</span>
                         <div className="narration-copy-brief-actions">
-                            <Button
-                                className="narration-copy-desktop-toggle"
-                                size="small"
-                                type="text"
-                                icon={sourceOpen ? <PanelRightClose size={14} /> : <PanelRightOpen size={14} />}
-                                aria-pressed={sourceOpen}
-                                aria-label={sourceOpen ? "收起原文" : "对照原文"}
-                                title={sourceOpen ? "收起原文" : "对照原文"}
-                                onClick={() => setSourceOpen((open) => !open)}
-                            />
+                            <SourceComparisonToggle className="narration-copy-desktop-toggle" open={sourceOpen} onToggle={() => setSourceOpen((open) => !open)} />
                             <Button className="narration-copy-mobile-toggle" size="small" type="text" icon={<BookOpen size={14} />} onClick={() => setMobileSource(true)}>
                                 对照原文
                             </Button>
@@ -160,14 +152,13 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
                 {shots.length ? (
                     <div className="narration-screenplay">
                         {groups.map((group, sceneIndex) => (
-                            <section key={group.key} className="narration-screenplay-scene">
-                                <header>
-                                    <span className="narration-screenplay-scene-no">场 {sceneIndex + 1}</span>
-                                    <strong>{group.name}</strong>
-                                    <span className="narration-screenplay-scene-meta">
-                                        {group.shots.length} 镜 · {durationLabel(group.shots.reduce((sum, { shot }) => sum + Math.max(0, shot.endMs - shot.startMs), 0))}
-                                    </span>
-                                </header>
+                            <ScreenplayScene
+                                key={group.key}
+                                classPrefix="narration-screenplay"
+                                number={sceneIndex + 1}
+                                title={group.name}
+                                detail={`${group.shots.length} 镜 · ${durationLabel(group.shots.reduce((sum, { shot }) => sum + Math.max(0, shot.endMs - shot.startMs), 0))}`}
+                            >
                                 {group.shots.map(({ shot, position }) => {
                                     const linkedCues = shot.cueIds.map((id) => cueById.get(id)).filter((cue) => cue !== undefined);
                                     const missingCount = shot.cueIds.length - linkedCues.length;
@@ -182,20 +173,7 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
                                             className="narration-screenplay-shot"
                                             data-current={selectedShotId === shot.id}
                                         >
-                                            <div
-                                                className="narration-screenplay-select"
-                                                role="button"
-                                                tabIndex={0}
-                                                aria-current={selectedShotId === shot.id}
-                                                aria-label={`选择镜头 ${position + 1}，${sourceLabel}`}
-                                                onClick={() => selectShot(shot)}
-                                                onKeyDown={(event) => {
-                                                    if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
-                                                        event.preventDefault();
-                                                        selectShot(shot);
-                                                    }
-                                                }}
-                                            >
+                                            <ScreenplaySelection className="narration-screenplay-select" selected={selectedShotId === shot.id} aria-label={`选择镜头 ${position + 1}，${sourceLabel}`} onSelect={() => selectShot(shot)}>
                                                 <span className="narration-screenplay-index">{String(position + 1).padStart(2, "0")}</span>
                                                 <div className="narration-screenplay-content">
                                                     <div className="narration-screenplay-tags">
@@ -216,7 +194,7 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
                                                         </div>
                                                     ) : null}
                                                 </div>
-                                            </div>
+                                            </ScreenplaySelection>
                                             {editingShotId === shot.id && shotEditor ? (
                                                 <div className="narration-screenplay-editor" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                                                     {shotEditor}
@@ -239,7 +217,7 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
                                         </article>
                                     );
                                 })}
-                            </section>
+                            </ScreenplayScene>
                         ))}
                     </div>
                 ) : (
@@ -286,8 +264,11 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
                 )}
             </div>
 
-            <aside className="narration-copy-source" aria-label="SRT 原文对照">
-                <div className="narration-copy-source-head">
+            <SourceComparisonPane
+                classPrefix="narration-copy-source"
+                label="SRT 原文对照"
+                bodyRef={sourcePane}
+                heading={
                     <div className="narration-copy-source-title">
                         <Button
                             className="narration-copy-mobile-toggle"
@@ -312,42 +293,45 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
                             <Button size="small" type="text" icon={<ArrowDownToLine size={14} />} onClick={onDownload} aria-label="下载 SRT" title="下载 SRT" />
                         </div>
                     </div>
+                }
+                navigation={
                     <div className="narration-copy-source-file">
                         <span title={episode.fileName}>{episode.fileName || `${episode.title}.srt`}</span>
                         <span>
                             {cues.length} 条 · {durationLabel(episode.durationMs)}
                         </span>
                     </div>
-                </div>
-                <div ref={sourcePane} className="narration-copy-source-text thin-scrollbar">
-                    {cues.map((cue, index) => (
-                        <button
-                            key={cue.id}
-                            type="button"
-                            ref={(element) => {
-                                if (element) sourceRows.current.set(cue.id, element);
-                                else sourceRows.current.delete(cue.id);
-                            }}
-                            className="narration-copy-source-cue"
-                            aria-pressed={selectedCueIds.has(cue.id)}
-                            onClick={() => selectCue(cue)}
-                        >
-                            <span className="narration-copy-cue-time">
-                                {String(index + 1).padStart(2, "0")} · {formatTime(cue.startMs)} – {formatTime(cue.endMs)}
-                            </span>
-                            <span className="narration-copy-source-cue-body">{cue.text}</span>
-                        </button>
-                    ))}
-                    {!cues.length ? <WorkspaceState compact title="暂无字幕内容" description="请上传有效的 SRT 字幕文件。" /> : null}
-                </div>
-                <div className="narration-copy-source-foot" aria-live="polite">
-                    {needsReview
-                        ? "SRT 已替换，镜头与文案的对应关系待核对"
-                        : selectedShot
-                          ? `镜头 ${shots.indexOf(selectedShot) + 1} · 已定位 ${cues.filter((cue) => selectedCueIds.has(cue.id)).length} 条字幕`
-                          : "点选镜头，自动定位对应文案；点选原文可定位镜头"}
-                </div>
-            </aside>
+                }
+                footer={
+                    <div className="narration-copy-source-foot" aria-live="polite">
+                        {needsReview
+                            ? "SRT 已替换，镜头与文案的对应关系待核对"
+                            : selectedShot
+                              ? `镜头 ${shots.indexOf(selectedShot) + 1} · 已定位 ${cues.filter((cue) => selectedCueIds.has(cue.id)).length} 条字幕`
+                              : "点选镜头，自动定位对应文案；点选原文可定位镜头"}
+                    </div>
+                }
+            >
+                {cues.map((cue, index) => (
+                    <button
+                        key={cue.id}
+                        type="button"
+                        ref={(element) => {
+                            if (element) sourceRows.current.set(cue.id, element);
+                            else sourceRows.current.delete(cue.id);
+                        }}
+                        className="narration-copy-source-cue"
+                        aria-pressed={selectedCueIds.has(cue.id)}
+                        onClick={() => selectCue(cue)}
+                    >
+                        <span className="narration-copy-cue-time">
+                            {String(index + 1).padStart(2, "0")} · {formatTime(cue.startMs)} – {formatTime(cue.endMs)}
+                        </span>
+                        <span className="narration-copy-source-cue-body">{cue.text}</span>
+                    </button>
+                ))}
+                {!cues.length ? <WorkspaceState compact title="暂无字幕内容" description="请上传有效的 SRT 字幕文件。" /> : null}
+            </SourceComparisonPane>
         </div>
     );
 }

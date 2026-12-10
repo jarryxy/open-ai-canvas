@@ -1,6 +1,7 @@
+import { ReferenceAssetCard, ReferencePreviewTile, ReferenceGroupHeader } from "@/components/assets/reference-board";
 import { useRef, useState } from "react";
 import { App, Button, Input, Select } from "antd";
-import { ArrowDown, ArrowUp, Library, Upload, Check, Plus, Search, RotateCcw, ZoomIn } from "lucide-react";
+import { Library, Upload, Search, RotateCcw } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
@@ -97,54 +98,32 @@ export function NarrationSegmentAssets({
     const card = (asset: NarrationAsset, _index: number, ordered = false) => {
         const group = assets.filter((item) => assetKind(item) === assetKind(asset));
         const index = group.findIndex((item) => item.id === asset.id);
+        const move = (direction: number) => {
+            const ids = [...selectedIds];
+            const left = ids.indexOf(asset.id),
+                right = ids.indexOf(group[index + direction].id);
+            [ids[left], ids[right]] = [ids[right], ids[left]];
+            void save(ids);
+        };
         return (
-            <article className={`drama-sdx-asset ${selectedIds.includes(asset.id) ? "is-checked" : ""}`} data-asset-kind={assetKind(asset)} key={asset.id} aria-label={`${asset.name}资产`}>
-                <button className="drama-sdx-asset-thumb" type="button" disabled={!asset.resourceId} onClick={() => asset.resourceId && setPreview({ resourceId: asset.resourceId, name: asset.name })} aria-label={`放大预览${asset.name}`}>
-                    {asset.resourceId ? <img src={resourceFileUrl(asset.resourceId)} alt={asset.name} /> : <span>暂无{labels[assetKind(asset)]}图片</span>}
-                    {asset.resourceId && <ZoomIn className="drama-sdx-asset-zoom size-4" />}
-                </button>
-                <button className="drama-sdx-asset-text" type="button" disabled={dirty || pending} onClick={() => onOpenAssets?.(asset.id)} aria-label={`查看${asset.name}设定`}>
-                    <b>
-                        {asset.name}
-                        {asset.lookName ? ` · ${asset.lookName}` : ""}
-                    </b>
-                </button>
-                <span className="drama-asset-kind">{labels[assetKind(asset)]}</span>
-                <small className="drama-sdx-asset-note">
-                    {prepared?.references.some((ref) => ref.id === asset.id) ? "随请求发送" : selectedIds.includes(asset.id) ? (asset.resourceId ? "未附图：超出本段发送范围或使用续接首帧" : "未附图：暂无参考图片") : "未选用参考图"}
-                </small>
-                <div className="drama-sdx-asset-actions">
-                    <Button
-                        size="small"
-                        type="text"
-                        aria-label={`${selectedIds.includes(asset.id) ? "移除参考图" : "添加参考图"}${asset.name}`}
-                        aria-pressed={selectedIds.includes(asset.id)}
-                        disabled={busy || dirty}
-                        icon={selectedIds.includes(asset.id) ? <Check size={14} /> : <Plus size={14} />}
-                        onClick={() => void toggle(asset)}
-                    >
-                        {selectedIds.includes(asset.id) ? "已引用" : "引用到本段"}
-                    </Button>
-                    {ordered &&
-                        [-1, 1].map((direction) => (
-                            <Button
-                                key={direction}
-                                size="small"
-                                type="text"
-                                aria-label={`${direction < 0 ? "上移" : "下移"}${asset.name}`}
-                                icon={direction < 0 ? <ArrowUp size={13} /> : <ArrowDown size={13} />}
-                                disabled={busy || dirty || index + direction < 0 || index + direction >= group.length}
-                                onClick={() => {
-                                    const ids = [...selectedIds];
-                                    const left = ids.indexOf(asset.id),
-                                        right = ids.indexOf(group[index + direction].id);
-                                    [ids[left], ids[right]] = [ids[right], ids[left]];
-                                    void save(ids);
-                                }}
-                            />
-                        ))}
-                </div>
-            </article>
+            <ReferenceAssetCard
+                key={asset.id}
+                name={`${asset.name}${asset.lookName ? ` · ${asset.lookName}` : ""}`}
+                kind={labels[assetKind(asset)]}
+                assetKind={assetKind(asset)}
+                resourceId={asset.resourceId}
+                media={asset.resourceId ? <img src={resourceFileUrl(asset.resourceId)} alt={asset.name} /> : <span>暂无{labels[assetKind(asset)]}图片</span>}
+                checked={selectedIds.includes(asset.id)}
+                disabled={busy || dirty}
+                openDisabled={dirty || pending}
+                note={prepared?.references.some((ref) => ref.id === asset.id) ? "随请求发送" : selectedIds.includes(asset.id) ? (asset.resourceId ? "未附图：超出本段发送范围或使用续接首帧" : "未附图：暂无参考图片") : "未选用参考图"}
+                onToggle={() => void toggle(asset)}
+                onOpen={onOpenAssets ? () => onOpenAssets(asset.id) : undefined}
+                onPreview={setPreview}
+                moveLabels={["上移", "下移"]}
+                onRaise={ordered && index > 0 ? () => move(-1) : undefined}
+                onLower={ordered && index >= 0 && index < group.length - 1 ? () => move(1) : undefined}
+            />
         );
     };
     const frame = prepared?.references.find((ref) => ref.id === "continuation");
@@ -231,23 +210,17 @@ export function NarrationSegmentAssets({
                     {assets.map((asset) => {
                         const index = prepared?.references.findIndex((ref) => ref.id === asset.id) ?? -1;
                         return (
-                            <button
+                            <ReferencePreviewTile
                                 key={asset.id}
-                                type="button"
-                                className="drama-reference-tile"
-                                data-asset-kind={assetKind(asset)}
-                                disabled={!asset.resourceId}
-                                aria-label={`放大查看${asset.name}`}
-                                onClick={() => asset.resourceId && setPreview({ resourceId: asset.resourceId, name: asset.name })}
-                            >
-                                <span className="drama-reference-tile-image">{asset.resourceId ? <img src={resourceFileUrl(asset.resourceId)} alt={asset.name} /> : <Library size={20} />}</span>
-                                <strong>{asset.name}</strong>
-                                <span>
-                                    <span className="drama-asset-kind">{labels[assetKind(asset)]}</span>
-                                    <span>{index >= 0 ? `参考图 ${index + 1}` : ""}</span>
-                                </span>
-                                {index < 0 && <small>{prepared ? "未附图" : "待计算"}</small>}
-                            </button>
+                                name={asset.name}
+                                kind={assetKind(asset)}
+                                kindLabel={labels[assetKind(asset)]}
+                                media={asset.resourceId ? <img src={resourceFileUrl(asset.resourceId)} alt={asset.name} /> : <Library size={20} />}
+                                ariaLabel={`放大查看${asset.name}`}
+                                onPreview={asset.resourceId ? () => setPreview({ resourceId: asset.resourceId!, name: asset.name }) : undefined}
+                                label={index >= 0 ? `参考图 ${index + 1}` : undefined}
+                                note={index < 0 ? (prepared ? "未附图" : "待计算") : undefined}
+                            />
                         );
                     })}
                 </div>
@@ -268,29 +241,21 @@ export function NarrationSegmentAssets({
                 {groupOrder.map((key) => {
                     const label = labels[key];
                     const groupIndex = activeKinds.indexOf(key);
+                    const moveGroup = (direction: number) => {
+                        const groups = [...activeKinds];
+                        [groups[groupIndex], groups[groupIndex + direction]] = [groups[groupIndex + direction], groups[groupIndex]];
+                        void save(groups.flatMap((kind) => assets.filter((asset) => assetKind(asset) === kind).map((asset) => asset.id)));
+                    };
                     return (
                         <section key={key} className="drama-sdx-asset-group" aria-label={`${label}参考`}>
-                            <div className="drama-sdx-group-head">
-                                <strong className="drama-asset-kind" data-asset-kind={key}>
-                                    {label}
-                                </strong>
-                                <small>{assets.filter((asset) => assetKind(asset) === key).length} 个参考</small>
-                                {[-1, 1].map((direction) => (
-                                    <Button
-                                        key={direction}
-                                        size="small"
-                                        type="text"
-                                        aria-label={`${direction < 0 ? "提前" : "后移"}${label}分组`}
-                                        icon={direction < 0 ? <ArrowUp size={14} /> : <ArrowDown size={14} />}
-                                        disabled={busy || dirty || groupIndex < 0 || groupIndex + direction < 0 || groupIndex + direction >= activeKinds.length}
-                                        onClick={() => {
-                                            const groups = [...activeKinds];
-                                            [groups[groupIndex], groups[groupIndex + direction]] = [groups[groupIndex + direction], groups[groupIndex]];
-                                            void save(groups.flatMap((kind) => assets.filter((asset) => assetKind(asset) === kind).map((asset) => asset.id)));
-                                        }}
-                                    />
-                                ))}
-                            </div>
+                            <ReferenceGroupHeader
+                                kind={key}
+                                label={label}
+                                count={assets.filter((asset) => assetKind(asset) === key).length}
+                                disabled={busy || dirty}
+                                onRaise={groupIndex > 0 ? () => moveGroup(-1) : undefined}
+                                onLower={groupIndex >= 0 && groupIndex < activeKinds.length - 1 ? () => moveGroup(1) : undefined}
+                            />
                             {assets.map((asset, index) => (assetKind(asset) === key ? card(asset, index, true) : null))}
                         </section>
                     );

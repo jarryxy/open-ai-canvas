@@ -36,6 +36,9 @@ export type NarrationAsset = {
     aliases?: string[];
     parentId?: string;
     lookName?: string;
+    voiceInstructions?: string;
+    voiceProfileId?: string;
+    voiceSampleResourceId?: string;
     imageStyle?: string;
     locked?: boolean;
     version?: number;
@@ -73,7 +76,8 @@ const projectPath = (id: string) => `/narration/projects/${encodeURIComponent(id
 const episodePath = (id: string) => `/narration/episodes/${encodeURIComponent(id)}`;
 export const getNarrationAssets = (id: string, signal?: AbortSignal) => http.get<NarrationAssetView[]>(`${projectPath(id)}/assets`, { signal });
 export type NarrationAssetMutation = {
-    action: "create" | "save" | "adopt" | "delete" | "restore" | "link" | "merge";
+    action: "create" | "save" | "adopt" | "delete" | "restore" | "link" | "merge" | "voice";
+    voice?: { voiceProfileId?: string; sampleResourceId?: string; voiceName?: string; clear?: boolean };
     episodeId: string;
     asset: NarrationAsset;
     versionId?: string;
@@ -83,6 +87,7 @@ export type NarrationAssetMutation = {
     regenerate?: boolean;
 };
 export const mutateNarrationAsset = (id: string, input: NarrationAssetMutation) => http.post<NarrationDetail>(`${projectPath(id)}/assets`, input);
+export const mutateNarrationProjectAsset = (id: string, input: Omit<NarrationAssetMutation, "episodeId">) => http.post<NarrationAssetView[]>(`${projectPath(id)}/assets`, input);
 export const rebuildNarrationAssetPrompt = (id: string, asset: NarrationAsset) => http.post<{ imagePrompt: string }>(`${projectPath(id)}/assets/image-prompt`, { asset });
 export const generateNarrationAssets = (id: string, input: { ids: string[]; mode: "missing" | "failed" | "regenerate" }) => http.post<{ queued: number; skipped: number; failed: string[] }>(`${projectPath(id)}/assets/generate`, input);
 export type NarrationProjectListItem = NarrationProject & { coverResourceIds?: string[]; episodeCount: number; doneCount: number; spentMicrocredits: number; heldMicrocredits: number };
@@ -94,7 +99,7 @@ export const deleteNarrationProject = (id: string) => http.delete(projectPath(id
 export const createNarrationEpisode = (id: string, input: { title: string; fileName: string; srt: string; anchorEpisodeId?: string; position?: "before" | "after" }) => http.post<NarrationDetail>(`${projectPath(id)}/episodes`, input);
 export const getNarrationEpisode = (id: string, signal?: AbortSignal) => http.get<NarrationDetail>(episodePath(id), { signal });
 export const saveNarrationFinal = (id: string, input: { resourceId: string; renderHash: string; cut: Record<string, unknown> }, signal?: AbortSignal) => http.post<NarrationDetail>(`${episodePath(id)}/final`, input, { signal });
-export const updateNarrationEpisode = (id: string, input: { revision: number; expectedStateHash?: string; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> }) =>
+export const updateNarrationEpisode = (id: string, input: { revision: number; expectedStateHash?: string; voiceSamples?: Record<string, string>; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> }) =>
     http.patch<NarrationDetail>(episodePath(id), input);
 export const actNarrationEpisode = (id: string, input: { revision: number; expectedStateHash: string; action: "approve" | "generate-media" | "approve-sample" }) => http.post<NarrationDetail>(`${episodePath(id)}/workflow`, input);
 export const replaceNarrationSrt = (id: string, input: { revision: number; fileName: string; srt: string }) => http.post<NarrationDetail>(`${episodePath(id)}/srt`, input);

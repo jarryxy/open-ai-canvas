@@ -23,6 +23,9 @@ description: 影策后端核心持久化表与状态边界
 
 版本 127 增加 `narration_projects.assets_json`，保存独立作品资产目录：稳定 ID、类型、分类、别名、所属角色 `parentId`、造型名、独立图像风格、锁定状态、资产版本及参考图历史。各集 `state_json.assets` 是目录的引用快照，镜头通过 `assetIds` 关联；目录和所有引用快照在同一事务更新。已有单集资产首次读取目录时登记，同 ID 的独立旧资产分别保留，不按名称自动合并。
 
+基础角色在作品目录与分集快照内保存 `voiceInstructions`、`voiceProfileId` 和 `voiceSampleResourceId`。音色记录复用用户声音库，样本沿用资源引用保护。声音字段不参与静音视频提示词与成片有效性哈希。
+
+
 生成结果、上传、素材库选择、画布采用及资产包导入经过同一资产协调规则。上传与采用自动锁定，替换锁定图片必须先单独解锁。参考图历史参与资源删除保护，恢复版本也生成新的采用记录。镜头 `assetsStale` 表示引用资产已变化，旧视频仍保留，新视频采用后清除。图片任务记录 `narrationAssetVersion`，视频任务记录 `narrationAssetVersions`，防止旧输入结果覆盖新设定。
 
 `narration_projects.settings.storyboard` 保存结构化分镜规则：生成时长模式与固定／范围秒数、镜头节奏、表演强度、运镜动感、转场及转场毫秒数；原 `storyboardRules` 保存补充要求。分镜任务输入记录规则与视频模型选择快照，用于采用结果时校验。沿用 JSON 列，不新增关系表或列。

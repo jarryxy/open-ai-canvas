@@ -1,36 +1,32 @@
-import { logicalModelIDForConfig, modelDisplayName, modelOptionName, resolveModelChannel, selectableModelsByCapability, type AiConfig, type ModelCapability } from "@/stores/use-config-store";
+import { dramaChoiceKey, dramaChoiceToModel, modelToDramaChoice } from "@/lib/drama/model-choice";
+import type { AiConfig, ModelCapability } from "@/stores/use-config-store";
+import type { DramaModelChoice } from "@/services/api/drama";
 import type { ModelCatalogResponse } from "@/services/api/logical-models";
 import type { NarrationModelChoice } from "@/services/api/narration";
+export { dramaChoiceKeys as narrationChoiceKeys } from "@/lib/drama/model-choice";
 
-export function narrationChoiceKey(choice?: NarrationModelChoice) {
-    return choice?.logicalModelId ? `l:${choice.logicalModelId}` : choice?.config?.channelId && choice.model ? `c:${choice.config.channelId}:${choice.model}` : "";
+// 两种业务保存格式不同；模型身份、渠道权限及目录匹配沿用短剧实现。
+export function narrationChoiceToDrama(choice?: NarrationModelChoice): DramaModelChoice | undefined {
+    if (!choice) return undefined;
+    return choice.logicalModelId ? { logicalModelId: choice.logicalModelId, label: choice.label } : { channelId: typeof choice.config?.channelId === "string" ? choice.config.channelId : undefined, modelKey: choice.model, label: choice.label };
 }
 
-// 平台模型可在服务端执行。个人渠道的浏览器密钥不写入项目设置。
-export function modelToNarrationChoice(config: AiConfig, value: string): NarrationModelChoice | undefined {
-    if (!value) return;
-    const label = modelDisplayName(config, value);
-    const logicalModelId = logicalModelIDForConfig({ ...config, model: value });
-    if (logicalModelId) return { logicalModelId, label };
-    const channel = resolveModelChannel(config, value);
-    if (channel.scope !== "system" || !channel.id) return;
-    const model = modelOptionName(value);
-    return { provider: "system", model, label, config: { channelId: channel.id, model } };
+export function narrationChoiceFromDrama(choice?: DramaModelChoice): NarrationModelChoice | undefined {
+    if (choice?.logicalModelId) return { logicalModelId: choice.logicalModelId, label: choice.label };
+    if (choice?.channelId && choice.modelKey) return { provider: "system", model: choice.modelKey, label: choice.label, config: { channelId: choice.channelId, model: choice.modelKey } };
+    return undefined;
+}
+
+export function narrationChoiceKey(choice?: NarrationModelChoice) {
+    return dramaChoiceKey(narrationChoiceToDrama(choice));
+}
+
+export function modelToNarrationChoice(config: AiConfig, value: string) {
+    return narrationChoiceFromDrama(modelToDramaChoice(config, value));
 }
 
 export function narrationChoiceToModel(config: AiConfig, capability: ModelCapability, choice?: NarrationModelChoice) {
-    const key = narrationChoiceKey(choice);
-    return key ? selectableModelsByCapability(config, capability).find((value) => narrationChoiceKeys(config, value).includes(key)) || "" : "";
-}
-
-export function narrationChoiceKeys(config: AiConfig, value: string) {
-    if (!value) return [];
-    const keys: string[] = [];
-    const logicalModelId = logicalModelIDForConfig({ ...config, model: value });
-    if (logicalModelId) keys.push(`l:${logicalModelId}`);
-    const channel = resolveModelChannel(config, value);
-    if (channel.scope === "system" && channel.id) keys.push(`c:${channel.id}:${modelOptionName(value)}`);
-    return keys;
+    return dramaChoiceToModel(config, capability, narrationChoiceToDrama(choice));
 }
 
 export function narrationModelOptions(catalog?: ModelCatalogResponse) {

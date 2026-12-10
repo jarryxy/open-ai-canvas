@@ -32,6 +32,9 @@ description: 信封、错误码与 OpenAPI
 
 - `GET /api/narration/projects/:projectId/assets`：返回作品资产、引用集／镜头、生成状态、失败信息、锁定和版本记录。首次将已有分集资产登记到独立作品目录。
 - `POST /api/narration/projects/:projectId/assets`：请求包含 `action`、`episodeId`、`asset`，支持 `create/save/adopt/link/restore/delete/merge`。已有资产携带 `asset.version`；关联使用 `sourceProjectId/sourceAssetId`，恢复使用 `versionId`。`adopt` 仅替换 `resourceId` 并锁定，允许显式替换已锁定图片；普通保存和自动生成仍受锁定保护。造型最多每角色 6 套，删除造型时将段、手动参考和逐镜引用回到角色本体，保留旧媒体并标记视频待更新；基础资产有引用时拒绝删除。`regenerate=true` 在保存或采用后提交受影响镜头，删除造型时提交回到角色本体的待更新镜头，返回 `assetOperation` 中的提交数和逐项失败。
+
+  省略 `episodeId` 时操作作品目录，返回更新后的作品资产列表。指定分集时校验其作品归属并返回分集详情。`action=voice` 使用基础角色当前版本以及 `voice` 字段。该字段接受 `{voiceProfileId}`、`{sampleResourceId, voiceName?}` 或 `{clear:true}`。服务端核对用户、样本类型与资源状态，并把变更同步到引用该角色的分集。保存角色音色不会触发镜头重生成。资产包导入可在分集 PATCH 的 `voiceSamples` 中按角色 ID 指定本次上传的声音样本。
+
 - `POST /api/narration/projects/:projectId/assets/image-prompt`：传入 `asset` 的 `id/name/description/imageStyle`，返回 `imagePrompt`。只编排预览，不保存、不调用模型或计费；预览和提交共用作品参考图方案、独立风格、造型身份与画幅规则。自定义提示词作为完整正文，不重复嵌套方案；造型实际生成前必须有已就绪的角色本体参考图。
 - `POST /api/narration/projects/:projectId/assets/generate`：`ids` 为资产 ID 数组，`mode` 为 `missing/failed/regenerate`，返回 `queued/skipped/failed`。跳过锁定和执行中的资产；模型调用按既有计费规则执行。
 

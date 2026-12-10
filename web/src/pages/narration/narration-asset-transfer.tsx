@@ -63,7 +63,7 @@ function NarrationAssetTransferDialog({ projectId, mode, onClose, onChanged, use
             setPlan(undefined);
             setProgress(undefined);
             setResult(undefined);
-            setOptions({ images: true, descriptions: false, prompts: source.manifest.includes.prompts });
+            setOptions({ images: true, voices: false, descriptions: false, prompts: source.manifest.includes.prompts });
         } catch (error) {
             setRunError(error instanceof Error ? error.message : "读取资产包失败");
         } finally {
@@ -137,7 +137,7 @@ function NarrationAssetTransferDialog({ projectId, mode, onClose, onChanged, use
                             {!project.isLoading && !project.error && !episodes.length && <WorkspaceState compact title="暂无可打包的分集" description="请先上传每集 SRT 后再打包。" />}
                             <div className="narration-transfer-options">
                                 <Checkbox checked={media} onChange={(event) => setMedia(event.target.checked)}>
-                                    媒体文件：角色、场景、道具参考图、镜头视频与外部配音
+                                    媒体文件：角色、场景、道具参考图、角色音色、镜头视频与外部配音
                                 </Checkbox>
                                 <Checkbox checked={prompts} onChange={(event) => setPrompts(event.target.checked)}>
                                     设定资料与提示词：镜头画面、动作、视频提示词（含 Markdown）
@@ -174,6 +174,9 @@ function NarrationAssetTransferDialog({ projectId, mode, onClose, onChanged, use
                                     <div className="narration-transfer-options">
                                         <Checkbox checked={options.images} disabled={busy || !!result || opening} onChange={(event) => setOptions({ ...options, images: event.target.checked })}>
                                             设定参考图：按集号、类型与名称匹配
+                                        </Checkbox>
+                                        <Checkbox checked={!!options.voices} disabled={busy || !!result || opening || !pkg.manifest.includes.media} onChange={(event) => setOptions({ ...options, voices: event.target.checked })}>
+                                            角色音色样本
                                         </Checkbox>
                                         <Checkbox checked={options.descriptions} disabled={busy || !!result || opening || !pkg.manifest.includes.prompts} onChange={(event) => setOptions({ ...options, descriptions: event.target.checked })}>
                                             设定资料：简介与参考图提示词

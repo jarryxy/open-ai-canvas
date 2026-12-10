@@ -1,3 +1,4 @@
+import { ProductionSettingsLayout, SettingsTitle } from "@/components/production/settings-layout";
 import { useRef, useState } from "react";
 import { App, Button, Input, Popover, Select } from "antd";
 import { ChevronDown, ScrollText, UsersRound, Cpu, Clapperboard } from "lucide-react";
@@ -24,7 +25,7 @@ const defaultModelMetadata = {
 type Draft = { revision: number; name: string; style: string; aspectRatio: string; settings: NarrationSettings };
 const fromProject = (project: NarrationProject): Draft => ({ revision: project.revision, name: project.name, style: project.style, aspectRatio: project.aspectRatio, settings: structuredClone(project.settings) });
 
-function ModelFields({ settings, onChange, aspectRatio, group }: { group?: "defaults" | "text" | "references" | "menu"; settings: NarrationSettings; onChange: (settings: NarrationSettings) => void; aspectRatio: string }) {
+function ModelFields({ settings, onChange, aspectRatio, group }: { group: "defaults" | "text" | "references" | "menu"; settings: NarrationSettings; onChange: (settings: NarrationSettings) => void; aspectRatio: string }) {
     const schemes = useAssetSchemes();
     const assets = settings.assets?.mode ? settings.assets : defaultAssetSettings(schemes.data);
     const modelCatalog = useDramaModelCatalog().data;
@@ -53,16 +54,10 @@ function ModelFields({ settings, onChange, aspectRatio, group }: { group?: "defa
     );
     if (group === "menu") return <StudioModelFields models={stepModels} aspectRatio={aspectRatio} disabled={false} onChange={(key, choice) => changeStepModels({ [key]: choice })} />;
     return (
-        <div className="drama-root">
-            {(!group || group === "defaults") && (
-                <section className="grid gap-2">
-                    <div className="drama-settings-title">
-                        <h3>
-                            <Cpu className="size-4" />
-                            制作模型
-                        </h3>
-                        <span>只列出平台可无人值守执行的模型</span>
-                    </div>
+        <section className="drama-cfg-card">
+            {group === "defaults" && (
+                <>
+                    <SettingsTitle title="制作模型" detail="只列出平台可无人值守执行的模型" icon={<Cpu className="size-4" />} />
                     <SettingsModelFields
                         models={stepModels}
                         aspectRatio={aspectRatio}
@@ -72,17 +67,11 @@ function ModelFields({ settings, onChange, aspectRatio, group }: { group?: "defa
                         resolution={<VideoResolutionField option={videoOption} value={settings.videoResolution} onChange={(videoResolution) => onChange({ ...settings, videoResolution })} />}
                     />
                     <p className="drama-cfg-note">成片静音使用生成画面，配音在成片页单独导入。</p>
-                </section>
+                </>
             )}
-            {(!group || group === "text") && (
-                <section className="grid gap-2">
-                    <div className="drama-settings-title">
-                        <h3>
-                            <ScrollText className="size-4" />
-                            文字步骤
-                        </h3>
-                        <span>每一步可以单独设置思考意图、文本模型和写作技能；思考等级按实际使用模型的能力归一化，对之后执行的步骤生效</span>
-                    </div>
+            {group === "text" && (
+                <>
+                    <SettingsTitle title="文字步骤" detail="每一步可以单独设置思考意图、文本模型和写作技能，思考等级按实际使用模型的能力归一化，对之后执行的步骤生效" icon={<ScrollText className="size-4" />} />
                     <DramaTextSteps
                         includePlanning={false}
                         models={stepModels}
@@ -93,22 +82,16 @@ function ModelFields({ settings, onChange, aspectRatio, group }: { group?: "defa
                         textThinking={settings.textThinking || {}}
                         onThinkingChange={(step, value) => step !== "plan" && onChange({ ...settings, textThinking: { ...settings.textThinking, [step]: value } })}
                     />
-                </section>
+                </>
             )}
-            {(!group || group === "references") && (
-                <section className="grid gap-2">
-                    <div className="drama-settings-title">
-                        <h3>
-                            <UsersRound className="size-4" />
-                            参考图
-                        </h3>
-                        <span>参考图随镜头视频请求一起发送，是人物与道具保持一致的锚点；角色、道具、场景可以用不同的图片模型与分辨率，修改只影响之后生成的参考图</span>
-                    </div>
+            {group === "references" && (
+                <>
+                    <SettingsTitle title="参考图" detail="参考图随镜头视频请求一起发送，角色、道具、场景可以用不同的图片模型与分辨率，修改只影响之后生成的参考图" icon={<UsersRound className="size-4" />} />
                     <DramaAssetImageModels models={stepModels} onModelsChange={changeStepModels} resolutions={assets} onResolutionChange={(field, value) => assets && onChange({ ...settings, assets: { ...assets, [field]: value } })} />
-                    <AssetSchemePicker value={assets} imageModel={imageOption("characterImage")} layout={group ? "wide" : "compact"} onChange={(value) => onChange({ ...settings, assets: value })} />
-                </section>
+                    <AssetSchemePicker value={assets} imageModel={imageOption("characterImage")} layout="wide" onChange={(value) => onChange({ ...settings, assets: value })} />
+                </>
             )}
-        </div>
+        </section>
     );
 }
 
@@ -265,92 +248,120 @@ export function NarrationSettingsPanel({ project, busy, onChanged }: { project: 
         }
     };
     return (
-        <section className="narration-settings-view drama-root" aria-label="制作设置">
-            <header className="drama-view-head">
-                <h2 className="drama-view-title">制作设置</h2>
-                <span className="drama-view-sub" role="status">
-                    {stale ? "作品设置已有更新，已保留你的输入" : dirty ? "有未保存的修改" : "修改只影响之后新开始的任务"}
-                </span>
-                <div className="ml-auto flex gap-2">
-                    <Button
-                        disabled={!dirty || saving}
-                        onClick={() => {
-                            setDraft(null);
-                            setError("");
-                        }}
-                    >
-                        {stale ? "载入最新设置" : "还原"}
-                    </Button>
-                    <Button type="primary" disabled={!dirty || !!stale || busy || !value.name.trim()} loading={saving} onClick={() => void save()}>
-                        保存设置
-                    </Button>
-                </div>
-            </header>
-            <div className="drama-view-scroll thin-scrollbar">
-                {stale && (
-                    <p role="alert" className="narration-settings-warning">
-                        项目设置已更新，未保存的输入已保留。
+        <div className="drama-view">
+            <section className="narration-settings-view drama-view-main" aria-label="制作设置">
+                <header className="drama-view-head">
+                    <h2 className="drama-view-title">制作设置</h2>
+                    <span className="drama-view-sub" role="status">
+                        {stale ? "作品设置已有更新，已保留你的输入" : dirty ? "有未保存的修改" : "修改只影响之后新开始的任务"}
+                    </span>
+                    <div className="ml-auto flex gap-2">
                         <Button
-                            type="link"
+                            disabled={!dirty || saving}
                             onClick={() => {
                                 setDraft(null);
                                 setError("");
                             }}
                         >
-                            载入最新设置
+                            {stale ? "载入最新设置" : "还原"}
                         </Button>
-                    </p>
-                )}
-                {error && (
-                    <p role="alert" className="narration-settings-warning">
-                        {error}
-                    </p>
-                )}
-                <fieldset disabled={saving || busy} className="narration-settings-sections drama-root drama-cfg">
-                    <div className="drama-cfg-main">
-                        <section className="drama-cfg-card">
-                            <div className="drama-settings-title">
-                                <h3>
-                                    <Clapperboard className="size-4" />
-                                    分镜规则
-                                </h3>
-                            </div>
-                            <NarrationStoryboardRules settings={value.settings} onChange={(settings) => set({ settings })} />
-                        </section>
-                        <section className="drama-cfg-card">
-                            <ModelFields group="text" settings={value.settings} aspectRatio={value.aspectRatio} onChange={(settings) => set({ settings })} />
-                        </section>
-                        <section className="drama-cfg-card">
-                            <ModelFields group="references" settings={value.settings} aspectRatio={value.aspectRatio} onChange={(settings) => set({ settings })} />
-                        </section>
-                        <section className="drama-cfg-card">
-                            <ModelFields group="defaults" settings={value.settings} aspectRatio={value.aspectRatio} onChange={(settings) => set({ settings })} />
-                        </section>
+                        <Button type="primary" disabled={!dirty || !!stale || busy || !value.name.trim()} loading={saving} onClick={() => void save()}>
+                            保存设置
+                        </Button>
                     </div>
-                    <div className="drama-cfg-side">
-                        <section className="drama-cfg-card">
-                            <div className="drama-settings-title">
-                                <h3>作品设定</h3>
-                            </div>
-                            <div className="drama-cfg-models narration-settings-fields">
-                                <label>
-                                    作品名称
-                                    <Input aria-label="作品名称" value={value.name} maxLength={160} onChange={(event) => set({ name: event.target.value })} />
-                                </label>
-                                <label>
-                                    视觉风格
-                                    <Input.TextArea aria-label="视觉风格" rows={4} value={value.style} onChange={(event) => set({ style: event.target.value })} />
-                                </label>
-                                <label>
-                                    画幅
-                                    <Select aria-label="作品画幅" value={value.aspectRatio} options={["16:9", "9:16", "1:1"].map((option) => ({ value: option, label: option }))} onChange={(aspectRatio) => set({ aspectRatio })} />
-                                </label>
-                            </div>
-                        </section>
-                        <NarrationWorkflowSettings settings={value.settings} onChange={(settings) => set({ settings })} />
-                    </div>
-                </fieldset>
-            </div>
-        </section>
+                </header>
+                <div className="drama-view-scroll thin-scrollbar">
+                    {stale && (
+                        <p role="alert" className="narration-settings-warning">
+                            项目设置已更新，未保存的输入已保留。
+                            <Button
+                                type="link"
+                                onClick={() => {
+                                    setDraft(null);
+                                    setError("");
+                                }}
+                            >
+                                载入最新设置
+                            </Button>
+                        </p>
+                    )}
+                    {error && (
+                        <p role="alert" className="narration-settings-warning">
+                            {error}
+                        </p>
+                    )}
+                    <fieldset disabled={saving || busy}>
+                        <ProductionSettingsLayout
+                            idPrefix="narration-cfg"
+                            storyboardLabel="分镜与文案"
+                            summary={[
+                                { label: "画幅", value: value.aspectRatio },
+                                { label: "视觉风格", value: value.style },
+                                { label: "文案来源", value: "分集 SRT" },
+                            ]}
+                            panels={{
+                                workflow: <NarrationWorkflowSettings settings={value.settings} onChange={(settings) => set({ settings })} />,
+                                storyboard: (
+                                    <>
+                                        <section className="drama-cfg-card">
+                                            <SettingsTitle title="分镜规则" detail="用于之后生成的分镜和视频提示词" icon={<Clapperboard className="size-4" />} />
+                                            <NarrationStoryboardRules settings={value.settings} onChange={(settings) => set({ settings })} />
+                                        </section>
+                                        <section className="drama-cfg-card">
+                                            <SettingsTitle title="作品设定" />
+                                            <div className="drama-cfg-pair">
+                                                <label className="drama-field">
+                                                    <span>作品名称</span>
+                                                    <Input aria-label="作品名称" value={value.name} maxLength={160} onChange={(event) => set({ name: event.target.value })} />
+                                                </label>
+                                                <label className="drama-field">
+                                                    <span>画幅</span>
+                                                    <Select
+                                                        aria-label="作品画幅"
+                                                        disabled={saving || busy}
+                                                        value={value.aspectRatio}
+                                                        options={["16:9", "9:16", "1:1"].map((option) => ({ value: option, label: option }))}
+                                                        onChange={(aspectRatio) => set({ aspectRatio })}
+                                                    />
+                                                </label>
+                                            </div>
+                                            <label className="drama-field">
+                                                <span>视觉风格</span>
+                                                <Input.TextArea aria-label="视觉风格" rows={3} value={value.style} onChange={(event) => set({ style: event.target.value })} />
+                                            </label>
+                                        </section>
+                                        <section className="drama-cfg-card">
+                                            <SettingsTitle title="文案、声音与世界观" />
+                                            <p className="drama-cfg-note">每集以 SRT 文案和时间码为准。人物可按剧情做说话动作，成片静音使用生成画面，配音在成片页单独导入。</p>
+                                            <label className="drama-field">
+                                                <span>作品世界锚卡</span>
+                                                <Input.TextArea
+                                                    aria-label="作品世界锚卡"
+                                                    maxLength={1500}
+                                                    rows={3}
+                                                    value={value.settings.worldNotes || ""}
+                                                    placeholder="年代、地域、人物关系、服饰、建筑与禁用元素"
+                                                    onChange={(event) => set({ settings: { ...value.settings, worldNotes: event.target.value } })}
+                                                />
+                                                <small>贯穿文字、参考图和视频生成。留空按 SRT 与作品风格制作，保留原字幕。</small>
+                                            </label>
+                                        </section>
+                                    </>
+                                ),
+                                models: (
+                                    <>
+                                        <ModelFields group="defaults" settings={value.settings} aspectRatio={value.aspectRatio} onChange={(settings) => set({ settings })} />
+                                        <ModelFields group="text" settings={value.settings} aspectRatio={value.aspectRatio} onChange={(settings) => set({ settings })} />
+                                    </>
+                                ),
+                                assets: <ModelFields group="references" settings={value.settings} aspectRatio={value.aspectRatio} onChange={(settings) => set({ settings })} />,
+                            }}
+                        />
+                    </fieldset>
+                </div>
+            </section>
+        </div>
     );
 }
+
+export { NarrationBatchSettings } from "./narration-batch-settings";

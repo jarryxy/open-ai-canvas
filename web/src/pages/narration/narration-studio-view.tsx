@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { App, Button, Dropdown, Input, Popconfirm } from "antd";
-import { AlertCircle, Box, ChevronDown, Loader2, Brush, Check, ChevronLeft, ChevronRight, FileText, Film, History, Image as ImageIcon, Pencil, Play, Search, Upload, Video, X } from "lucide-react";
+import { BoardLayoutControl, PipelineTableHead, previewBoxStyle, useBoardLayout } from "@/components/production/board-layout";
+import "../projects/studio/pipeline-board.css";
+import { ProductionSegmentStatus } from "@/components/production/segment-status";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { App, Button, Dropdown, Input, Popconfirm, Popover } from "antd";
+import { AlertCircle, Box, ChevronDown, Brush, Check, ChevronLeft, ChevronRight, FileText, Film, Library, Settings, ListFilter, Image as ImageIcon, Pencil, Play, Search, Upload, Video } from "lucide-react";
+import { SegmentNavigation, StoryboardCard, StoryboardPagination, storyboardPage, STORYBOARD_PAGE_SIZE } from "@/components/production/storyboard-card";
+import { StoryboardThumbnail, useStoryboardThumbnailVisibility, type ObserveStoryboardCard } from "@/components/production/storyboard-thumbnail";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { WorkspaceState, WorkspaceNoResultsState } from "@/components/layout/workspace-state";
 import { resourceFileUrl } from "@/services/api/resources";
@@ -9,9 +14,9 @@ import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
 import { narrationChoiceKey, narrationModelOptions } from "@/lib/narration/model-choice";
 import { useNarrationModels } from "./narration-model-picker";
 import { mergeNarrationSegments, narrationFrames, splitNarrationSegment } from "@/lib/narration/segments";
-import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
+
 import { NarrationSegmentShots } from "./narration-segment-shots";
-import { formatRelativeTime } from "@/lib/relative-time";
+import { ProductionTakeList } from "@/components/production/take-list";
 import { NarrationVideoControls } from "./narration-video-controls";
 import { narrationPromptState } from "@/lib/narration/prompt";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
@@ -27,6 +32,8 @@ export type NarrationStudioViewProps = {
     busy: boolean;
     aspectRatio: string;
     videoModelControl: ReactNode;
+    onSettings?: () => void;
+    onBatchGenerate?: (shots: NarrationShot[], revision: number) => Promise<void>;
     defaultVideoModel?: NarrationModelChoice;
     promptModel?: NarrationModelChoice;
     storyboard?: NarrationSettings["storyboard"];
@@ -62,31 +69,18 @@ function shotState(detail: NarrationDetail, shot: NarrationShot): { id: StateId;
     const binding = latestNarrationTask(detail, "video", shot.id);
     const status = !binding?.applied ? binding?.task?.status : undefined;
     if (detail.needsReview) return { id: "review", label: "分镜待核对" };
-    if (shot.assetsStale && status !== "running" && status !== "queued") return { id: "review", label: "视频需重新生成" };
     if (!binding?.applied && binding?.applyError) return { id: "failed", label: "回写失败", error: binding.applyError };
     if (status === "queued") return { id: "busy", label: "排队中" };
     if (status === "running") return { id: "busy", label: "生成中" };
     if (status === "failed") return { id: "failed", label: "生成失败", error: binding?.task?.error };
     if (status === "cancelled") return { id: "failed", label: "已取消，可重试" };
     if (status === "succeeded" && !binding?.applied) return { id: "busy", label: "正在保存结果" };
+    if (shot.assetsStale) return { id: "review", label: "视频需重新生成" };
     return shot.resourceId ? { id: "ready", label: "视频已生成" } : { id: "pending", label: "待生成视频" };
 }
 
 function Status({ state }: { state: ReturnType<typeof shotState> }) {
-    return (
-        <span className={`drama-sg-status is-${state.id === "review" ? "stale" : state.id === "pending" ? "none" : state.id}`}>
-            {state.id === "busy" ? (
-                <Loader2 className="size-3 motion-safe:animate-spin" aria-hidden />
-            ) : state.id === "failed" ? (
-                <AlertCircle className="size-3" aria-hidden />
-            ) : state.id === "ready" ? (
-                <Check className="size-3" aria-hidden />
-            ) : (
-                <i aria-hidden />
-            )}
-            {state.label}
-        </span>
-    );
+    return <ProductionSegmentStatus tone={state.id === "review" ? "stale" : state.id === "pending" ? "none" : state.id} label={state.label} detail={state.error} />;
 }
 
 export default function NarrationStudioView({
@@ -95,6 +89,8 @@ export default function NarrationStudioView({
     busy,
     aspectRatio,
     videoModelControl,
+    onSettings,
+    onBatchGenerate,
     defaultVideoModel,
     promptModel,
     storyboard,
@@ -122,6 +118,7 @@ export default function NarrationStudioView({
             return "超出当前档位";
         }
     }
+    const [layout, setLayout] = useBoardLayout("narration-board-layout");
     const [focusedId, setFocusedId] = useState(detail.shots[0]?.id || "");
     const [search, setSearch] = useState("");
     const [filter, setFilter] = useState<"all" | StateId>("all");
@@ -133,6 +130,7 @@ export default function NarrationStudioView({
     const operation = useRef(false);
     const uploadInput = useRef<HTMLInputElement>(null);
     const gridRef = useRef<HTMLDivElement>(null);
+    const { attachGrid, observeCard } = useStoryboardThumbnailVisibility(gridRef);
     const focused = detail.shots.find((shot) => shot.id === focusedId) || detail.shots[0];
     const current = editor ? detail.shots.find((shot) => shot.id === editor.draft.id) : undefined;
     const dirty = !!editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.original);
@@ -149,6 +147,31 @@ export default function NarrationStudioView({
         ({ shot, index, state }) =>
             (filter === "all" || state.id === filter) && `${index + 1} ${shot.action} ${shot.videoPrompt} ${shot.assetIds.map((id) => assetsById.get(id)?.name || "").join(" ")}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
     );
+    const {
+        page,
+        count: pageCount,
+        items: pageRows,
+    } = storyboardPage(
+        visible,
+        visible.findIndex(({ shot }) => shot.id === focused?.id),
+    );
+    const cardActions = useRef({ openShot, setFocusedId, generationButton, navigate: (id: string, direction: number) => {} });
+    cardActions.current = {
+        openShot,
+        setFocusedId,
+        generationButton,
+        navigate: (id, direction) => {
+            const position = visible.findIndex((item) => item.shot.id === id);
+            const next = visible[Math.max(0, Math.min(visible.length - 1, position + direction))];
+            if (!next) return;
+            setFocusedId(next.shot.id);
+            requestAnimationFrame(() => {
+                Array.from(gridRef.current?.querySelectorAll<HTMLElement>("[data-shot-id]") || [])
+                    .find((card) => card.dataset.shotId === next.shot.id)
+                    ?.focus();
+            });
+        },
+    };
     const ready = rows.filter(({ state }) => state.id === "ready").length;
     const promptReady = detail.shots.filter((shot) => shot.videoPrompt.trim()).length;
 
@@ -221,6 +244,7 @@ export default function NarrationStudioView({
 
     const cueText = (shot: NarrationShot) => (detail.needsReview ? "SRT 已替换，本镜头的文案关联待核对。" : shot.cueIds.map((id) => cuesById.get(id)?.text || "（未匹配的字幕）").join("\n") || "未关联文案");
     const shotTitle = (shot: NarrationShot) => shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.kind === "scene")?.name || `第 ${detail.shots.findIndex((item) => item.id === shot.id) + 1} 段`;
+    const available = rows.filter(({ shot, state }) => state.id !== "busy" && (!shot.resourceId || shot.assetsStale) && shot.videoPrompt.trim() && !narrationShotGenerationBlocked(detail, shot)).map((row) => row.shot);
     function generationButton(shot: NarrationShot, revision: number, extraDisabled = false) {
         const state = shotState(detail, shot);
         return (
@@ -247,7 +271,7 @@ export default function NarrationStudioView({
                             key={id}
                             type="button"
                             onClick={() => {
-                                if (guardDraft()) onOpenAssets?.();
+                                if (guardDraft()) onOpenAssets?.(id);
                             }}
                             disabled={!onOpenAssets}
                             title={asset?.name || "未匹配资产"}
@@ -262,31 +286,88 @@ export default function NarrationStudioView({
     }
 
     return (
-        <section className="narration-studio-view" aria-label="本集片场">
-            <div className="narration-studio-board">
-                <div className="narration-studio-toolbar">
-                    <span>
-                        <b>{detail.shots.length}</b> 镜
-                    </span>
-                    <span>{(detail.episode.durationMs / 1000).toFixed(1)} 秒</span>
-                    <span className="narration-studio-meter">
-                        提示词 <progress value={promptReady} max={Math.max(1, detail.shots.length)} /> {promptReady}/{detail.shots.length}
-                    </span>
-                    <span className="narration-studio-meter">
-                        视频 <progress value={ready} max={Math.max(1, detail.shots.length)} /> {ready}/{detail.shots.length}
-                    </span>
-                    <div className="narration-studio-model">{videoModelControl}</div>
-                </div>
-                <div className="narration-studio-filters">
-                    <Input aria-label="搜索镜头" placeholder="镜号、动作或场景" prefix={<Search size={14} />} value={search} onChange={(event) => setSearch(event.target.value)} allowClear />
-                    <div role="group" aria-label="镜头状态筛选">
-                        {FILTERS.map(({ id, label }) => (
-                            <button type="button" className="drama-filter" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
-                                {label} <b>{id === "all" ? rows.length : rows.filter(({ state }) => state.id === id).length}</b>
+        <section className="narration-studio-view" data-layout={layout} aria-label="本集片场">
+            <div className={layout === "pipeline" ? "narration-studio-board drama-sheet" : "narration-studio-board"}>
+                {layout === "pipeline" ? (
+                    <div className="drama-sheet-tools">
+                        <BoardLayoutControl value={layout} onChange={setLayout} />
+                        <span className="drama-sheet-divider" />
+                        <Dropdown
+                            trigger={["click"]}
+                            menu={{
+                                selectedKeys: [filter],
+                                items: FILTERS.map(({ id, label }) => ({ key: id, label: label + " · " + (id === "all" ? rows.length : rows.filter((r) => r.state.id === id).length) })),
+                                onClick: ({ key }) => setFilter(key as typeof filter),
+                            }}
+                        >
+                            <button type="button" className="drama-sheet-tool" aria-label="筛选镜头状态">
+                                <ListFilter size={14} />
+                                {FILTERS.find((f) => f.id === filter)?.label}
                             </button>
-                        ))}
+                        </Dropdown>
+                        {onSettings && (
+                            <button type="button" className="drama-sheet-tool" onClick={onSettings}>
+                                <Settings size={14} />
+                                批产设置
+                            </button>
+                        )}
+                        <Popover
+                            trigger="click"
+                            content={
+                                <div className="narration-asset-options">
+                                    <Input aria-label="搜索镜头" placeholder="镜号、动作或场景" value={search} onChange={(e) => setSearch(e.target.value)} allowClear />
+                                    {videoModelControl}
+                                </div>
+                            }
+                        >
+                            <button type="button" className="drama-sheet-tool" aria-label="搜索与模型">
+                                <Search size={14} />
+                                搜索与模型
+                            </button>
+                        </Popover>
+                        <span className="drama-sheet-tools-space" />
+                        <StoryboardPagination page={page} count={pageCount} onPage={(next) => setFocusedId(visible[next * STORYBOARD_PAGE_SIZE].shot.id)} />
+                        <button type="button" className="drama-sheet-tool" disabled={!onOpenAssets} onClick={() => onOpenAssets?.()}>
+                            <Library size={14} />
+                            资产库
+                        </button>
+                        {onBatchGenerate && (
+                            <Popconfirm title={"批量生成 " + available.length + " 个镜头？"} description="仅提交已就绪且缺少视频或需要更新的镜头，按实际模型用量计费。" onConfirm={() => perform(() => onBatchGenerate(available, detail.episode.revision))}>
+                                <Button type="primary" size="small" icon={<Play size={13} />} disabled={operationBusy || !canGenerate || detail.needsReview || !available.length}>
+                                    一键批产{available.length ? " · " + available.length : ""}
+                                </Button>
+                            </Popconfirm>
+                        )}
                     </div>
-                </div>
+                ) : (
+                    <>
+                        <div className="narration-studio-toolbar">
+                            <BoardLayoutControl value={layout} onChange={setLayout} />
+                            <span>
+                                <b>{detail.shots.length}</b> 镜
+                            </span>
+                            <span>{(detail.episode.durationMs / 1000).toFixed(1)} 秒</span>
+                            <span className="narration-studio-meter">
+                                提示词 <progress value={promptReady} max={Math.max(1, detail.shots.length)} /> {promptReady}/{detail.shots.length}
+                            </span>
+                            <span className="narration-studio-meter">
+                                视频 <progress value={ready} max={Math.max(1, detail.shots.length)} /> {ready}/{detail.shots.length}
+                            </span>
+                            <div className="narration-studio-model">{videoModelControl}</div>
+                            <StoryboardPagination page={page} count={pageCount} onPage={(next) => setFocusedId(visible[next * STORYBOARD_PAGE_SIZE].shot.id)} />
+                        </div>
+                        <div className="narration-studio-filters">
+                            <Input aria-label="搜索镜头" placeholder="镜号、动作或场景" prefix={<Search size={14} />} value={search} onChange={(event) => setSearch(event.target.value)} allowClear />
+                            <div role="group" aria-label="镜头状态筛选">
+                                {FILTERS.map(({ id, label }) => (
+                                    <button type="button" className="drama-filter" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
+                                        {label} <b>{id === "all" ? rows.length : rows.filter(({ state }) => state.id === id).length}</b>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    </>
+                )}
                 <div className="narration-studio-scroll thin-scrollbar">
                     {!editor && error && (
                         <div role="alert" className="narration-studio-error">
@@ -306,194 +387,172 @@ export default function NarrationStudioView({
                                 setFilter("all");
                             }}
                         />
+                    ) : layout === "pipeline" ? (
+                        <div className="drama-sheet-list" aria-label="分镜流水线">
+                            <PipelineTableHead scriptLabel="动作与原字幕" />
+                            {pageRows.map(({ shot, index, state }) => (
+                                <article className="drama-sheet-row" key={shot.id} data-active={focused?.id === shot.id} onFocus={() => setFocusedId(shot.id)} onClick={() => setFocusedId(shot.id)} aria-label={`镜 ${index + 1}`}>
+                                    <div className="drama-sheet-id">
+                                        <strong>{String(index + 1).padStart(2, "0")}</strong>
+                                        <small>{((shot.endMs - shot.startMs) / 1000).toFixed(1)} 秒</small>
+                                    </div>
+                                    <div className="drama-sheet-version">
+                                        <button className="drama-sheet-take-card" style={previewBoxStyle(aspectRatio)} type="button" onClick={() => openShot(shot)}>
+                                            {shot.resourceId ? <StoryboardThumbnail resourceId={shot.resourceId} visible alt="视频预览" /> : <Film size={14} />}
+                                            <small>{shot.resourceId ? "视频与版本" : "待生成视频"}</small>
+                                        </button>
+                                        <Status state={state} />
+                                    </div>
+                                    <div className="drama-sheet-refs">
+                                        {references(shot)}
+                                        <button className="drama-sheet-tool" type="button" onClick={() => openShot(shot)}>
+                                            管理参考资产
+                                        </button>
+                                    </div>
+                                    <button type="button" className="drama-sheet-dialogue" onClick={() => openShot(shot)}>
+                                        <span className="drama-sheet-dialogue-text">{shot.videoPrompt || "编辑视频提示词"}</span>
+                                    </button>
+                                    <div className="drama-sheet-script">
+                                        <button type="button" className="drama-sheet-dialogue" onClick={() => openShot(shot)}>
+                                            <b>{shot.action || "编辑动作"}</b>
+                                            <span className="drama-sheet-dialogue-text">
+                                                {shot.cueIds
+                                                    .map((id) => cuesById.get(id)?.text)
+                                                    .filter(Boolean)
+                                                    .join(" ")}
+                                            </span>
+                                        </button>
+                                    </div>
+                                    <div className="drama-sheet-actions">
+                                        {generationButton(shot, detail.episode.revision)}
+                                        <button type="button" className="drama-sheet-tool" aria-label={`编辑镜头 ${index + 1}`} onClick={() => openShot(shot)}>
+                                            <Pencil size={14} />
+                                            详情
+                                        </button>
+                                    </div>
+                                </article>
+                            ))}
+                        </div>
                     ) : (
-                        <div className={`narration-studio-grid ${aspectRatio === "16:9" || aspectRatio === "4:3" ? "is-landscape" : ""}`} ref={gridRef} role="list" aria-label="分镜卡片">
-                            {visible.map(({ shot, index, state }) => {
-                                const cover = shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.kind === "scene" && asset.resourceId) || shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.resourceId);
-                                return (
-                                    <article
-                                        key={shot.id}
-                                        role="listitem"
-                                        tabIndex={0}
-                                        aria-label={`镜头 ${index + 1}，${state.label}`}
-                                        className={`narration-studio-card is-${state.id}`}
-                                        data-current={focused?.id === shot.id}
-                                        onClick={() => setFocusedId(shot.id)}
-                                        onKeyDown={(event) => {
-                                            if (event.target !== event.currentTarget) return;
-                                            if (event.key === "Enter") {
-                                                event.preventDefault();
-                                                openShot(shot);
-                                            } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-                                                event.preventDefault();
-                                                const position = visible.findIndex((item) => item.shot.id === shot.id);
-                                                const next = Math.max(0, Math.min(visible.length - 1, position + (event.key === "ArrowRight" ? 1 : -1)));
-                                                setFocusedId(visible[next].shot.id);
-                                                gridRef.current?.querySelectorAll<HTMLElement>(".narration-studio-card")[next]?.focus();
-                                            }
-                                        }}
-                                    >
-                                        <header>
-                                            <span className="narration-studio-number">{String(index + 1).padStart(2, "0")}</span>
-                                            <button className="narration-studio-card-title" type="button" onClick={() => openShot(shot)}>
-                                                {shotTitle(shot)}
-                                            </button>
-                                            <button className="narration-studio-inspect-button" type="button" aria-label={`查看镜头 ${index + 1} 检查器`} aria-pressed={focused?.id === shot.id} onClick={() => setFocusedId(shot.id)}>
-                                                检查
-                                            </button>
-                                        </header>
-                                        <div className="narration-studio-card-body">
-                                            <button type="button" className="narration-studio-cover" style={{ aspectRatio: aspectRatio.replace(":", "/") }} onClick={() => openShot(shot)} aria-label={`打开镜头 ${index + 1}`}>
-                                                {cover?.resourceId ? <img loading="lazy" src={resourceFileUrl(cover.resourceId)} alt="镜头参考图" /> : <Film size={22} />}
-                                                {shot.resourceId && (
-                                                    <span className="narration-studio-play">
-                                                        <Play size={13} />
-                                                    </span>
-                                                )}
-                                                {detail.videoTakes?.[shot.id]?.find((take) => take.resourceId === shot.resourceId)?.durationMs ? (
-                                                    <span className="narration-cover-duration">实长 {(detail.videoTakes[shot.id].find((take) => take.resourceId === shot.resourceId)!.durationMs / 1000).toFixed(1)}s</span>
-                                                ) : null}
-                                            </button>
-                                            <div className="narration-studio-card-main">
-                                                <div className="narration-studio-card-meta">
-                                                    <Status state={state} />
-                                                    <span>
-                                                        {narrationFrames(shot).length} 镜 · 分镜合计 {((shot.endMs - shot.startMs) / 1000).toFixed(1)}s
-                                                    </span>
-                                                    {requestSeconds(shot) && <span>请求时长 {requestSeconds(shot)}</span>}
-                                                    {maxSeconds > 0 && <span>模型上限 {maxSeconds}s</span>}
-                                                </div>
-                                                <div className="narration-card-references">
-                                                    {shot.assetIds.map((id, number) => {
-                                                        const asset = assetsById.get(id);
-                                                        return (
-                                                            <button type="button" key={id} title={asset?.name || id} onClick={() => openShot(shot)}>
-                                                                {asset?.resourceId && <img loading="lazy" src={resourceFileUrl(asset.resourceId)} alt="" />}
-                                                                <span>图 {number + 1}</span>
-                                                            </button>
-                                                        );
-                                                    })}
-                                                </div>
-                                                <button type="button" className="narration-studio-card-action" onClick={() => openShot(shot)}>
-                                                    {shot.action || "尚未填写画面动作"}
-                                                </button>
-                                                <ol className="narration-card-frames">
-                                                    {narrationFrames(shot)
-                                                        .slice(0, 3)
-                                                        .map((frame, number) => (
-                                                            <li key={frame.id}>
-                                                                <b>{number + 1}</b>
-                                                                <span>{frame.cueIds.map((id) => cuesById.get(id)?.text || "").join(" ") || frame.action}</span>
-                                                            </li>
-                                                        ))}
-                                                    {narrationFrames(shot).length > 3 && <li>还有 {narrationFrames(shot).length - 3} 镜</li>}
-                                                </ol>
-                                            </div>
-                                        </div>
-                                        <footer>
-                                            <span>{defaultVideoModel?.label || "作品默认模型"}</span>
-                                            <Button size="small" icon={<Pencil size={13} />} onClick={() => openShot(shot)}>
-                                                编辑提示词
-                                            </Button>
-                                            {generationButton(shot, detail.episode.revision)}
-                                        </footer>
-                                    </article>
-                                );
-                            })}
+                        <div className={`narration-studio-grid ${aspectRatio === "16:9" || aspectRatio === "4:3" ? "is-landscape" : ""}`} ref={attachGrid} role="list" aria-label="分镜卡片">
+                            {pageRows.map(({ shot, index, state }) => (
+                                <NarrationStoryboardCard
+                                    key={shot.id}
+                                    shot={shot}
+                                    index={index}
+                                    stateId={state.id}
+                                    stateLabel={state.label}
+                                    stateError={state.error}
+                                    focused={focused?.id === shot.id}
+                                    assetsById={assetsById}
+                                    cuesById={cuesById}
+                                    observeCard={observeCard}
+                                    actions={cardActions}
+                                    aspectRatio={aspectRatio}
+                                    requestSeconds={requestSeconds(shot)}
+                                    maxSeconds={maxSeconds}
+                                    modelLabel={defaultVideoModel?.label || "作品默认模型"}
+                                    durationMs={detail.videoTakes?.[shot.id]?.find((take) => take.resourceId === shot.resourceId)?.durationMs || 0}
+                                    revision={detail.episode.revision}
+                                    generationDisabled={operationBusy || narrationShotGenerationBlocked(detail, shot) || !canGenerate || detail.needsReview}
+                                />
+                            ))}
                         </div>
                     )}
                 </div>
             </div>
-            <aside className="narration-studio-inspector" aria-label="镜头检查器">
-                <header>
-                    <div>
-                        <span>镜头检查器</span>
-                        <h3>{focused ? `第 ${focusedIndex + 1} 镜` : "当前工作"}</h3>
-                    </div>
-                    {focused && <Status state={shotState(detail, focused)} />}
-                </header>
-                <div className="narration-studio-inspector-scroll thin-scrollbar">
-                    {!focused ? (
-                        <p className="narration-studio-note">生成分镜后，在这里查看画面、提示词和参考资产。</p>
-                    ) : (
-                        <>
-                            <section>
-                                <div className="narration-studio-block-head">
-                                    <Film size={14} />
-                                    画面与动作
-                                </div>
-                                <p>{focused.action || "尚未填写画面动作"}</p>
-                                <div className="narration-studio-inspector-actions">
-                                    <Button size="small" icon={<ChevronLeft size={14} />} aria-label="检查上一镜头" disabled={focusedIndex <= 0} onClick={() => setFocusedId(detail.shots[focusedIndex - 1].id)} />
-                                    <Button size="small" onClick={() => openShot(focused)} icon={<Play size={13} />}>
-                                        打开镜头
-                                    </Button>
-                                    <Button size="small" icon={<ChevronRight size={14} />} aria-label="检查下一镜头" disabled={focusedIndex >= detail.shots.length - 1} onClick={() => setFocusedId(detail.shots[focusedIndex + 1].id)} />
-                                </div>
-                            </section>
-                            <section>
-                                <div className="narration-studio-block-head">
-                                    <FileText size={14} />
-                                    视频提示词
-                                    <Button size="small" type="text" icon={<Pencil size={13} />} onClick={() => openShot(focused)}>
-                                        编辑
-                                    </Button>
-                                </div>
-                                <p className="narration-studio-prompt">{focused.videoPrompt || "尚未填写视频提示词"}</p>
-                            </section>
-                            <section>
-                                <div className="narration-studio-block-head">
-                                    <ImageIcon size={14} />
-                                    参考资产<span>{focused.assetIds.length} 项</span>
-                                </div>
-                                {focused.assetIds.length ? references(focused) : <p className="narration-studio-note">当前镜头没有关联资产。</p>}
-                            </section>
-                            <section>
-                                <div className="narration-studio-block-head">
-                                    <FileText size={14} />
-                                    对应文案
-                                </div>
-                                <p>{cueText(focused)}</p>
-                            </section>
-                            <section>
-                                <div className="narration-studio-block-head">
-                                    <Video size={14} />
-                                    生成状态
-                                </div>
-                                <div className="narration-studio-state-grid">
-                                    <span>
-                                        视频
-                                        <b>
-                                            {focused.resourceId ? (
-                                                <>
-                                                    <Check size={13} />
-                                                    已采用素材
-                                                </>
-                                            ) : (
-                                                "暂无素材"
-                                            )}
-                                        </b>
-                                    </span>
-                                    <span>
-                                        画幅<b>{aspectRatio}</b>
-                                    </span>
-                                    <span>
-                                        镜头时长<b>{((focused.endMs - focused.startMs) / 1000).toFixed(1)} 秒</b>
-                                    </span>
-                                    <span>
-                                        声音<b>外部配音</b>
-                                    </span>
-                                </div>
-                                {shotState(detail, focused).error && (
-                                    <div role="alert" className="narration-studio-error">
-                                        {shotState(detail, focused).error}
+            {layout === "grid" && (
+                <aside className="narration-studio-inspector" aria-label="镜头检查器">
+                    <header>
+                        <div>
+                            <span>镜头检查器</span>
+                            <h3>{focused ? `第 ${focusedIndex + 1} 镜` : "当前工作"}</h3>
+                        </div>
+                        {focused && <Status state={shotState(detail, focused)} />}
+                    </header>
+                    <div className="narration-studio-inspector-scroll thin-scrollbar">
+                        {!focused ? (
+                            <p className="narration-studio-note">生成分镜后，在这里查看画面、提示词和参考资产。</p>
+                        ) : (
+                            <>
+                                <section>
+                                    <div className="narration-studio-block-head">
+                                        <Film size={14} />
+                                        画面与动作
                                     </div>
-                                )}
-                            </section>
-                        </>
-                    )}
-                </div>
-            </aside>
+                                    <p>{focused.action || "尚未填写画面动作"}</p>
+                                    <div className="narration-studio-inspector-actions">
+                                        <Button size="small" icon={<ChevronLeft size={14} />} aria-label="检查上一镜头" disabled={focusedIndex <= 0} onClick={() => setFocusedId(detail.shots[focusedIndex - 1].id)} />
+                                        <Button size="small" onClick={() => openShot(focused)} icon={<Play size={13} />}>
+                                            打开镜头
+                                        </Button>
+                                        <Button size="small" icon={<ChevronRight size={14} />} aria-label="检查下一镜头" disabled={focusedIndex >= detail.shots.length - 1} onClick={() => setFocusedId(detail.shots[focusedIndex + 1].id)} />
+                                    </div>
+                                </section>
+                                <section>
+                                    <div className="narration-studio-block-head">
+                                        <FileText size={14} />
+                                        视频提示词
+                                        <Button size="small" type="text" icon={<Pencil size={13} />} onClick={() => openShot(focused)}>
+                                            编辑
+                                        </Button>
+                                    </div>
+                                    <p className="narration-studio-prompt">{focused.videoPrompt || "尚未填写视频提示词"}</p>
+                                </section>
+                                <section>
+                                    <div className="narration-studio-block-head">
+                                        <ImageIcon size={14} />
+                                        参考资产<span>{focused.assetIds.length} 项</span>
+                                    </div>
+                                    {focused.assetIds.length ? references(focused) : <p className="narration-studio-note">当前镜头没有关联资产。</p>}
+                                </section>
+                                <section>
+                                    <div className="narration-studio-block-head">
+                                        <FileText size={14} />
+                                        对应文案
+                                    </div>
+                                    <p>{cueText(focused)}</p>
+                                </section>
+                                <section>
+                                    <div className="narration-studio-block-head">
+                                        <Video size={14} />
+                                        生成状态
+                                    </div>
+                                    <div className="narration-studio-state-grid">
+                                        <span>
+                                            视频
+                                            <b>
+                                                {focused.resourceId ? (
+                                                    <>
+                                                        <Check size={13} />
+                                                        已采用素材
+                                                    </>
+                                                ) : (
+                                                    "暂无素材"
+                                                )}
+                                            </b>
+                                        </span>
+                                        <span>
+                                            画幅<b>{aspectRatio}</b>
+                                        </span>
+                                        <span>
+                                            镜头时长<b>{((focused.endMs - focused.startMs) / 1000).toFixed(1)} 秒</b>
+                                        </span>
+                                        <span>
+                                            声音<b>外部配音</b>
+                                        </span>
+                                    </div>
+                                    {shotState(detail, focused).error && (
+                                        <div role="alert" className="narration-studio-error">
+                                            {shotState(detail, focused).error}
+                                        </div>
+                                    )}
+                                </section>
+                            </>
+                        )}
+                    </div>
+                </aside>
+            )}
             <AppModal open={!!editor} onCancel={closeEditor} title={null} footer={null} closable={false} flush centered width="min(1360px, calc(100vw - 48px))" rootClassName="drama-root drama-sd-root" aria-label="镜头制作详情">
                 {editor && (
                     <div className="drama-sd">
@@ -525,13 +584,14 @@ export default function NarrationStudioView({
                                         精修镜头 <ChevronDown className="size-3.5" />
                                     </Button>
                                 </Dropdown>
-                                <Tooltip title="上一段">
-                                    <Button icon={<ChevronLeft className="size-4" />} aria-label="上一段" disabled={pending || shotIndex <= 0} onClick={() => openShot(detail.shots[shotIndex - 1])} />
-                                </Tooltip>
-                                <Tooltip title="下一段">
-                                    <Button icon={<ChevronRight className="size-4" />} aria-label="下一段" disabled={pending || shotIndex < 0 || shotIndex >= detail.shots.length - 1} onClick={() => openShot(detail.shots[shotIndex + 1])} />
-                                </Tooltip>
-                                <Button type="text" icon={<X className="size-4" />} aria-label="关闭" disabled={pending} onClick={closeEditor} />
+                                <SegmentNavigation
+                                    disabled={pending}
+                                    previousDisabled={shotIndex <= 0}
+                                    nextDisabled={shotIndex < 0 || shotIndex >= detail.shots.length - 1}
+                                    onPrevious={() => openShot(detail.shots[shotIndex - 1])}
+                                    onNext={() => openShot(detail.shots[shotIndex + 1])}
+                                    onClose={closeEditor}
+                                />
                             </div>
                         </header>
                         {error && (
@@ -708,58 +768,33 @@ export default function NarrationStudioView({
                                     </div>
                                 </dl>
                                 {!!detail.videoTakes?.[editor.draft.id]?.length && (
-                                    <section className="drama-takes" aria-label="版本记录">
-                                        <div className="drama-takes-head">
-                                            <History className="size-3.5" />
-                                            <span>版本记录</span>
-                                            <small>{detail.videoTakes[editor.draft.id].length}</small>
-                                        </div>
-                                        <ol className="drama-takes-list">
-                                            {[...detail.videoTakes[editor.draft.id]]
-                                                .reverse()
-                                                .slice(0, 6)
-                                                .map((take, index) => (
-                                                    <li key={take.id} className={take.resourceId === current?.resourceId ? "is-current" : previewTake?.id === take.id ? "is-preview" : undefined}>
-                                                        <button
-                                                            type="button"
-                                                            className="drama-take-preview"
-                                                            aria-label={`预览 V${detail.videoTakes![editor.draft.id].length - index}`}
-                                                            aria-pressed={previewTake?.id === take.id}
-                                                            onClick={() => setPreviewTake(take)}
-                                                        >
-                                                            <b>V{detail.videoTakes![editor.draft.id].length - index}</b>
-                                                            <span className="drama-take-source">
-                                                                {({ generated: "生成", uploaded: "上传", canvas: "来自画布", existing: "原有素材", adopted: "采用" } as Record<string, string>)[take.source] || take.source}
-                                                            </span>
-                                                            <span className="drama-take-meta">
-                                                                {take.contentDurationMs ? `正片标记 ${take.contentDurationMs / 1000} 秒` : "全段素材"} · 记录 {(take.durationMs / 1000).toFixed(2)} 秒
-                                                                {take.model ? ` · ${take.model.replace(/^minimax-/i, "")}` : ""}
-                                                            </span>
-                                                            <time dateTime={take.createdAt}>{formatRelativeTime(take.createdAt)}</time>
-                                                        </button>
-                                                        {take.resourceId === current?.resourceId ? (
-                                                            <em>当前</em>
-                                                        ) : (
-                                                            <>
-                                                                <em>{previewTake?.id === take.id ? "预览中" : ""}</em>
-                                                                <Popconfirm
-                                                                    title="将此版本设为当前视频？"
-                                                                    description="只改本段当前版本，成片需要重新合成。不会重新生成，也不删除其他版本。"
-                                                                    okText="设为当前"
-                                                                    cancelText="取消"
-                                                                    onConfirm={() => perform(() => onRestore(editor.draft, take))}
-                                                                >
-                                                                    <Button type="link" size="small" className="drama-take-switch" loading={pending} disabled={locked || dirty || stale}>
-                                                                        设为当前
-                                                                    </Button>
-                                                                </Popconfirm>
-                                                            </>
-                                                        )}
-                                                    </li>
-                                                ))}
-                                        </ol>
-                                        {detail.videoTakes[editor.draft.id].length > 6 && <p className="drama-takes-more">另有 {detail.videoTakes[editor.draft.id].length - 6} 个更早的版本</p>}
-                                    </section>
+                                    <ProductionTakeList
+                                        takes={[...detail.videoTakes[editor.draft.id]].reverse().map((take, index) => ({
+                                            ...take,
+                                            version: detail.videoTakes![editor.draft.id].length - index,
+                                            current: take.resourceId === current?.resourceId,
+                                            sourceLabel: ({ generated: "生成", uploaded: "上传", canvas: "来自画布", existing: "原有素材", adopted: "采用" } as Record<string, string>)[take.source] || take.source,
+                                            meta: `${take.contentDurationMs ? `正片标记 ${take.contentDurationMs / 1000} 秒` : "全段素材"} · 记录 ${(take.durationMs / 1000).toFixed(2)} 秒${take.model ? ` · ${take.model.replace(/^minimax-/i, "")}` : ""}`,
+                                        }))}
+                                        previewTakeId={previewTake?.id}
+                                        previewLabel={(take) => `预览 V${take.version}`}
+                                        onPreview={setPreviewTake}
+                                        renderAction={(take) =>
+                                            !take.current && (
+                                                <Popconfirm
+                                                    title="将此版本设为当前视频？"
+                                                    description="只改本段当前版本，成片需要重新合成。不会重新生成，也不删除其他版本。"
+                                                    okText="设为当前"
+                                                    cancelText="取消"
+                                                    onConfirm={() => perform(() => onRestore(editor.draft, take))}
+                                                >
+                                                    <Button type="link" size="small" className="drama-take-switch" loading={pending} disabled={locked || dirty || stale}>
+                                                        设为当前
+                                                    </Button>
+                                                </Popconfirm>
+                                            )
+                                        }
+                                    />
                                 )}
                             </aside>
                         </div>
@@ -794,3 +829,143 @@ export default function NarrationStudioView({
         </section>
     );
 }
+
+const NARRATION_CARD_CLASSES = {
+    number: "narration-studio-number",
+    title: "narration-studio-card-title",
+    body: "narration-studio-card-body",
+    cover: "narration-studio-cover",
+    duration: "narration-cover-duration",
+    play: "narration-studio-play",
+    main: "narration-studio-card-main",
+    meta: "narration-studio-card-meta",
+};
+const NarrationStoryboardCard = memo(function NarrationStoryboardCard({
+    shot,
+    index,
+    stateId,
+    stateLabel,
+    stateError,
+    focused,
+    assetsById,
+    cuesById,
+    observeCard,
+    actions,
+    aspectRatio,
+    requestSeconds,
+    maxSeconds,
+    modelLabel,
+    durationMs,
+    revision,
+    generationDisabled,
+}: {
+    shot: NarrationShot;
+    index: number;
+    stateId: StateId;
+    stateLabel: string;
+    stateError?: string;
+    focused: boolean;
+    assetsById: Map<string, NarrationDetail["assets"][number]>;
+    cuesById: Map<string, NarrationDetail["cues"][number]>;
+    observeCard: ObserveStoryboardCard;
+    actions: RefObject<{ openShot: (shot: NarrationShot) => void; setFocusedId: (id: string) => void; navigate: (id: string, direction: number) => void; generationButton: (shot: NarrationShot, revision: number, disabled?: boolean) => ReactNode }>;
+    aspectRatio: string;
+    requestSeconds: string;
+    maxSeconds: number;
+    modelLabel: string;
+    durationMs: number;
+    revision: number;
+    generationDisabled: boolean;
+}) {
+    const state = { id: stateId, label: stateLabel, error: stateError };
+    const cover = shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.kind === "scene" && asset.resourceId) || shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.resourceId);
+    return (
+        <StoryboardCard
+            observeCard={observeCard}
+            classes={NARRATION_CARD_CLASSES}
+            number={String(index + 1).padStart(2, "0")}
+            title={shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.kind === "scene")?.name || `第 ${index + 1} 段`}
+            article={{
+                role: "listitem",
+                tabIndex: 0,
+                "aria-label": `镜头 ${index + 1}，${state.label}`,
+                className: `narration-studio-card is-${state.id}`,
+                "data-current": focused,
+                "data-shot-id": shot.id,
+                onClick: () => actions.current.setFocusedId(shot.id),
+                onKeyDown: (event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === "Enter") {
+                        event.preventDefault();
+                        actions.current.openShot(shot);
+                    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                        event.preventDefault();
+                        actions.current.navigate(shot.id, event.key === "ArrowRight" ? 1 : -1);
+                    }
+                },
+            }}
+            trailing={
+                <button className="narration-studio-inspect-button" type="button" aria-label={`查看镜头 ${index + 1} 检查器`} aria-pressed={focused} onClick={() => actions.current.setFocusedId(shot.id)}>
+                    检查
+                </button>
+            }
+            coverResourceId={cover?.resourceId}
+            coverAlt="镜头参考图"
+            openLabel={`打开镜头 ${index + 1}`}
+            onOpen={() => actions.current.openShot(shot)}
+            aspectRatio={aspectRatio}
+            hasVideo={Boolean(shot.resourceId)}
+            duration={durationMs ? `${(durationMs / 1000).toFixed(1)}s` : undefined}
+            meta={
+                <>
+                    <Status state={state} />
+                    <span>
+                        {narrationFrames(shot).length} 镜 · 分镜合计 {((shot.endMs - shot.startMs) / 1000).toFixed(1)}s
+                    </span>
+                    {requestSeconds && <span>请求时长 {requestSeconds}</span>}
+                    {maxSeconds > 0 && <span>模型上限 {maxSeconds}s</span>}
+                </>
+            }
+            footer={
+                <>
+                    <span>{modelLabel}</span>
+                    <Button size="small" icon={<Pencil size={13} />} onClick={() => actions.current.openShot(shot)}>
+                        编辑提示词
+                    </Button>
+                    {actions.current.generationButton(shot, revision, generationDisabled)}
+                </>
+            }
+        >
+            {(thumbnailsVisible) => (
+                <>
+                    {" "}
+                    <div className="narration-card-references">
+                        {shot.assetIds.map((id, number) => {
+                            const asset = assetsById.get(id);
+                            return (
+                                <button type="button" key={id} title={asset?.name || id} onClick={() => actions.current.openShot(shot)}>
+                                    {asset?.resourceId && <StoryboardThumbnail resourceId={asset.resourceId} alt="" visible={thumbnailsVisible} />}
+                                    <span>图 {number + 1}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                    <button type="button" className="narration-studio-card-action" onClick={() => actions.current.openShot(shot)}>
+                        {shot.action || "尚未填写画面动作"}
+                    </button>
+                    <ol className="narration-card-frames">
+                        {narrationFrames(shot)
+                            .slice(0, 3)
+                            .map((frame, number) => (
+                                <li key={frame.id}>
+                                    <b>{number + 1}</b>
+                                    <span>{frame.cueIds.map((id) => cuesById.get(id)?.text || "").join(" ") || frame.action}</span>
+                                </li>
+                            ))}
+                        {narrationFrames(shot).length > 3 && <li>还有 {narrationFrames(shot).length - 3} 镜</li>}
+                    </ol>
+                </>
+            )}
+        </StoryboardCard>
+    );
+});

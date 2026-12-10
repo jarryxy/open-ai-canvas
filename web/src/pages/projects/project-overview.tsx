@@ -1,7 +1,7 @@
 import { ProductionParameters, ProductionAttention, ProductionAssistant } from "@/components/tasks/production-overview-panels";
-import { ProductionProgressCell } from "@/components/tasks/production-progress-cell";
+import { ProductionEpisodeMap, ProductionMetrics, ProductionProjectInfo } from "@/components/production/overview";
 import { ArrowRight, Check, CircleAlert, Clapperboard, FileText, Image, Loader2, Sparkles, Video } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import type { DramaEpisodeRow, DramaInboxItem, DramaSummary } from "@/services/api/drama";
 import { dramaAgentShortcuts } from "@/lib/agent-page-context";
@@ -79,9 +79,7 @@ export function ProjectOverview({
             }),
         [summary.episodes],
     );
-    const [visible, setVisible] = useState(8);
     const attention = summary.inbox.slice(0, 5);
-    const recentEpisodes = summary.episodes.slice(0, visible);
     const tabForStep = (key: string): OverviewTab => (key === "script" ? "script" : key === "final" ? "final" : "board");
     const issueFor = (episode: DramaEpisodeRow, key: MatrixColumn) => summary.inbox.find((item) => item.episodeId === episode.id && episodeIssueStep(item, episode) === key);
 
@@ -112,96 +110,76 @@ export function ProjectOverview({
                     }}
                 />
 
-                <dl className="drama-overview-metrics" aria-label="作品制作数据">
-                    <div>
-                        <dt>已拆分镜头</dt>
-                        <dd>
-                            {totals.shots}
-                            <small> 镜</small>
-                        </dd>
-                        <span>共 {totals.segments} 个剧情段</span>
-                    </div>
-                    <div>
-                        <dt>就绪提示词</dt>
-                        <dd>
-                            {totals.prompts}
-                            <small> / {totals.segments} 段</small>
-                        </dd>
-                        <span>未就绪 {totals.segments - totals.prompts} 段</span>
-                    </div>
-                    <div>
-                        <dt>就绪段视频</dt>
-                        <dd>
-                            {totals.videos}
-                            <small> / {totals.segments} 段</small>
-                        </dd>
-                        <span>
-                            已成片 {workflow.completedEpisodes} / {workflow.totalEpisodes} 集
-                        </span>
-                    </div>
-                    <div>
-                        <dt>已用积分</dt>
-                        <dd>{formatCredits(production.spentMicrocredits)}</dd>
-                        <span>
-                            {production.budgetMicrocredits ? `预算 ${formatCredits(production.budgetMicrocredits)}` : "不限预算"}
-                            {production.heldMicrocredits > 0 && ` · 冻结 ${formatCredits(production.heldMicrocredits)}`}
-                        </span>
-                    </div>
-                </dl>
+                <ProductionMetrics
+                    label="作品制作数据"
+                    items={[
+                        {
+                            label: "已拆分镜头",
+                            value: (
+                                <>
+                                    {totals.shots}
+                                    <small> 镜</small>
+                                </>
+                            ),
+                            detail: `共 ${totals.segments} 个剧情段`,
+                        },
+                        {
+                            label: "就绪提示词",
+                            value: (
+                                <>
+                                    {totals.prompts}
+                                    <small> / {totals.segments} 段</small>
+                                </>
+                            ),
+                            detail: `未就绪 ${totals.segments - totals.prompts} 段`,
+                        },
+                        {
+                            label: "就绪段视频",
+                            value: (
+                                <>
+                                    {totals.videos}
+                                    <small> / {totals.segments} 段</small>
+                                </>
+                            ),
+                            detail: `已成片 ${workflow.completedEpisodes} / ${workflow.totalEpisodes} 集`,
+                        },
+                        {
+                            label: "已用积分",
+                            value: formatCredits(production.spentMicrocredits),
+                            detail: (
+                                <>
+                                    {production.budgetMicrocredits ? `预算 ${formatCredits(production.budgetMicrocredits)}` : "不限预算"}
+                                    {production.heldMicrocredits > 0 && ` · 冻结 ${formatCredits(production.heldMicrocredits)}`}
+                                </>
+                            ),
+                        },
+                    ]}
+                />
 
                 <div className="drama-overview-grid">
                     <div className="drama-overview-main">
-                        <section className="drama-overview-section drama-overview-matrix" aria-labelledby="drama-overview-matrix-title">
-                            <div className="drama-overview-section-head">
-                                <div>
-                                    <h3 id="drama-overview-matrix-title">分集制作地图</h3>
-                                </div>
-                                <button type="button" className="drama-text-action" disabled={!recentEpisodes.length} onClick={() => onOpenStage("studio")}>
+                        <ProductionEpisodeMap
+                            columns={MATRIX_COLUMNS.map(({ key, label, icon: Icon }) => ({ key, label, icon: <Icon className="size-3.5" /> }))}
+                            action={
+                                <button type="button" className="drama-text-action" disabled={!summary.episodes.length} onClick={() => onOpenStage("studio")}>
                                     打开片场 <ArrowRight className="size-3.5" />
                                 </button>
-                            </div>
-                            <div className="drama-overview-table" role="table" aria-label="分集制作进度">
-                                <div className="drama-overview-table-row is-head" role="row">
-                                    <span role="columnheader">分集</span>
-                                    {MATRIX_COLUMNS.map(({ key, label, icon: Icon }) => (
-                                        <span key={key} role="columnheader">
-                                            <Icon className="size-3.5" />
-                                            {label}
-                                        </span>
-                                    ))}
-                                </div>
-                                {recentEpisodes.map((episode) => (
-                                    <div className="drama-overview-table-row" role="row" key={episode.id}>
-                                        <button type="button" className="drama-overview-episode" onClick={() => onOpenEpisode(episode.id)}>
-                                            <span className="drama-overview-episode-number">{String(episode.number).padStart(2, "0")}</span>
-                                            <span className="drama-overview-episode-copy">
-                                                <strong>{episode.title}</strong>
-                                                <small>{episode.shotCount ? `${episode.shotCount} 镜` : episode.synopsis || "还没有分镜"}</small>
-                                            </span>
-                                        </button>
-                                        {MATRIX_COLUMNS.map(({ key, label }) => {
-                                            const issue = issueFor(episode, key);
-                                            const review = summary.inbox.find((item) => item.episodeId === episode.id && item.kind === "review" && key === (item.media !== "prompt" && episode.stage === "done" ? "final" : "prompts"));
-                                            const cell: MatrixCell = issue ? { state: "error", label: "待处理" } : review ? { state: "attention", label: "待确认" } : matrixState(episode, key);
-                                            return (
-                                                <ProductionProgressCell
-                                                    key={key}
-                                                    {...cell}
-                                                    onClick={() => (issue || review ? onOpenInbox(issue || review) : onOpenEpisode(episode.id, tabForStep(key)))}
-                                                    ariaLabel={`第 ${episode.number} 集${label} ${cell.label}`}
-                                                />
-                                            );
-                                        })}
-                                    </div>
-                                ))}
-                            </div>
-                            {!recentEpisodes.length && <p className="drama-overview-empty">分集规划完成后，这里会显示每集的剧本、提示词、视频和成片。</p>}
-                            {summary.episodes.length > recentEpisodes.length ? (
-                                <button type="button" className="drama-overview-more" onClick={() => setVisible(visible + 20)}>
-                                    展开更多分集 · 已显示 {recentEpisodes.length}/{summary.episodes.length}
-                                </button>
-                            ) : null}
-                        </section>
+                            }
+                            empty={<p className="drama-overview-empty">分集规划完成后，这里会显示每集的剧本、提示词、视频和成片。</p>}
+                            rows={summary.episodes.map((episode) => ({
+                                id: episode.id,
+                                number: episode.number,
+                                title: episode.title,
+                                description: episode.shotCount ? `${episode.shotCount} 镜` : episode.synopsis || "还没有分镜",
+                                onOpen: () => onOpenEpisode(episode.id),
+                                cells: MATRIX_COLUMNS.map(({ key, label }) => {
+                                    const issue = issueFor(episode, key);
+                                    const review = summary.inbox.find((item) => item.episodeId === episode.id && item.kind === "review" && key === (item.media !== "prompt" && episode.stage === "done" ? "final" : "prompts"));
+                                    const cell: MatrixCell = issue ? { state: "error", label: "待处理" } : review ? { state: "attention", label: "待确认" } : matrixState(episode, key);
+                                    return { ...cell, ariaLabel: `第 ${episode.number} 集${label} ${cell.label}`, onClick: () => (issue || review ? onOpenInbox(issue || review) : onOpenEpisode(episode.id, tabForStep(key))) };
+                                }),
+                            }))}
+                        />
 
                         <ProductionParameters
                             onSettings={onSettings}
@@ -241,17 +219,13 @@ export function ProjectOverview({
                     </aside>
                 </div>
 
-                <details className="drama-overview-info">
-                    <summary>作品信息</summary>
-                    <div className="drama-overview-info-content">
-                        <strong>{summary.project.name}</strong>
-                        {(production.logline || summary.project.description) && <p>{production.logline || summary.project.description}</p>}
-                        {production.tone && <p>风格 · {production.tone}</p>}
-                        <p>
-                            画幅 {settings.aspectRatio} · {production.chapterCount} 章原文 · {summary.castCount} 项设定
-                        </p>
-                    </div>
-                </details>
+                <ProductionProjectInfo name={summary.project.name}>
+                    {(production.logline || summary.project.description) && <p>{production.logline || summary.project.description}</p>}
+                    {production.tone && <p>风格 · {production.tone}</p>}
+                    <p>
+                        画幅 {settings.aspectRatio} · {production.chapterCount} 章原文 · {summary.castCount} 项设定
+                    </p>
+                </ProductionProjectInfo>
             </div>
         </section>
     );

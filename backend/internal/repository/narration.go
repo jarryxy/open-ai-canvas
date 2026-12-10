@@ -102,7 +102,7 @@ func (r *Repository) UpdateNarrationEpisode(v *model.NarrationEpisode, expected 
 		if len(assetSources) > 0 {
 			source = assetSources[0]
 		}
-		if err := syncNarrationAssets(tx, v, previousState, source); err != nil {
+		if err := syncNarrationAssets(tx, v.UserID, v.ProjectID, v.ID, &v.StateJSON, previousState, source); err != nil {
 			return err
 		}
 		v.Revision = expected + 1
@@ -175,7 +175,7 @@ func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous
 		nextRevision++
 	}
 	err := r.db.Transaction(func(tx *gorm.DB) error {
-		if err := syncNarrationAssets(tx, v, previous, "生成", taskID); err != nil {
+		if err := syncNarrationAssets(tx, v.UserID, v.ProjectID, v.ID, &v.StateJSON, previous, "生成", taskID); err != nil {
 			return err
 		}
 		res := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND revision = ? AND state_json = ?", v.ID, v.UserID, v.Revision, previous).Updates(map[string]any{"state_json": v.StateJSON, "revision": nextRevision, "updated_at": time.Now()})

@@ -1,6 +1,7 @@
+import { CutHistoryControls, CutZoomControls, CutSnapControl, CutRuler } from "@/components/production/cut-controls";
 import { Fragment, useState } from "react";
 import { Button } from "antd";
-import { AudioLines, Captions, Copy, Diamond, Film, Magnet, Music2, PictureInPicture2, Plus, Redo2, Trash2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+import { AudioLines, Captions, Copy, Diamond, Film, Music2, PictureInPicture2, Plus, Trash2 } from "lucide-react";
 import { CUT_FPS, clipOffsetAt, cutInsertionTime, cutTimecode, type cutLayout, type CutAudioLayer, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
 import { formatClock } from "../drama-shared";
 import { CutPictureLane } from "./cut-picture-lane";
@@ -95,7 +96,6 @@ export function CutTimeline({
             },
         };
     }
-    const ticks = Array.from({ length: zoom * 4 + 1 }, (_, step) => (step * duration) / (zoom * 4));
     const keyframes = layout.flatMap(({ clip, start, end }) =>
         (clip.framingKeys ?? [])
             .filter(({ sourceMs }) => sourceMs >= clip.inMs && (sourceMs < clip.outMs || (end === duration && sourceMs === clip.outMs)))
@@ -109,12 +109,8 @@ export function CutTimeline({
                     {layout.length} 段 · {formatClock(duration)}
                 </span>
                 <span className="cut-spacer" />
-                <button className="cut-snap" type="button" aria-pressed={snap} title="裁切和副轨拖动时吸附到镜头边界或播放头，按住 Alt 暂停吸附" onClick={() => setSnap((value) => !value)}>
-                    <Magnet />
-                    吸附
-                </button>
-                <Button size="small" type="text" icon={<Undo2 />} aria-label="撤销" title="撤销（Ctrl / ⌘ + Z）" aria-keyshortcuts="Control+z Meta+z" disabled={!canUndo || disabled} onClick={undo} />
-                <Button size="small" type="text" icon={<Redo2 />} aria-label="重做" title="重做（Ctrl / ⌘ + Shift + Z）" aria-keyshortcuts="Control+Shift+z Meta+Shift+z Control+y" disabled={!canRedo || disabled} onClick={redo} />
+                <CutSnapControl value={snap} onChange={setSnap} />
+                <CutHistoryControls disabled={disabled} canUndo={canUndo} canRedo={canRedo} onUndo={undo} onRedo={redo} />
                 <Button size="small" type="text" icon={<Copy />} aria-label="复制片段" title="复制片段" disabled={!active || disabled} onClick={() => active && onChange({ type: "duplicate", id: active.clip.id, newId: crypto.randomUUID() })} />
                 <CutSplitTools active={active} position={position} disabled={disabled} onSeek={onSeek} onChange={onChange} />
                 <CutTitleCardTool
@@ -135,23 +131,12 @@ export function CutTimeline({
                     disabled={!active || disabled}
                     onClick={() => active && onChange({ type: "remove", id: active.clip.id })}
                 />
-                <div className="cut-zoom">
-                    <Button size="small" type="text" icon={<ZoomOut />} aria-label="缩小时间线" disabled={zoom === 1} onClick={() => setZoom(zoom / 2)} />
-                    <output>{zoom}×</output>
-                    <Button size="small" type="text" icon={<ZoomIn />} aria-label="放大时间线" disabled={zoom === 8} onClick={() => setZoom(zoom * 2)} />
-                </div>
+                <CutZoomControls zoom={zoom} onChange={setZoom} />
             </header>
             <div className="cut-track-scroll thin-scrollbar">
                 <div className="cut-tracks" style={{ width: `calc(${zoom * 100}% - ${zoom - 1} * var(--cut-gutter))`, minWidth: `${zoom * (layout.length * 64) + 72}px` }}>
                     <div className="cut-lane-title">时间</div>
-                    <div className="cut-ruler">
-                        <div className="cut-ticks" aria-hidden>
-                            {ticks.map((time) => (
-                                <span key={time}>{formatClock(time)}</span>
-                            ))}
-                        </div>
-                        <input data-cut-playhead type="range" aria-label="时间线播放头" min={0} max={duration || 1} step={1} value={position} disabled={!duration || disabled} onChange={(event) => onSeek(Number(event.target.value))} />
-                    </div>
+                    <CutRuler classPrefix="cut" duration={duration} position={position} zoom={zoom} disabled={disabled} formatTime={formatClock} onSeek={onSeek} />
                     <div className="cut-lane-title">
                         <Film />
                         画面

@@ -25,6 +25,17 @@ func ValidateLookCounts(assets []Asset) error {
 	return nil
 }
 
+// VisualAssets excludes audition-only character voices from silent production inputs.
+func VisualAssets(assets []Asset) []Asset {
+	result := append([]Asset(nil), assets...)
+	for i := range result {
+		result[i].VoiceInstructions = ""
+		result[i].VoiceProfileID = ""
+		result[i].VoiceSampleResourceID = ""
+	}
+	return result
+}
+
 // ReconcileAssets applies shared identity, image history and lock rules without storage side effects.
 func ReconcileAssets(catalogue, before, after []Asset, source, taskID string) ([]Asset, []Asset, map[string]Asset, map[string]bool, error) {
 	old := map[string]Asset{}

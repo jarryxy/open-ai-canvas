@@ -15,16 +15,16 @@ func assetJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 // Keep the project catalogue and episode snapshots in one transaction. Episode
 // snapshots remain self-contained for task input, exports and revision recovery.
-func syncNarrationAssets(tx *gorm.DB, e *model.NarrationEpisode, previous, source string, taskIDs ...string) error {
+func syncNarrationAssets(tx *gorm.DB, user, project, episodeID string, stateJSON *string, previous, source string, taskIDs ...string) error {
 	var p model.NarrationProject
-	gate := tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ?", e.ProjectID, e.UserID).UpdateColumn("updated_at", time.Now())
+	gate := tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ?", project, user).UpdateColumn("updated_at", time.Now())
 	if gate.Error != nil {
 		return gate.Error
 	}
 	if gate.RowsAffected != 1 {
 		return gorm.ErrRecordNotFound
 	}
-	if err := tx.Where("id = ? AND user_id = ?", e.ProjectID, e.UserID).First(&p).Error; err != nil {
+	if err := tx.Where("id = ? AND user_id = ?", project, user).First(&p).Error; err != nil {
 		return err
 	}
 	var catalogue []narration.Asset
@@ -39,7 +39,7 @@ func syncNarrationAssets(tx *gorm.DB, e *model.NarrationEpisode, previous, sourc
 	if err := json.Unmarshal([]byte(previous), &before); err != nil {
 		return err
 	}
-	if err := json.Unmarshal([]byte(e.StateJSON), &after); err != nil {
+	if err := json.Unmarshal([]byte(*stateJSON), &after); err != nil {
 		return err
 	}
 	taskID := ""
@@ -55,17 +55,17 @@ func syncNarrationAssets(tx *gorm.DB, e *model.NarrationEpisode, previous, sourc
 	}
 	after.Assets = nextAssets
 	var state map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(e.StateJSON), &state); err != nil {
+	if err := json.Unmarshal([]byte(*stateJSON), &state); err != nil {
 		return err
 	}
 	state["assets"] = json.RawMessage(assetJSON(after.Assets))
 	markNarrationAssetShots(state, visual)
-	e.StateJSON = assetJSON(state)
+	*stateJSON = assetJSON(state)
 	if len(changed) == 0 {
 		return nil
 	}
 	var episodes []model.NarrationEpisode
-	if err := tx.Where("project_id = ? AND user_id = ? AND id <> ?", e.ProjectID, e.UserID, e.ID).Find(&episodes).Error; err != nil {
+	if err := tx.Where("project_id = ? AND user_id = ? AND id <> ?", project, user, episodeID).Find(&episodes).Error; err != nil {
 		return err
 	}
 	for _, other := range episodes {
@@ -99,7 +99,15 @@ func syncNarrationAssets(tx *gorm.DB, e *model.NarrationEpisode, previous, sourc
 			return ErrNarrationRevision
 		}
 	}
-	return tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ?", p.ID, e.UserID).UpdateColumn("assets_json", assetJSON(catalogue)).Error
+	return tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ?", p.ID, user).UpdateColumn("assets_json", assetJSON(catalogue)).Error
+}
+
+// UpdateNarrationCatalogue updates the project library and episodes that already reference each asset.
+func (r *Repository) UpdateNarrationCatalogue(user, project string, assets []narration.Asset, source string) error {
+	state := assetJSON(map[string]any{"assets": assets})
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		return syncNarrationAssets(tx, user, project, "", &state, "{}", source)
+	})
 }
 
 func markNarrationAssetShots(doc map[string]json.RawMessage, visual map[string]bool) {

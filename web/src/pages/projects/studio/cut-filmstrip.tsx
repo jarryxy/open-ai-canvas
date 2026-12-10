@@ -1,31 +1,11 @@
-import { memo, useEffect, useState } from "react";
+import { memo } from "react";
 import type { CutClip } from "@/lib/drama/episode-cut";
-import { cutLocalThumbnails } from "@/services/drama-cut-media";
+import { useCutThumbnails } from "@/hooks/use-cut-thumbnails";
 import { MediaThumb } from "../drama-shared";
 
 export const CutFilmstrip = memo(function CutFilmstrip({ clip, storageKey }: { clip: CutClip; storageKey: string }) {
-    const [images, setImages] = useState<{ timeMs: number; url: string }[]>([]);
-    const [error, setError] = useState("");
     const { asset } = clip;
-    useEffect(() => {
-        if (asset.origin !== "file") return;
-        let active = true;
-        let urls: string[] = [];
-        void cutLocalThumbnails(asset, storageKey)
-            .then((frames) => {
-                if (!active) return;
-                const samples = frames.map(({ timeMs, blob }) => ({ timeMs, url: URL.createObjectURL(blob) }));
-                urls = samples.map((frame) => frame.url);
-                setImages(samples);
-            })
-            .catch((reason) => {
-                if (active) setError(reason instanceof Error ? reason.message : "缩略图读取失败");
-            });
-        return () => {
-            active = false;
-            urls.forEach((url) => URL.revokeObjectURL(url));
-        };
-    }, [storageKey, asset]);
+    const { images, error } = useCutThumbnails(asset.origin === "file" ? asset : undefined, storageKey);
     if (asset.origin === "episode")
         return asset.posterId ? (
             <span className="cut-filmstrip">

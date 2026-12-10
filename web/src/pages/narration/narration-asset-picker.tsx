@@ -2,64 +2,13 @@ import { useState } from "react";
 import { Button, Checkbox, Select } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { AssetLibraryPickerModal, type AssetLibraryPickerItem } from "@/components/assets/asset-library-picker-modal";
-import { useAssetStore } from "@/stores/use-asset-store";
+import { ReferenceImagePicker } from "@/components/assets/reference-image-picker";
 import { useUserStore } from "@/stores/use-user-store";
-import { useExternalAssetSources } from "@/hooks/use-external-asset-sources";
-import { ASSET_CATEGORY_LABELS, normalizeAssetCategory } from "@/lib/asset-category";
-import { getImageBlob, uploadImage } from "@/services/image-storage";
-import { resourceFileUrl, resourceIdFromStorageKey } from "@/services/api/resources";
-import { getNarrationAssets, listNarrationProjects, mutateNarrationAsset, type NarrationAsset } from "@/services/api/narration";
+import { resourceFileUrl } from "@/services/api/resources";
+import { getNarrationAssets, listNarrationProjects, mutateNarrationAsset, mutateNarrationProjectAsset, type NarrationAsset } from "@/services/api/narration";
 
-async function imageResource(item: AssetLibraryPickerItem) {
-    const asset = item.asset;
-    const key = asset?.kind === "entity" ? asset.data.coverStorageKey : asset?.kind === "image" ? asset.data.storageKey : undefined;
-    const direct = resourceIdFromStorageKey(key);
-    if (direct) return direct;
-    const source = item.external?.item.fileUrl || (asset?.kind === "image" ? (asset.data.storageKey ? await getImageBlob(asset.data.storageKey) : null) || asset.data.dataUrl || asset.coverUrl : undefined);
-    if (!source) throw new Error("该素材没有可读取的图片");
-    const uploaded = await uploadImage(source);
-    const id = resourceIdFromStorageKey(uploaded.storageKey);
-    if (!id || uploaded.pendingRemoteUpload) throw new Error("图片未保存到服务器，请重试");
-    return id;
-}
 export function NarrationAssetLibraryPicker({ asset, onClose, onPick }: { asset: NarrationAsset; onClose: () => void; onPick: (resourceId: string) => Promise<void> }) {
-    const local = useAssetStore((s) => s.assets);
-    const external = useExternalAssetSources(true);
-    const character = asset.kind === "character";
-    const items: AssetLibraryPickerItem[] = [
-        ...local
-            .filter((a) => a.kind === "image" || (character && a.kind === "entity"))
-            .map((a) => ({ id: a.id, title: a.title, category: normalizeAssetCategory(a.category), asset: a, mediaKind: "image" as const, kindLabel: a.kind === "entity" ? "角色卡" : "图片" })),
-        ...external.items.filter((a) => a.external?.item.kind === "image"),
-    ];
-    return (
-        <AssetLibraryPickerModal
-            open
-            remoteLibrary
-            acceptRemoteItems
-            allowCharacters={character}
-            remoteKind={character ? undefined : "image"}
-            mediaKinds={["image"]}
-            multiple={false}
-            items={items}
-            categoryLabels={{ all: "全部素材", ...ASSET_CATEGORY_LABELS, ...external.categoryLabels }}
-            folders={external.folders}
-            title={`选择「${asset.name}」的参考图`}
-            eyebrow="文案解说设定"
-            confirmLabel={() => "用作参考图并锁定"}
-            footerNote={external.error || "采用后保留旧版本并锁定参考图。"}
-            emptyDescription="先在素材库添加图片或角色卡。"
-            remoteItemDisabledReason={(a) => (a.kind === "image" || (character && a.kind === "entity" && a.data.coverStorageKey) ? undefined : "请选择图片或有形象图的角色卡")}
-            onClose={onClose}
-            onConfirm={async (ids, picked) => {
-                const item = [...items, ...(picked || [])].find((v) => v.id === ids[0]);
-                if (!item) throw new Error("请选择图片");
-                await onPick(await imageResource(item));
-                onClose();
-            }}
-        />
-    );
+    return <ReferenceImagePicker open character={asset.kind === "character"} title={`选择「${asset.name}」的参考图`} eyebrow="文案解说设定" confirmLabel="用作参考图并锁定" footerNote="采用后保留旧版本并锁定参考图。" onClose={onClose} onPick={onPick} />;
 }
 
 export function NarrationAssetImport({ projectId, episodeId, onClose, onChanged }: { projectId: string; episodeId: string; onClose: () => void; onChanged: () => Promise<void> }) {
@@ -87,7 +36,9 @@ export function NarrationAssetImport({ projectId, episodeId, onClose, onChanged 
                     const asset = assets.data?.find((a) => a.id === id);
                     if (!asset) continue;
                     try {
-                        await mutateNarrationAsset(projectId, { action: "link", episodeId, asset, sourceProjectId: source, sourceAssetId: id });
+                        const link = { action: "link" as const, asset, sourceProjectId: source, sourceAssetId: id };
+                        if (episodeId) await mutateNarrationAsset(projectId, { ...link, episodeId });
+                        else await mutateNarrationProjectAsset(projectId, link);
                     } catch (e) {
                         failed.push(`${asset.name}：${e instanceof Error ? e.message : "关联失败"}`);
                         remaining.push(id);

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Button, Dropdown, Popconfirm } from "antd";
-import { Brush, FileDown, FileUp, Inbox, Package, Pause, Play, RotateCcw, Settings } from "lucide-react";
+import { Brush, Film, FileDown, FileUp, Inbox, Package, Pause, Play, RotateCcw, Settings } from "lucide-react";
 import { useNavigate } from "react-router";
 import { CliEntryButton } from "@/components/layout/cli-entry-button";
 import type { NarrationRetryScope, NarrationWorkbench } from "@/services/api/narration";
@@ -16,6 +16,7 @@ export function NarrationTopbar({
     view,
     busy,
     onView,
+    onOpenFinal,
     onPackage,
     onStart,
     onPause,
@@ -28,6 +29,7 @@ export function NarrationTopbar({
     view: "overview" | "copy" | "assets" | "studio" | "final" | "inbox" | "settings";
     busy: boolean;
     onView: (view: "inbox" | "settings") => void;
+    onOpenFinal?: () => void;
     onPackage: (mode: "export" | "import") => void;
     onStart: () => Promise<void>;
     onPause: () => Promise<void>;
@@ -98,6 +100,11 @@ export function NarrationTopbar({
                         >
                             精修
                         </Button>
+                        {episodeId && view !== "overview" && onOpenFinal && (
+                            <Button type="text" className="drama-topbar-icon drama-topbar-command" icon={<Film />} onClick={onOpenFinal} aria-label="合成">
+                                合成
+                            </Button>
+                        )}
                         {counts.failed > 0 && (
                             <Popconfirm
                                 title="重试当前失败项？"
@@ -126,9 +133,9 @@ export function NarrationTopbar({
             <div className="drama-topbar-tools" role="group" aria-label="模型与工具">
                 <NarrationModelMenu project={project} onChanged={onChanged} disabled={busy} />
                 <span className="inline-flex empty:hidden" ref={setLauncherHost} />
-                <button className="drama-topbar-icon drama-topbar-command" type="button" aria-label="制作设置" aria-current={view === "settings" ? "page" : undefined} onClick={() => onView("settings")}>
+                <button className="drama-batch-trigger" type="button" aria-label="批产设置" title="批产设置" aria-current={view === "settings" ? "page" : undefined} onClick={() => onView("settings")}>
                     <Settings size={16} />
-                    <span>设置</span>
+                    <strong>批产设置</strong>
                 </button>
             </div>
         </div>

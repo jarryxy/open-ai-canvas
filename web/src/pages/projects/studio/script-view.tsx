@@ -1,8 +1,9 @@
+import { ScreenplayScene, ScreenplaySelection, SourceComparisonToggle, SourceComparisonPane } from "@/components/production/script-controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "antd";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
-import { AlertTriangle, ArrowDownToLine, ArrowUpToLine, BookOpen, BookOpenText, CheckCircle2, Clapperboard, MessageCircle, PanelRightClose, PanelRightOpen, Pencil, PenLine, Quote, ScanSearch, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowUpToLine, BookOpen, BookOpenText, CheckCircle2, Clapperboard, MessageCircle, Pencil, PenLine, Quote, ScanSearch, Trash2 } from "lucide-react";
 
 import { reviewScriptScene } from "@/lib/drama/scene-review";
 import { averageShotSeconds, normalizeStoryboard, PACING_LABEL, TRANSITION_LABEL } from "@/lib/drama/storyboard";
@@ -101,14 +102,7 @@ export function ScriptView({
                                 {episode.passthrough ? "从原表重新导入" : "重新改编"}
                             </Button>
                             <Tooltip title={sourceOpen ? "收起原文" : "对照原文"}>
-                                <Button
-                                    size="small"
-                                    type="text"
-                                    icon={sourceOpen ? <PanelRightClose className="size-3.5" /> : <PanelRightOpen className="size-3.5" />}
-                                    aria-pressed={sourceOpen}
-                                    aria-label={sourceOpen ? "收起原文" : "对照原文"}
-                                    onClick={() => setSourceOpen((open) => !open)}
-                                />
+                                <SourceComparisonToggle open={sourceOpen} onToggle={() => setSourceOpen((open) => !open)} />
                             </Tooltip>
                         </div>
                     </div>
@@ -136,14 +130,13 @@ export function ScriptView({
                 {shots.length ? (
                     <div className="drama-screenplay">
                         {scenes.map((group, sceneIndex) => (
-                            <section key={group.key} className="drama-screenplay-scene">
-                                <header>
-                                    <span className="drama-screenplay-scene-no">场 {sceneIndex + 1}</span>
-                                    <strong>{group.scene || "未命名场景"}</strong>
-                                    <span className="drama-screenplay-scene-meta">
-                                        {group.shots.length} 镜 · {(group.shots.reduce((sum, shot) => sum + shot.durationMs, 0) / 1000).toFixed(0)} 秒
-                                    </span>
-                                </header>
+                            <ScreenplayScene
+                                key={group.key}
+                                classPrefix="drama-screenplay"
+                                number={sceneIndex + 1}
+                                title={group.scene || "未命名场景"}
+                                detail={`${group.shots.length} 镜 · ${(group.shots.reduce((sum, shot) => sum + shot.durationMs, 0) / 1000).toFixed(0)} 秒`}
+                            >
                                 {group.reviewNotes.length > 0 && (
                                     <aside className="drama-cfg-note" aria-label="跨段审片">
                                         <strong>跨段审片</strong>
@@ -153,17 +146,12 @@ export function ScriptView({
                                     </aside>
                                 )}
                                 {group.shots.map((shot) => (
-                                    <div
+                                    <ScreenplaySelection
                                         key={shot.id}
                                         className="drama-screenplay-shot"
-                                        role="button"
-                                        tabIndex={0}
-                                        aria-current={shot.id === currentId}
-                                        onClick={() => {
+                                        selected={shot.id === currentId}
+                                        onSelect={() => {
                                             if (shot.id !== currentId) onCurrent(shot.id);
-                                        }}
-                                        onKeyDown={(event) => {
-                                            if (event.key === "Enter" && event.target === event.currentTarget) onCurrent(shot.id);
                                         }}
                                     >
                                         <span className="drama-screenplay-index">{shot.sourceNumber || String(shot.position + 1).padStart(2, "0")}</span>
@@ -218,9 +206,9 @@ export function ScriptView({
                                                 </>
                                             )}
                                         </div>
-                                    </div>
+                                    </ScreenplaySelection>
                                 ))}
-                            </section>
+                            </ScreenplayScene>
                         ))}
                     </div>
                 ) : (
@@ -323,8 +311,10 @@ function SourcePane({ projectId, chapters, sourceIssue, quote, onEdit }: { proje
         );
     }
     return (
-        <aside className="drama-source" aria-label="小说原文">
-            <header className="drama-source-head">
+        <SourceComparisonPane
+            classPrefix="drama-source"
+            label="小说原文"
+            heading={
                 <div className="drama-source-title">
                     <span className="drama-eyebrow">
                         <BookOpen className="size-3.5" />
@@ -339,44 +329,51 @@ function SourcePane({ projectId, chapters, sourceIssue, quote, onEdit }: { proje
                         </div>
                     ) : null}
                 </div>
-                <div className="drama-source-tabs thin-scrollbar" role="tablist" aria-label="原文章节">
-                    {chapters.map((chapter) => (
-                        <button key={chapter.id} type="button" role="tab" aria-selected={chapter.id === activeId} onClick={() => setChapterId(chapter.id)}>
-                            {chapter.title}
-                            <span>{chapter.sourceExcerpt === undefined ? `${formatCount(chapter.wordCount)} 字` : `本集取材 ${formatCount([...chapter.sourceExcerpt].length)} 字`}</span>
-                        </button>
-                    ))}
-                </div>
-                {activeChapter?.revisitReason && <p className="drama-source-foot">本集回看用途：{activeChapter.revisitReason}</p>}
-            </header>
-            <div className="drama-source-text thin-scrollbar">
-                {sourceIssue ? (
-                    <div className="drama-source-empty" role="alert">
-                        {sourceIssue}
+            }
+            navigation={
+                <>
+                    {" "}
+                    <div className="drama-source-tabs thin-scrollbar" role="tablist" aria-label="原文章节">
+                        {chapters.map((chapter) => (
+                            <button key={chapter.id} type="button" role="tab" aria-selected={chapter.id === activeId} onClick={() => setChapterId(chapter.id)}>
+                                {chapter.title}
+                                <span>{chapter.sourceExcerpt === undefined ? `${formatCount(chapter.wordCount)} 字` : `本集取材 ${formatCount([...chapter.sourceExcerpt].length)} 字`}</span>
+                            </button>
+                        ))}
                     </div>
-                ) : !bounded && query.isLoading ? (
-                    <div className="drama-source-empty">正在读取原文…</div>
-                ) : !bounded && query.isError ? (
-                    <div className="drama-source-empty" role="alert">
-                        {query.error.message}
-                    </div>
+                    {activeChapter?.revisitReason && <p className="drama-source-foot">本集回看用途：{activeChapter.revisitReason}</p>}
+                </>
+            }
+            footer={
+                sourceIssue || (!bounded && (query.isLoading || query.isError)) ? null : quote && hit < 0 && text ? (
+                    <footer className="drama-source-foot">当前镜头的出处不在这一章，可切换章节查看</footer>
                 ) : hit >= 0 ? (
-                    <>
-                        {text.slice(0, hit)}
-                        <mark ref={markRef}>{text.slice(hit, hit + needleLength)}</mark>
-                        {text.slice(hit + needleLength)}
-                    </>
+                    <footer className="drama-source-foot is-hit">已高亮当前镜头的原文出处</footer>
                 ) : (
-                    text
-                )}
-            </div>
-            {sourceIssue || (!bounded && (query.isLoading || query.isError)) ? null : quote && hit < 0 && text ? (
-                <footer className="drama-source-foot">当前镜头的出处不在这一章，可切换章节查看</footer>
+                    <footer className="drama-source-foot">点选左侧镜头，自动定位对应原文</footer>
+                )
+            }
+        >
+            {" "}
+            {sourceIssue ? (
+                <div className="drama-source-empty" role="alert">
+                    {sourceIssue}
+                </div>
+            ) : !bounded && query.isLoading ? (
+                <div className="drama-source-empty">正在读取原文…</div>
+            ) : !bounded && query.isError ? (
+                <div className="drama-source-empty" role="alert">
+                    {query.error.message}
+                </div>
             ) : hit >= 0 ? (
-                <footer className="drama-source-foot is-hit">已高亮当前镜头的原文出处</footer>
+                <>
+                    {text.slice(0, hit)}
+                    <mark ref={markRef}>{text.slice(hit, hit + needleLength)}</mark>
+                    {text.slice(hit + needleLength)}
+                </>
             ) : (
-                <footer className="drama-source-foot">点选左侧镜头，自动定位对应原文</footer>
+                text
             )}
-        </aside>
+        </SourceComparisonPane>
     );
 }

@@ -36,6 +36,16 @@ test("overview exposes loading and errors without reporting false progress", () 
     expect(narrationOverview(workbench({ episodes: [] }), []).action.kind).toBe("add");
 });
 
+test("asset changes send the overview back to the affected studio even when a final already exists", () => {
+    const data = detail({ final: { resourceId: "old-final", renderHash: "old", savedAt: "now" } });
+    data.shots[0].assetsStale = true;
+    const result = narrationOverview(workbench(), [data]);
+    expect(result.trace.progress).toBe(50);
+    expect(result.trace.phaseLabel).toBe("镜头视频待更新");
+    expect(result.action).toMatchObject({ kind: "open", stage: "studio", episodeId: "e" });
+    expect(result.trace.steps.find((step) => step.key === "final")?.done).toBe(0);
+});
+
 test("overview routes review to the affected episode and failures to retry", () => {
     const item = { id: "review", kind: "review", stage: "copy", episodeId: "e", episodeTitle: "第一集", title: "待确认", message: "请核对字幕", revision: 1 } as const;
     expect(narrationOverview(workbench({ inbox: [item] }), [detail({ needsReview: true })]).action).toMatchObject({ kind: "open", episodeId: "e", stage: "copy" });

@@ -61,3 +61,23 @@ test("empty episodes are pending; complete footage is ready to compose, not alre
     expect(narrationStageProgress(empty, "final").state).toBe("todo");
     expect(narrationStageProgress(detail(), "final")).toEqual({ state: "attention", label: "可合成" });
 });
+
+test("stale footage is retained but is not counted as ready in any production stage", () => {
+    const data = detail();
+    data.shots[0].assetsStale = true;
+    expect(narrationEpisodeProgress(data)).toMatchObject({ videos: 0, staleVideos: 1, status: "attention" });
+    for (const stage of ["studio", "final"] as const) {
+        expect(narrationStageProgress(data, stage)).toEqual({ state: "attention", label: "1 镜视频待更新" });
+    }
+    expect(narrationStageProgress(data, "assets").state).toBe("done");
+    expect(data.shots[0].resourceId).toBe("video");
+    data.final = { resourceId: "old-final" } as NarrationDetail["final"];
+    expect(narrationStageProgress(data, "final").state).toBe("attention");
+});
+
+test("regenerating stale footage reports the current task before the stale warning", () => {
+    const data = detail([task("running")]);
+    data.shots[0].assetsStale = true;
+    expect(narrationEpisodeProgress(data).status).toBe("running");
+    expect(narrationStageProgress(data, "studio")).toEqual({ state: "active", label: "生成中" });
+});

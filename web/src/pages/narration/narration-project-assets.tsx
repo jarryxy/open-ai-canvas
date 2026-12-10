@@ -1,15 +1,27 @@
+import { CastVoicePreview, CharacterVoiceField, CharacterBatchVoiceDialog, type CharacterVoiceActions } from "@/components/assets/character-voice";
+import { ProductionTakeList } from "@/components/production/take-list";
 import { useRef, useState, type ReactNode } from "react";
 import { App, Button, Checkbox, Input, Popconfirm, Select } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router";
-import { Inbox, Link2, RefreshCw } from "lucide-react";
+import { Inbox, Link2, Play, RefreshCw } from "lucide-react";
 import { AppModal } from "@/components/ui/product/app-modal";
-import { SegmentedControl } from "@/components/ui/base/segmented-control";
+import { ProjectAssetWorkspace } from "@/components/assets/asset-workspace";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { AssetEditorField as Field } from "@/components/assets/asset-editor-field";
 import { useUserStore } from "@/stores/use-user-store";
 import { resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
-import { getNarrationAssets, mutateNarrationAsset, generateNarrationAssets, rebuildNarrationAssetPrompt, type NarrationAsset, type NarrationAssetMutation, type NarrationDetail, type NarrationProject } from "@/services/api/narration";
+import {
+    getNarrationAssets,
+    mutateNarrationAsset,
+    mutateNarrationProjectAsset,
+    generateNarrationAssets,
+    rebuildNarrationAssetPrompt,
+    type NarrationAsset,
+    type NarrationAssetMutation,
+    type NarrationDetail,
+    type NarrationProject,
+} from "@/services/api/narration";
 import { openNarrationCanvasPath } from "@/services/narration-canvas";
 import NarrationAssets from "./narration-assets";
 import NarrationAssetAudit from "./narration-asset-audit";
@@ -17,9 +29,8 @@ import { NarrationAssetImport, NarrationAssetLibraryPicker } from "./narration-a
 import { narrationImageGenerationBlocked } from "@/lib/narration/task-conflicts";
 
 type Props = {
-    initialAssetId?: string;
     project: NarrationProject;
-    detail: NarrationDetail;
+    detail?: NarrationDetail;
     busy: boolean;
     generationBusy?: boolean;
     canGenerate: boolean;
@@ -44,6 +55,7 @@ export default function NarrationProjectAssets(props: Props) {
         setParams(
             (current) => {
                 const next = new URLSearchParams(current);
+                next.delete("asset");
                 if (value === "episodes") next.set("assets", value);
                 else next.delete("assets");
                 return next;
@@ -55,6 +67,7 @@ export default function NarrationProjectAssets(props: Props) {
     const flight = useRef(false);
     const [error, setError] = useState("");
     const [creating, setCreating] = useState<NarrationAsset>();
+    const [batchVoice, setBatchVoice] = useState(false);
     const [creatingLook, setCreatingLook] = useState(false);
     const [importing, setImporting] = useState(false);
     const [library, setLibrary] = useState<NarrationAsset>();
@@ -62,7 +75,19 @@ export default function NarrationProjectAssets(props: Props) {
     const [regenerate, setRegenerate] = useState(false);
     const [merging, setMerging] = useState<NarrationAsset>();
     const [mergeTarget, setMergeTarget] = useState("");
-    const [focusAssetId, setFocusAssetId] = useState(props.initialAssetId || "");
+    const focusAssetId = params.get("asset") || "";
+    function focusAsset(id: string) {
+        setParams(
+            (current) => {
+                const next = new URLSearchParams(current);
+                next.delete("assets");
+                if (id) next.set("asset", id);
+                else next.delete("asset");
+                return next;
+            },
+            { replace: true },
+        );
+    }
     const query = useQuery({ queryKey: ["narration", userId, "assets", project.id], queryFn: ({ signal }) => getNarrationAssets(project.id, signal), refetchInterval: 2500 });
     const assets = query.data || [];
     const refresh = async () => {
@@ -88,6 +113,11 @@ export default function NarrationProjectAssets(props: Props) {
         }
     }
     async function mutate(action: NarrationAssetMutation["action"], asset: NarrationAsset, extra: Partial<NarrationAssetMutation> = {}) {
+        if (!detail) {
+            const updated = await mutateNarrationProjectAsset(project.id, { action, asset, ...extra });
+            client.setQueryData(["narration", userId, "assets", project.id], updated);
+            return { assets: updated };
+        }
         const result = await mutateNarrationAsset(project.id, { action, episodeId: detail.episode.id, asset, ...extra });
         client.setQueryData(["narration", userId, "episode", detail.episode.id], result);
         if (result.assetOperation) {
@@ -96,8 +126,22 @@ export default function NarrationProjectAssets(props: Props) {
         }
         return result;
     }
+    const voiceActions: CharacterVoiceActions<NarrationAsset> = {
+        source: "narration-character-voice",
+        defaultInstructions: (asset) => "根据角色设定使用自然口语：" + (asset.description.trim() || asset.name),
+        emptyLabel: "未指定声音样本",
+        clearedLabel: "已清除角色声音",
+        bind: (asset, selection) => setVoice(asset, selection),
+        clear: (asset) => setVoice(asset, { clear: true }),
+    };
+    async function setVoice(asset: NarrationAsset, voice: NarrationAssetMutation["voice"]) {
+        const updated = await mutateNarrationProjectAsset(project.id, { action: "voice", asset, voice });
+        client.setQueryData(["narration", userId, "assets", project.id], updated);
+        return { affectedSegments: 0 };
+    }
+    const imageBlocked = (id: string) => !detail || narrationImageGenerationBlocked(detail, id);
     async function generate(ids: string[], mode: "missing" | "failed" | "regenerate") {
-        const eligible = ids.filter((id) => !narrationImageGenerationBlocked(detail, id));
+        const eligible = ids.filter((id) => !imageBlocked(id));
         if (!eligible.length) throw new Error("所选资产有相关任务正在运行或回写，请稍后重试");
         const result = await generateNarrationAssets(project.id, { ids: eligible, mode });
         void message.info(`已提交 ${result.queued} 项，跳过 ${result.skipped + ids.length - eligible.length} 项，失败 ${result.failed.length} 项`);
@@ -110,40 +154,33 @@ export default function NarrationProjectAssets(props: Props) {
     const mergeBlocked = locked || [merging?.id, mergeTarget].some((id) => assets.some((asset) => asset.id === id && (asset.status === "busy" || asset.status === "pending")));
     return (
         <>
-            <section className="drama-assets-workspace" aria-label="项目资产">
-                <div className="drama-assets-workspace-head">
-                    <SegmentedControl<"library" | "episodes">
-                        ariaLabel="项目资产视图"
-                        value={view}
-                        onChange={setView}
-                        options={[
-                            { label: "资产库", value: "library" },
-                            { label: "按集核查", value: "episodes" },
-                        ]}
-                    />
-                    <span>人物、环境与道具统一管理，按分镜核对参考配置</span>
-                </div>
+            <ProjectAssetWorkspace value={view} onChange={setView}>
                 {view === "episodes" ? (
                     <NarrationAssetAudit
                         projectId={project.id}
-                        episodeId={detail.episode.id}
-                        onOpenAsset={(id) => {
-                            setFocusAssetId(id);
-                            setView("library");
-                        }}
+                        episodeId={detail?.episode.id || ""}
+                        onOpenAsset={focusAsset}
                         onOpenShot={(episodeId, shotId) => navigate(`/narration/${project.id}/episodes/${episodeId}?stage=studio&shot=${encodeURIComponent(shotId)}`)}
                     />
                 ) : (
                     <NarrationAssets
                         {...props}
-                        detail={{ ...detail, assets }}
+                        detail={detail}
                         assets={assets}
                         busy={locked}
                         operationBusy={generationBusy}
-                        generationBlocked={(asset) => generationBusy || narrationImageGenerationBlocked(detail, asset.id)}
+                        generationBlocked={(asset) => generationBusy || imageBlocked(asset.id)}
                         characterRatio={project.settings.assets?.characterRatio}
                         focusAssetId={focusAssetId}
+                        onFocus={focusAsset}
                         onDirtyChange={setEditorDirty}
+                        voiceToolbar={
+                            <Button disabled={!assets.some((a) => a.kind === "character" && !a.parentId)} icon={<Play size={15} />} onClick={() => setBatchVoice(true)}>
+                                批量生成音色
+                            </Button>
+                        }
+                        renderVoice={(asset, disabled) => <CharacterVoiceField cast={asset} disabled={disabled} actions={voiceActions} onChanged={() => void refresh()} />}
+                        renderVoicePreview={(asset) => <CastVoicePreview resourceId={asset.voiceSampleResourceId} name={asset.name} />}
                         onSave={(a) =>
                             run(async () => {
                                 await mutate("save", a, { regenerate });
@@ -179,11 +216,14 @@ export default function NarrationProjectAssets(props: Props) {
                         }
                         onLibrary={setLibrary}
                         onRebuildPrompt={(a) => rebuildNarrationAssetPrompt(project.id, a).then((result) => result.imagePrompt)}
-                        onOpenCanvas={(a) =>
-                            run(async () => {
-                                await mutate("link", a, { sourceProjectId: project.id, sourceAssetId: a.id });
-                                navigate(`${await openNarrationCanvasPath(project, detail.episode.id)}&narrationAsset=${encodeURIComponent(a.id)}`);
-                            }, true)
+                        onOpenCanvas={
+                            detail
+                                ? (a) =>
+                                      run(async () => {
+                                          await mutate("link", a, { sourceProjectId: project.id, sourceAssetId: a.id });
+                                          navigate(`${await openNarrationCanvasPath(project, detail.episode.id)}&narrationAsset=${encodeURIComponent(a.id)}`);
+                                      }, true)
+                                : undefined
                         }
                         renderImpact={(a) => {
                             const view = assets.find((v) => v.id === a.id);
@@ -220,7 +260,7 @@ export default function NarrationProjectAssets(props: Props) {
                                             )
                                         }
                                     >
-                                        <Button disabled={generationBusy || !props.canGenerate || !assets.some((asset) => !narrationImageGenerationBlocked(detail, asset.id))} icon={<RefreshCw size={14} />}>
+                                        <Button disabled={generationBusy || !props.canGenerate || !assets.some((asset) => !imageBlocked(asset.id))} icon={<RefreshCw size={14} />}>
                                             {label}
                                         </Button>
                                     </Popconfirm>
@@ -232,6 +272,40 @@ export default function NarrationProjectAssets(props: Props) {
                                 ) : null}
                             </>
                         }
+                        renderVersions={(a, dirty) => {
+                            const disabled = locked || dirty;
+                            const view = assets.find((item) => item.id === a.id);
+                            const mediaBusy = view?.status === "busy" || view?.status === "pending";
+                            return (
+                                <ProductionTakeList
+                                    takes={[...(a.versions || [])].reverse().map((v, index) => ({
+                                        ...v,
+                                        version: (a.versions?.length || 0) - index,
+                                        current: v.resourceId === a.resourceId,
+                                        sourceLabel: v.source,
+                                        thumbnail: <img src={resourceFileUrl(v.resourceId)} alt={v.source} />,
+                                    }))}
+                                    limit={a.versions?.length || 6}
+                                    empty={<span>暂无参考图版本</span>}
+                                    onPreview={(v) => setPreview({ resourceId: v.resourceId, title: `${a.name} · ${v.source}` })}
+                                    renderAction={(v) => (
+                                        <Popconfirm
+                                            title="恢复这个版本？"
+                                            description="恢复后自动锁定，并标记受影响镜头。"
+                                            onConfirm={() =>
+                                                run(async () => {
+                                                    await mutate("restore", a, { versionId: v.id });
+                                                })
+                                            }
+                                        >
+                                            <Button size="small" disabled={disabled || mediaBusy || v.current}>
+                                                恢复
+                                            </Button>
+                                        </Popconfirm>
+                                    )}
+                                />
+                            );
+                        }}
                         renderExtras={(a, dirty) => {
                             const view = assets.find((v) => v.id === a.id);
                             const disabled = locked || dirty;
@@ -243,7 +317,6 @@ export default function NarrationProjectAssets(props: Props) {
                                             {view.error}
                                         </div>
                                     ) : null}
-                                    {a.sourceProjectId ? <p className="drama-editor-note">已关联其他作品素材，当前设定可独立编辑。</p> : null}
                                     <div className="narration-assets-usage">
                                         <strong>
                                             引用于 {new Set(view?.usage.map((u) => u.episodeId)).size} 集 · {view?.usage.length || 0} 个镜头
@@ -273,9 +346,7 @@ export default function NarrationProjectAssets(props: Props) {
                                                 )
                                             }
                                         >
-                                            <Button disabled={generationBusy || dirty || !props.canGenerate || !assets.some((asset) => asset.kind === a.kind && !!asset.parentId === !!a.parentId && !narrationImageGenerationBlocked(detail, asset.id))}>
-                                                按当前方案重做本类
-                                            </Button>
+                                            <Button disabled={generationBusy || dirty || !props.canGenerate || !assets.some((asset) => asset.kind === a.kind && !!asset.parentId === !!a.parentId && !imageBlocked(asset.id))}>按当前方案重做本类</Button>
                                         </Popconfirm>
                                         <Popconfirm
                                             title={`删除「${a.name}」？`}
@@ -283,6 +354,7 @@ export default function NarrationProjectAssets(props: Props) {
                                             onConfirm={() =>
                                                 run(async () => {
                                                     await mutate("delete", a, { regenerate });
+                                                    focusAsset("");
                                                 })
                                             }
                                         >
@@ -301,39 +373,13 @@ export default function NarrationProjectAssets(props: Props) {
                                         >
                                             合并重复资产
                                         </Button>
-                                        <strong>版本记录</strong>
-                                        {[...(a.versions || [])].reverse().map((v) => (
-                                            <div key={v.id}>
-                                                <button onClick={() => setPreview({ resourceId: v.resourceId, title: `${a.name} · ${v.source}` })}>
-                                                    <img src={resourceFileUrl(v.resourceId)} alt={v.source} />
-                                                    <span>
-                                                        {v.source}
-                                                        <small>{new Date(v.createdAt).toLocaleString()}</small>
-                                                    </span>
-                                                </button>
-                                                <Popconfirm
-                                                    title="恢复这个版本？"
-                                                    description="恢复后自动锁定，并标记受影响镜头。"
-                                                    onConfirm={() =>
-                                                        run(async () => {
-                                                            await mutate("restore", a, { versionId: v.id });
-                                                        })
-                                                    }
-                                                >
-                                                    <Button size="small" disabled={disabled || mediaBusy || v.resourceId === a.resourceId}>
-                                                        恢复
-                                                    </Button>
-                                                </Popconfirm>
-                                            </div>
-                                        ))}
-                                        {!a.versions?.length ? <span>暂无参考图版本</span> : null}
                                     </div>
                                 </>
                             );
                         }}
                     />
                 )}
-            </section>
+            </ProjectAssetWorkspace>
             <AppModal
                 title={creatingLook ? "新增角色造型" : "新增设定"}
                 open={!!creating}
@@ -344,7 +390,7 @@ export default function NarrationProjectAssets(props: Props) {
                     void run(async () => {
                         if (!creating) return;
                         const result = await mutate("create", { ...creating, lookName: creating.parentId ? creating.name : undefined });
-                        setFocusAssetId(result.assets.find((a) => !assets.some((v) => v.id === a.id))?.id || "");
+                        focusAsset(result.assets.find((a) => !assets.some((v) => v.id === a.id))?.id || "");
                         setCreating(undefined);
                     })
                 }
@@ -408,7 +454,7 @@ export default function NarrationProjectAssets(props: Props) {
                         if (!merging || mergeBlocked) return;
                         await mutate("merge", merging, { targetAssetId: mergeTarget });
                         setMerging(undefined);
-                        setFocusAssetId(mergeTarget);
+                        focusAsset(mergeTarget);
                     })
                 }
             >
@@ -426,7 +472,8 @@ export default function NarrationProjectAssets(props: Props) {
             <AppModal title={preview?.title || "参考图版本"} open={!!preview} onCancel={() => setPreview(undefined)} footer={null} width={1000}>
                 {preview ? <img className="narration-assets-preview" src={resourceFileUrl(preview.resourceId)} alt={preview.title} /> : null}
             </AppModal>
-            {importing ? <NarrationAssetImport projectId={project.id} episodeId={detail.episode.id} onClose={() => setImporting(false)} onChanged={refresh} /> : null}
+            {batchVoice && <CharacterBatchVoiceDialog casts={assets} actions={voiceActions} onChanged={() => void refresh()} onClose={() => setBatchVoice(false)} />}
+            {importing ? <NarrationAssetImport projectId={project.id} episodeId={detail?.episode.id || ""} onClose={() => setImporting(false)} onChanged={refresh} /> : null}
             {library ? (
                 <NarrationAssetLibraryPicker
                     asset={library}

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"gorm.io/gorm"
+	"reflect"
 	"strings"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
@@ -24,15 +25,22 @@ type NarrationAssetView struct {
 	Status    string                `json:"status"`
 	Error     string                `json:"error,omitempty"`
 }
+type NarrationVoiceSelection struct {
+	VoiceProfileID   string `json:"voiceProfileId"`
+	SampleResourceID string `json:"sampleResourceId"`
+	VoiceName        string `json:"voiceName"`
+	Clear            bool   `json:"clear"`
+}
 type NarrationAssetRequest struct {
-	TargetAssetID   string          `json:"targetAssetId"`
-	Action          string          `json:"action"`
-	EpisodeID       string          `json:"episodeId"`
-	Asset           narration.Asset `json:"asset"`
-	VersionID       string          `json:"versionId"`
-	SourceProjectID string          `json:"sourceProjectId"`
-	SourceAssetID   string          `json:"sourceAssetId"`
-	Regenerate      bool            `json:"regenerate"`
+	Voice           *NarrationVoiceSelection `json:"voice"`
+	TargetAssetID   string                   `json:"targetAssetId"`
+	Action          string                   `json:"action"`
+	EpisodeID       string                   `json:"episodeId"`
+	Asset           narration.Asset          `json:"asset"`
+	VersionID       string                   `json:"versionId"`
+	SourceProjectID string                   `json:"sourceProjectId"`
+	SourceAssetID   string                   `json:"sourceAssetId"`
+	Regenerate      bool                     `json:"regenerate"`
 }
 
 func (s *Service) validateNarrationAssetEdits(user, project string, assets []narration.Asset) error {
@@ -56,6 +64,9 @@ func (s *Service) validateNarrationAssetEdits(user, project string, assets []nar
 			if strings.TrimSpace(alias) == "" || len([]rune(alias)) > 120 {
 				return BadAuthRequest("角色别名不能为空，且不能超过120字")
 			}
+		}
+		if len([]rune(a.VoiceInstructions)) > 1000 || (a.VoiceInstructions != "" && (a.Kind != "character" || a.ParentID != "")) {
+			return BadAuthRequest("只有基础角色可以设置声线，最多 1000 字")
 		}
 		if a.Kind != "character" && a.Kind != "scene" && a.Kind != "prop" {
 			return BadAuthRequest("资产类型无效")
@@ -226,16 +237,34 @@ func (s *Service) NarrationAssets(user, project string) ([]NarrationAssetView, e
 	return out, nil
 }
 
+func onlyVoiceInstructionsChanged(a, b narration.Asset) bool {
+	if a.VoiceInstructions == b.VoiceInstructions {
+		return false
+	}
+	a.VoiceInstructions = b.VoiceInstructions
+	return reflect.DeepEqual(a, b)
+}
+
 func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetRequest) (*NarrationDetail, error) {
 	if _, err := s.narrationOwnedProject(user, project); err != nil {
 		return nil, err
 	}
-	d, err := s.NarrationEpisode(user, req.EpisodeID)
-	if err != nil {
-		return nil, err
+	var d *NarrationDetail
+	var err error
+	if req.EpisodeID != "" {
+		d, err = s.NarrationEpisode(user, req.EpisodeID)
+		if err != nil {
+			return nil, err
+		}
+		if d.Episode.ProjectID != project {
+			return nil, BadAuthRequest("资产和分集不属于同一作品")
+		}
 	}
-	if d.Episode.ProjectID != project {
-		return nil, BadAuthRequest("资产和分集不属于同一作品")
+	resultDetail := func() (*NarrationDetail, error) {
+		if d == nil {
+			return nil, nil
+		}
+		return s.NarrationEpisode(user, req.EpisodeID)
 	}
 	catalogue, err := s.repo.NarrationAssetCatalogue(user, project)
 	if err != nil {
@@ -255,6 +284,7 @@ func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetR
 		a.ID = newID()
 		a.Version = 0
 		a.Versions = nil
+		a.VoiceProfileID, a.VoiceSampleResourceID = "", ""
 		a.ResourceID = ""
 		a.Locked = false
 		a.SourceProjectID, a.SourceAssetID = "", ""
@@ -337,7 +367,7 @@ func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetR
 				linkedLooks = append(linkedLooks, look)
 			}
 		}
-	case "save", "adopt", "restore", "delete", "merge":
+	case "save", "adopt", "restore", "delete", "merge", "voice":
 		if current.ID == "" {
 			return nil, BadAuthRequest("资产不存在")
 		}
@@ -345,6 +375,32 @@ func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetR
 			return nil, narrationError(repository.ErrNarrationRevision)
 		}
 		a.SourceProjectID, a.SourceAssetID = current.SourceProjectID, current.SourceAssetID
+		a.VoiceProfileID, a.VoiceSampleResourceID = current.VoiceProfileID, current.VoiceSampleResourceID
+		if req.Action == "voice" {
+			v := req.Voice
+			if current.Kind != "character" || current.ParentID != "" || v == nil || req.Regenerate {
+				return nil, BadAuthRequest("请为基础角色指定音色")
+			}
+			a = current
+			if v.Clear {
+				if v.SampleResourceID != "" || v.VoiceProfileID != "" {
+					return nil, BadAuthRequest("清除声音时不能同时指定样本")
+				}
+				a.VoiceProfileID, a.VoiceSampleResourceID = "", ""
+			} else {
+				if (v.SampleResourceID == "") == (v.VoiceProfileID == "") {
+					return nil, BadAuthRequest("请选择一个声音或上传样本")
+				}
+				profile, err := s.resolveVoiceProfile(user, v.VoiceProfileID, v.SampleResourceID, firstNonEmpty(v.VoiceName, a.Name+"的声音"))
+				if err != nil {
+					return nil, err
+				}
+				a.VoiceProfileID, a.VoiceSampleResourceID = profile.ID, profile.SampleResourceID
+				if a.VoiceSampleResourceID == "" {
+					return nil, BadAuthRequest("所选声音没有可试听的样本")
+				}
+			}
+		}
 		if req.Action == "adopt" {
 			resourceID := strings.TrimSpace(a.ResourceID)
 			if resourceID == "" {
@@ -372,7 +428,7 @@ func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetR
 			if err := s.repo.MergeNarrationAsset(user, project, current, target); err != nil {
 				return nil, narrationError(err)
 			}
-			return s.NarrationEpisode(user, req.EpisodeID)
+			return resultDetail()
 		}
 		if req.Action == "delete" {
 			if err := s.repo.DeleteNarrationAsset(user, project, a.ID, a.Version); err != nil {
@@ -381,8 +437,8 @@ func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetR
 				}
 				return nil, BadAuthRequest(err.Error())
 			}
-			result, err := s.NarrationEpisode(user, req.EpisodeID)
-			if err == nil && req.Regenerate && current.ParentID != "" {
+			result, err := resultDetail()
+			if result != nil && err == nil && req.Regenerate && current.ParentID != "" {
 				result.AssetOperation = s.regenerateNarrationAssetShots(user, project, current.ParentID)
 			}
 			return result, err
@@ -408,7 +464,11 @@ func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetR
 	if a.ParentID != "" {
 		a.LookName = a.Name
 	}
-	assets := append([]narration.Asset(nil), d.Assets...)
+	catalogueOnly := d == nil || req.Action == "voice" || (req.Action == "save" && onlyVoiceInstructionsChanged(a, current))
+	var assets []narration.Asset
+	if !catalogueOnly {
+		assets = append(assets, d.Assets...)
+	}
 	if linkedParent != nil {
 		present := false
 		for _, v := range assets {
@@ -457,6 +517,18 @@ func (s *Service) MutateNarrationAsset(user, project string, req NarrationAssetR
 	source := "上传或编辑"
 	if req.Action == "adopt" || req.Action == "restore" {
 		source = "手动采用"
+	}
+	if catalogueOnly {
+		if err := s.validateNarrationAssetEdits(user, project, assets); err != nil {
+			return nil, err
+		}
+		if err := s.validateNarrationResources(user, NarrationState{Assets: assets}); err != nil {
+			return nil, err
+		}
+		if err := s.repo.UpdateNarrationCatalogue(user, project, assets, source); err != nil {
+			return nil, narrationError(err)
+		}
+		return resultDetail()
 	}
 	if req.Action == "link" && narrationJSON(assets) == narrationJSON(d.Assets) {
 		return d, nil

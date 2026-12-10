@@ -1,3 +1,4 @@
+import { appendEditHistory, travelEditHistory, type EditHistory } from "@/lib/edit-history";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { applyCutEdit, wholeClip, type CutAsset, type CutEdit, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { probeMediaUrlDurationMs } from "@/lib/media-metadata";
@@ -5,7 +6,7 @@ import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import type { DramaEpisodeDetail } from "@/services/api/drama";
 import { cutAssetUrl, readCutDraft, writeCutDraft } from "@/services/drama-cut-media";
 
-type History = { past: EpisodeCut[]; present: EpisodeCut; future: EpisodeCut[] };
+type History = EditHistory<EpisodeCut>;
 type SourceMetadata = { durationMs: number } | { error: string };
 const reasonText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
@@ -136,13 +137,13 @@ export function useEpisodeCut(projectId: string, detail: DramaEpisodeDetail, mod
     function change(edit: CutEdit) {
         if (!ready || (!history && measuring)) return;
         const next = applyCutEdit(cut, edit);
-        if (next !== cut) commit({ past: [...(history?.past ?? []).slice(-49), cut], present: next, future: [] });
+        if (next !== cut) commit(appendEditHistory(history ?? { past: [], present: cut, future: [] }, next));
     }
     function undo() {
-        if (history?.past.length) commit({ past: history.past.slice(0, -1), present: history.past.at(-1)!, future: [cut, ...history.future] });
+        if (history?.past.length) commit(travelEditHistory(history, "undo"));
     }
     function redo() {
-        if (history?.future.length) commit({ past: [...history.past, cut], present: history.future[0], future: history.future.slice(1) });
+        if (history?.future.length) commit(travelEditHistory(history, "redo"));
     }
     return {
         key,

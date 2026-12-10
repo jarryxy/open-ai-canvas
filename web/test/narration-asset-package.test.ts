@@ -136,3 +136,17 @@ describe("narration asset package boundaries", () => {
         }
     });
 });
+
+test("角色音色按用户选择导入，已锁定的形象仍可单独采用声音样本", () => {
+    const source = manifest();
+    source.episodes[0].assets[0].voice = "作品/音色/主角.wav";
+    const p = pkg(source);
+    p.entry = (path) => ({ name: path, size: 2048, compressedSize: 1024 }) as NonNullable<ReturnType<typeof p.entry>>;
+    const target = detail();
+    target.assets[0].locked = true;
+    const targetRows = [{ number: 1, detail: target }];
+    expect(buildNarrationAssetImportPlan(p, { images: false, descriptions: false, prompts: false }, targetRows).operations).toHaveLength(0);
+    const result = buildNarrationAssetImportPlan(p, { images: false, voices: true, descriptions: false, prompts: false }, targetRows);
+    expect(result.operations[0].voices[0]).toMatchObject({ assetId: "asset", mime: "audio/wav" });
+    expect(result.operations[0].images).toEqual([]);
+});

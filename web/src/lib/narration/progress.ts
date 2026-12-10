@@ -1,4 +1,8 @@
-import type { NarrationDetail, NarrationTask } from "@/services/api/narration";
+import type { NarrationDetail, NarrationShot, NarrationTask } from "@/services/api/narration";
+
+export function narrationVideoReady(shot: NarrationShot) {
+    return Boolean(shot.resourceId) && !shot.assetsStale;
+}
 
 export function latestNarrationTasks(detail: NarrationDetail): NarrationTask[] {
     // API 按创建时间倒序返回；先取最新任务，再判断是否已采用，避免旧失败覆盖新结果。
@@ -21,11 +25,12 @@ export function narrationEpisodeProgress(detail: NarrationDetail) {
     const active = tasks.filter((item) => !item.applied && ["pending", "queued", "running"].includes(item.task?.status || ""));
     const failed = tasks.filter((item) => !item.applied && (!!item.applyError || ["failed", "cancelled"].includes(item.task?.status || "")));
     const applying = tasks.filter((item) => !item.applied && item.task?.status === "succeeded");
-    const videos = detail.shots.filter((shot) => shot.resourceId).length;
+    const videos = detail.shots.filter(narrationVideoReady).length;
+    const staleVideos = detail.shots.filter((shot) => shot.assetsStale).length;
     const images = detail.assets.filter((asset) => asset.resourceId).length;
     const prompts = detail.shots.filter((shot) => shot.videoPrompt.trim()).length;
-    const status = detail.needsReview || failed.length ? "attention" : active.length || applying.length ? "running" : detail.shots.length > 0 && videos === detail.shots.length ? "ready" : "pending";
-    return { tasks, active, failed, applying, videos, images, prompts, status } as const;
+    const status = detail.needsReview || failed.length ? "attention" : active.length || applying.length ? "running" : staleVideos ? "attention" : detail.shots.length > 0 && videos === detail.shots.length ? "ready" : "pending";
+    return { tasks, active, failed, applying, videos, staleVideos, images, prompts, status } as const;
 }
 
 export type NarrationStage = "copy" | "assets" | "studio" | "final";
@@ -41,6 +46,7 @@ export function narrationStageProgress(detail: NarrationDetail, stage: Narration
     const total = stage === "assets" ? detail.assets.length : detail.shots.length;
     const ready = stage === "assets" ? progress.images : progress.videos;
     if (stage === "copy") return { state: total ? "done" : "todo", label: total ? `${total} 镜` : "待拆分镜" } as const;
+    if ((stage === "studio" || stage === "final") && progress.staleVideos) return { state: "attention", label: `${progress.staleVideos} 镜视频待更新` } as const;
     const done = total > 0 && ready === total;
     if (stage === "final") {
         if (detail.final) return { state: detail.finalStale ? "attention" : "done", label: detail.finalStale ? "待重新合成" : "已成片" } as const;

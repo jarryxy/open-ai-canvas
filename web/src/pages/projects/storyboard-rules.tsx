@@ -167,30 +167,37 @@ export const TRANSITIONS: Array<{ value: DramaStoryboardSettings["transition"]; 
     { value: "fadewhite", label: TRANSITION_LABEL.fadewhite, detail: "每次切镜都短暂闪白" },
 ];
 
-/** 有限档位滑杆：每档一个刻度，只能停在刻度上，下方说明当前档位。 */
-export function ChoiceSlider<V extends string>({ label, value, options, onChange }: { label: string; value: V; options: Array<{ value: V; label: string; detail: string }>; onChange: (value: V) => void }) {
-    const index = Math.max(
-        0,
-        options.findIndex((item) => item.value === value),
-    );
-    const current = options[index];
+export function StoryboardPacingField({ value, options = PACING, onChange }: { value: DramaPacing; options?: typeof PACING; onChange: (value: DramaPacing) => void }) {
     return (
-        <div className="drama-sbrules-level">
-            <Slider
-                className="drama-sbrules-slider"
-                min={0}
-                max={options.length - 1}
-                step={1}
-                marks={Object.fromEntries(options.map((item, position) => [position, item.label]))}
-                value={index}
-                tooltip={{ open: false }}
-                aria-label={label}
-                aria-valuetext={current.label}
-                onChange={(next) => onChange(options[Number(next)]?.value ?? current.value)}
-            />
-            <span className="drama-sbrules-hint">
-                {current.label}：{current.detail}
-            </span>
+        <div className="drama-sbrules-row">
+            <span className="drama-sbrules-label">镜头节奏</span>
+            <div className="drama-sbrules-segment">
+                <Segmented label="镜头节奏" value={value} options={options} onChange={onChange} />
+                <span className="drama-sbrules-hint">{options.find((item) => item.value === value)?.detail}</span>
+            </div>
+        </div>
+    );
+}
+
+export function StoryboardMotionLevels({
+    rules,
+    performanceBands = PERFORMANCE_BANDS,
+    onChange,
+}: {
+    rules: Pick<DramaStoryboardSettings, "performance" | "cameraMotion">;
+    performanceBands?: LevelBand[];
+    onChange: (patch: Partial<Pick<DramaStoryboardSettings, "performance" | "cameraMotion">>) => void;
+}) {
+    return (
+        <div className="drama-sbrules-levels">
+            <div className="drama-sbrules-level-card">
+                <span className="drama-sbrules-label">表演强度</span>
+                <LevelSlider label="表演强度" value={rules.performance} bands={performanceBands} onChange={(performance) => onChange({ performance })} />
+            </div>
+            <div className="drama-sbrules-level-card">
+                <span className="drama-sbrules-label">运镜动感</span>
+                <LevelSlider label="运镜动感" value={rules.cameraMotion} bands={CAMERA_BANDS} onChange={(cameraMotion) => onChange({ cameraMotion })} />
+            </div>
         </div>
     );
 }
@@ -334,13 +341,7 @@ export const StoryboardRules = memo(function StoryboardRules({
                     <span className="drama-sbrules-hint">{SEGMENT_MODES.find((item) => item.value === rules.segmentMode)?.detail}</span>
                 </div>
             </div>
-            <div className="drama-sbrules-row">
-                <span className="drama-sbrules-label">镜头节奏</span>
-                <div className="drama-sbrules-segment">
-                    <Segmented label="镜头节奏" value={rules.pacing} options={PACING} onChange={(pacing) => set({ pacing })} />
-                    <span className="drama-sbrules-hint">{PACING.find((item) => item.value === rules.pacing)?.detail}</span>
-                </div>
-            </div>
+            <StoryboardPacingField value={rules.pacing} onChange={(pacing) => set({ pacing })} />
             <div className="drama-sbrules-row">
                 <span className="drama-sbrules-label">对白密度</span>
                 <div className="drama-sbrules-segment">
@@ -365,16 +366,7 @@ export const StoryboardRules = memo(function StoryboardRules({
                     单句 {dialogue.lineMaxRunes} 字按每秒 {dialogue.speechRate} 字要约 {longest} 秒说完，长于每 {dialogue.lineSeconds} 秒一句，实际台词会比设定稀。可调快语速、缩短单句或拉长间隔。
                 </p>
             ) : null}
-            <div className="drama-sbrules-levels">
-                <div className="drama-sbrules-level-card">
-                    <span className="drama-sbrules-label">表演强度</span>
-                    <LevelSlider label="表演强度" value={rules.performance} bands={PERFORMANCE_BANDS} onChange={(performance) => set({ performance })} />
-                </div>
-                <div className="drama-sbrules-level-card">
-                    <span className="drama-sbrules-label">运镜动感</span>
-                    <LevelSlider label="运镜动感" value={rules.cameraMotion} bands={CAMERA_BANDS} onChange={(cameraMotion) => set({ cameraMotion })} />
-                </div>
-            </div>
+            <StoryboardMotionLevels rules={rules} onChange={set} />
             <div className="drama-sbrules-row">
                 <span className="drama-sbrules-label">转场</span>
                 <Segmented label="镜头转场" value={rules.transition} options={TRANSITIONS} onChange={(transition) => set({ transition })} />

@@ -1,9 +1,8 @@
 import { App, Button, Popconfirm } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { History } from "lucide-react";
+import { ProductionTakeList } from "@/components/production/take-list";
 
 import { dramaKeys } from "@/lib/drama/drama-query-keys";
-import { formatRelativeTime } from "@/lib/relative-time";
 import { ApiError } from "@/services/api/request";
 import { DRAMA_ERROR_REASON, listDramaTakes, restoreDramaSegmentTake, type DramaTake, type DramaTakeKind, type DramaTakeSource } from "@/services/api/drama";
 
@@ -72,65 +71,21 @@ export function DramaTakeList({ projectId, ownerId, kind, limit = 6, previewTake
     const previewable = Boolean(onPreview);
     const switchable = kind === "video" && Boolean(switchCurrent);
     return (
-        <section className="drama-takes" aria-label="版本记录">
-            <div className="drama-takes-head">
-                <History className="size-3.5" aria-hidden />
-                <span>版本记录</span>
-                <small>{takes.length}</small>
-            </div>
-            <ol className="drama-takes-list">
-                {takes.slice(0, limit).map((take) => {
-                    const previewing = previewTakeId === take.id && !take.current;
-                    const className = [take.current ? "is-current" : "", previewing ? "is-preview" : ""].filter(Boolean).join(" ") || undefined;
-                    const meta = takeMeta(take);
-                    const body = (
-                        <>
-                            {kind === "cast" ? (
-                                <span className="drama-take-thumb">
-                                    <MediaThumb resourceId={take.resourceId} alt={`V${take.version}`} />
-                                </span>
-                            ) : null}
-                            <b>V{take.version}</b>
-                            <span className={`drama-take-source is-${take.source}`}>{SOURCE_LABEL[take.source]}</span>
-                            {meta ? <span className="drama-take-meta">{meta}</span> : null}
-                            <time dateTime={take.createdAt}>{formatRelativeTime(take.createdAt)}</time>
-                        </>
-                    );
-                    return (
-                        <li key={take.id} className={className}>
-                            {previewable ? (
-                                <button
-                                    type="button"
-                                    className="drama-take-preview"
-                                    onClick={() => onPreview?.(take)}
-                                    aria-pressed={previewTakeId === take.id}
-                                    aria-label={take.current ? `预览当前版本 V${take.version}` : `预览 V${take.version}，不切换当前版本`}
-                                >
-                                    {body}
-                                </button>
-                            ) : (
-                                body
-                            )}
-                            {take.current ? <em>当前</em> : previewing ? <em>预览中</em> : null}
-                            {switchable && !take.current ? (
-                                <Popconfirm
-                                    title={`把 V${take.version} 设为本段当前视频？`}
-                                    description="只改本段当前版本，成片会标记为需重新合成。不会重新生成，也不删除其它版本。"
-                                    okText="设为当前"
-                                    cancelText="取消"
-                                    onConfirm={() => restore.mutate(take)}
-                                >
-                                    <Button size="small" type="link" className="drama-take-switch" loading={restore.isPending && restore.variables?.id === take.id} disabled={restore.isPending} onClick={(event) => event.stopPropagation()}>
-                                        设为当前
-                                    </Button>
-                                </Popconfirm>
-                            ) : null}
-                        </li>
-                    );
-                })}
-            </ol>
-            {takes.length > limit ? <p className="drama-takes-more">另有 {takes.length - limit} 个更早的版本</p> : null}
-        </section>
+        <ProductionTakeList
+            takes={takes.map((take) => ({ ...take, sourceLabel: SOURCE_LABEL[take.source], meta: takeMeta(take), thumbnail: kind === "cast" ? <MediaThumb resourceId={take.resourceId} alt={`V${take.version}`} /> : undefined }))}
+            limit={limit}
+            previewTakeId={previewTakeId}
+            onPreview={previewable ? onPreview : undefined}
+            renderAction={(take) =>
+                switchable && !take.current ? (
+                    <Popconfirm title={`把 V${take.version} 设为本段当前视频？`} description="只改本段当前版本，成片会标记为需重新合成。不会重新生成，也不删除其它版本。" okText="设为当前" cancelText="取消" onConfirm={() => restore.mutate(take)}>
+                        <Button size="small" type="link" className="drama-take-switch" loading={restore.isPending && restore.variables?.id === take.id} disabled={restore.isPending} onClick={(event) => event.stopPropagation()}>
+                            设为当前
+                        </Button>
+                    </Popconfirm>
+                ) : null
+            }
+        />
     );
 }
 

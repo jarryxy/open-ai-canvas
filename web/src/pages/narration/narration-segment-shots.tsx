@@ -1,5 +1,6 @@
+import { ShotSelectFields, ShotTextField } from "@/components/production/script-controls";
 import { useState } from "react";
-import { App, Button, Input, Select, Tooltip } from "antd";
+import { App, Button, Tooltip } from "antd";
 import { Pencil, Plus, Trash2, MessageCircle } from "lucide-react";
 import { narrationFrames, insertNarrationFrame, deleteNarrationFrame } from "@/lib/narration/segments";
 import type { NarrationDetail, NarrationShot, NarrationFrame } from "@/services/api/narration";
@@ -131,28 +132,17 @@ export function NarrationSegmentShots({
                             {editing === frame.id ? (
                                 <div className="drama-sd-form">
                                     <NarrationCueEditor cueIds={frame.cueIds} cues={detail.cues} disabled={disabled} onApply={(ids) => onChange(selectNarrationFrameCues(detail.shots, shot, frame.id, ids, detail.cues))} />
-                                    <div className="drama-sd-row is-three">
-                                        {(
-                                            [
-                                                ["shotSize", "景别", ["特写", "近景", "中景", "全景", "远景"]],
-                                                ["camera", "运镜", ["固定", "推", "拉", "摇", "横移", "跟", "环绕", "升降", "手持"]],
-                                                ["transition", "转场", ["切", "淡入淡出", "叠化"]],
-                                            ] as const
-                                        ).map(([key, label, options]) => (
-                                            <label className="drama-sd-field" key={key}>
-                                                <span className="drama-sd-label">{label}</span>
-                                                <Select
-                                                    className="w-full"
-                                                    aria-label={`镜头 ${index + 1} ${label}`}
-                                                    value={frame[key] || undefined}
-                                                    placeholder="自动"
-                                                    disabled={disabled}
-                                                    options={options.map((value) => ({ value, label: value }))}
-                                                    onChange={(value) => patch(frame, key, value)}
-                                                />
-                                            </label>
-                                        ))}
-                                    </div>
+                                    <ShotSelectFields
+                                        shotSize={frame.shotSize}
+                                        camera={frame.camera}
+                                        transition={frame.transition}
+                                        disabled={disabled}
+                                        labelPrefix={`镜头 ${index + 1} `}
+                                        transitions={["切", "淡入淡出", "叠化"].map((value) => ({ value, label: value }))}
+                                        onShotSize={(value) => patch(frame, "shotSize", value)}
+                                        onCamera={(value) => patch(frame, "camera", value)}
+                                        onTransition={(value) => patch(frame, "transition", value)}
+                                    />
                                     {(
                                         [
                                             ["action", "动作"],
@@ -160,10 +150,7 @@ export function NarrationSegmentShots({
                                             ["videoPrompt", "运动"],
                                         ] as const
                                     ).map(([key, label]) => (
-                                        <label key={key} className="drama-sd-field">
-                                            <span className="drama-sd-label">{label}</span>
-                                            <Input.TextArea aria-label={`镜头 ${index + 1} ${label}`} value={frame[key]} autoSize={{ minRows: 2, maxRows: 5 }} disabled={disabled} onChange={(event) => patch(frame, key, event.target.value)} />
-                                        </label>
+                                        <ShotTextField key={key} label={label} ariaLabel={`镜头 ${index + 1} ${label}`} value={frame[key]} rows={2} disabled={disabled} onChange={(value) => patch(frame, key, value)} />
                                     ))}
                                 </div>
                             ) : (

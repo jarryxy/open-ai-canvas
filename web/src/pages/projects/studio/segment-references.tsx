@@ -1,6 +1,7 @@
+import { ReferenceAssetCard as AssetCard, ReferencePreviewTile, ReferenceGroupHeader } from "@/components/assets/reference-board";
 import { useRef, useState, type ReactNode } from "react";
 import { App, Button, Input } from "antd";
-import { ArrowDown, ArrowUp, Check, Library, Plus, RotateCcw, Search, Upload, ZoomIn } from "lucide-react";
+import { Check, Library, Plus, RotateCcw, Search, Upload } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
@@ -181,6 +182,7 @@ export function ReferenceBoard({
                 kind={KIND_LABEL[cast.kind]}
                 assetKind={cast.kind}
                 resourceId={ref?.resourceId || cast.imageResourceId}
+                media={<MediaThumb resourceId={ref?.resourceId || cast.imageResourceId} alt={castName(cast)} fallback={<span>暂无{KIND_LABEL[cast.kind]}图片</span>} />}
                 badge={request.referenceAttachmentsOnly ? undefined : ref?.label}
                 checked={Boolean(ref)}
                 disabled={busy}
@@ -204,6 +206,7 @@ export function ReferenceBoard({
                 kind={KIND_LABEL.image}
                 assetKind="image"
                 resourceId={ref.resourceId}
+                media={<MediaThumb resourceId={ref.resourceId} alt={ref.name} fallback={<span>图片暂不可用</span>} />}
                 badge={request.referenceAttachmentsOnly ? undefined : ref.label}
                 checked
                 disabled={busy}
@@ -348,26 +351,18 @@ export function ReferenceBoard({
                         const resourceId = ref.resourceId || cast?.imageResourceId;
                         const name = cast ? castName(cast) : ref.name;
                         return (
-                            <button
-                                type="button"
+                            <ReferencePreviewTile
                                 key={ref.castId || ref.resourceId || ref.label}
-                                className="drama-reference-tile"
-                                data-asset-kind={ref.kind}
-                                disabled={!resourceId}
-                                aria-label={[name, request.referenceAttachmentsOnly ? "" : ref.label, ref.sent ? "随请求发送" : "未附图"].filter(Boolean).join(" · ")}
+                                name={name}
+                                kind={ref.kind}
+                                kindLabel={KIND_LABEL[ref.kind]}
+                                media={<MediaThumb resourceId={resourceId} alt={name} fallback={<Library className="size-5" />} />}
+                                label={request.referenceAttachmentsOnly ? undefined : ref.label}
+                                note={!ref.sent ? "未附图" : undefined}
+                                ariaLabel={[name, request.referenceAttachmentsOnly ? "" : ref.label, ref.sent ? "随请求发送" : "未附图"].filter(Boolean).join(" · ")}
                                 title={ref.sent ? `放大查看${name}` : referenceMissingReason(segment, cast, ref.resourceId)}
-                                onClick={() => resourceId && openPreview({ resourceId, name })}
-                            >
-                                <span className="drama-reference-tile-image">
-                                    <MediaThumb resourceId={resourceId} alt={name} fallback={<Library className="size-5" />} />
-                                </span>
-                                <strong>{name}</strong>
-                                <span>
-                                    <span className="drama-asset-kind">{KIND_LABEL[ref.kind]}</span>
-                                    {request.referenceAttachmentsOnly ? null : <span>{ref.label}</span>}
-                                </span>
-                                {!ref.sent ? <small>未附图</small> : null}
-                            </button>
+                                onPreview={resourceId ? () => openPreview({ resourceId, name }) : undefined}
+                            />
                         );
                     })}
                 </div>
@@ -395,14 +390,14 @@ export function ReferenceBoard({
                     const index = activeKinds.indexOf(kind);
                     return (
                         <section className="drama-sdx-asset-group" aria-label={`${KIND_LABEL[kind]}参考`} key={kind}>
-                            <div className="drama-sdx-group-head">
-                                <strong className="drama-asset-kind" data-asset-kind={kind}>
-                                    {KIND_LABEL[kind]}
-                                </strong>
-                                <small>{groupedIDs(kind).length} 个参考</small>
-                                <Button size="small" type="text" disabled={busy || index <= 0} aria-label={`提前${KIND_LABEL[kind]}分组`} icon={<ArrowUp className="size-3.5" />} onClick={() => moveGroup(kind, -1)} />
-                                <Button size="small" type="text" disabled={busy || index < 0 || index === activeKinds.length - 1} aria-label={`后移${KIND_LABEL[kind]}分组`} icon={<ArrowDown className="size-3.5" />} onClick={() => moveGroup(kind, 1)} />
-                            </div>
+                            <ReferenceGroupHeader
+                                kind={kind}
+                                label={KIND_LABEL[kind]}
+                                count={groupedIDs(kind).length}
+                                disabled={busy}
+                                onRaise={index > 0 ? () => moveGroup(kind, -1) : undefined}
+                                onLower={index >= 0 && index < activeKinds.length - 1 ? () => moveGroup(kind, 1) : undefined}
+                            />
                             {kind === "character" ? (
                                 <div className="drama-sdx-assets-foot">
                                     <small>
@@ -517,84 +512,5 @@ function AssetMenu({
             </div>
             {voiceActions ? <div className="drama-sdx-assets-foot">{voiceActions}</div> : null}
         </div>
-    );
-}
-
-function AssetCard({
-    name,
-    kind,
-    assetKind,
-    resourceId,
-    badge,
-    checked,
-    disabled,
-    note,
-    onToggle,
-    onOpen,
-    onPreview,
-    onRaise,
-    onLower,
-    children,
-}: {
-    name: string;
-    kind: string;
-    assetKind: AssetKind;
-    resourceId?: string;
-    badge?: string;
-    checked: boolean;
-    disabled: boolean;
-    note: string;
-    onToggle: () => void;
-    onOpen?: () => void;
-    onPreview: (image: { resourceId: string; name: string }) => void;
-    onRaise?: () => void;
-    onLower?: () => void;
-    children?: ReactNode;
-}) {
-    return (
-        <article className={`drama-sdx-asset ${checked ? "is-checked" : ""}`} data-asset-kind={assetKind} aria-label={`${name}资产`}>
-            <button
-                type="button"
-                className="drama-sdx-asset-thumb"
-                disabled={!resourceId}
-                aria-label={`放大预览${name}`}
-                onClick={() => {
-                    if (resourceId) onPreview({ resourceId, name });
-                }}
-            >
-                <MediaThumb resourceId={resourceId} alt={name} fallback={<span>{resourceId ? "图片暂不可用" : `暂无${kind}图片`}</span>} />
-                {badge ? <em>{badge}</em> : null}
-                {resourceId ? <ZoomIn className="drama-sdx-asset-zoom size-4" /> : null}
-            </button>
-            {onOpen ? (
-                <button type="button" className="drama-sdx-asset-text" onClick={onOpen} aria-label={`查看${name}设定`}>
-                    <b>{name}</b>
-                </button>
-            ) : (
-                <strong className="drama-sdx-asset-text">{name}</strong>
-            )}
-            <span className="drama-asset-kind">{kind}</span>
-            <small className="drama-sdx-asset-note">{note}</small>
-            <div className="drama-sdx-asset-actions">
-                <Button
-                    size="small"
-                    type="text"
-                    icon={checked ? <Check className="size-3.5" /> : <Plus className="size-3.5" />}
-                    disabled={disabled}
-                    aria-pressed={checked}
-                    aria-label={checked ? `移除参考图${name}` : `添加参考图${name}`}
-                    onClick={onToggle}
-                >
-                    {checked ? "已引用" : "引用到本段"}
-                </Button>
-                {checked ? (
-                    <>
-                        <Button size="small" type="text" disabled={disabled || !onRaise} icon={<ArrowUp className="size-3.5" />} aria-label={`提前${name}`} onClick={onRaise} />
-                        <Button size="small" type="text" disabled={disabled || !onLower} icon={<ArrowDown className="size-3.5" />} aria-label={`后移${name}`} onClick={onLower} />
-                    </>
-                ) : null}
-            </div>
-            {children}
-        </article>
     );
 }

@@ -1,6 +1,6 @@
+import { CutHistoryControls, CutZoomControls, CutSnapControl, CutRuler } from "@/components/production/cut-controls";
 import { Fragment, useState } from "react";
-import { Button } from "antd";
-import { Redo2, Undo2, ZoomIn, ZoomOut } from "lucide-react";
+
 import { NarrationCutFilmstrip } from "./narration-cut-filmstrip";
 import { CutTimedBlock, CutWaveform } from "../projects/studio/cut-track-block";
 import { snapCutTime, useCutTrackDrag } from "../projects/studio/cut-track-drag";
@@ -89,27 +89,15 @@ export function NarrationCutTimeline({
                 <h3>时间线</h3>
                 <span>{clips.length} 段 · SRT 时间锁定</span>
                 <div className="narration-cut-actions">
-                    <Button size="small" aria-pressed={snap} onClick={() => setSnap(!snap)}>
-                        吸附
-                    </Button>
-                    <Button size="small" aria-label="撤销剪辑修改" icon={<Undo2 size={15} />} disabled={disabled || !canUndo} onClick={() => onHistory("undo")} />
-                    <Button size="small" aria-label="重做剪辑修改" icon={<Redo2 size={15} />} disabled={disabled || !canRedo} onClick={() => onHistory("redo")} />
-                    <Button size="small" aria-label="缩小时间线" icon={<ZoomOut size={15} />} disabled={zoom === 1} onClick={() => setZoom(zoom / 2)} />
-                    <output>{zoom}×</output>
-                    <Button size="small" aria-label="放大时间线" icon={<ZoomIn size={15} />} disabled={zoom === 8} onClick={() => setZoom(zoom * 2)} />
+                    <CutSnapControl value={snap} onChange={setSnap} />
+                    <CutHistoryControls disabled={disabled} canUndo={canUndo} canRedo={canRedo} onUndo={() => onHistory("undo")} onRedo={() => onHistory("redo")} labels={["撤销剪辑修改", "重做剪辑修改"]} />
+                    <CutZoomControls zoom={zoom} onChange={setZoom} />
                 </div>
             </header>
             <div className="narration-cut-track-scroll thin-scrollbar">
                 <div className="narration-cut-tracks narration-cut-multitrack" style={{ minWidth: Math.max(400, clips.length * 64 * zoom) }}>
                     <div className="narration-cut-lane-title">时间</div>
-                    <div className="narration-cut-ruler">
-                        <div className="narration-cut-ticks">
-                            {Array.from({ length: 5 }, (_, i) => (
-                                <span key={i}>{((duration * i) / 4000).toFixed(1)}s</span>
-                            ))}
-                        </div>
-                        <input aria-label="时间线播放头" type="range" min={0} max={duration || 1} value={position} disabled={disabled} onChange={(e) => onSeek(Number(e.target.value))} />
-                    </div>
+                    <CutRuler classPrefix="narration-cut" duration={duration} position={position} zoom={zoom} disabled={disabled} formatTime={(ms) => `${(ms / 1000).toFixed(1)}s`} onSeek={onSeek} />
                     <div className="narration-cut-lane-title">画面</div>
                     <div className="narration-cut-lane narration-cut-picture-lane">
                         {clips.map((clip, i) => (

@@ -7,17 +7,30 @@ description: 从产品功能快速定位主要代码入口
 
 ## 文案解说
 
-成片页 `narration-cut.tsx` 协调本集剪辑、用户隔离的本机草稿、服务端保存和导出；`narration-cut-tools.tsx`、`narration-cut-timeline.tsx`、`narration-cut-filmstrip.tsx` 提供属性、固定时间槽和缩略图。`lib/narration/cut-editor.ts` 保证精剪不移动 SRT 与配音，`lib/narration/render.ts` 保留独立合成规则并复用构图、画中画定位和混音函数。`services/narration-cut-export.ts` 复用 Timeline 工程格式，`app/narration_jianying_export.go` 独立处理服务端预检、指纹复检与剪映草稿适配，`handler/narration_export.go` 和 `app/narration_export.go` 输出流式 ZIP，前端 `services/api/narration-jianying.ts` 与 `services/narration-jianying-download.ts` 负责检查请求及浏览器表单下载；`app/narration_cut.go` 统一剪辑时间、资源归属及完整性校验。短剧页面、状态与业务逻辑保持原有实现。
+两种制作台的公共交互位于 `web/src/components/production/`：`episode-rail.tsx` 提供分集搜索、筛选、列表内容与操作菜单，业务页面传入各自进度和操作限制；`prompt-rewrite.tsx` 维护候选、过期检查、生成和保存锁，两个业务的改写 service 继续负责请求内容与引用校验；`jianying-export-panel.tsx` 共用预检、确认和下载状态，文案解说适配器不开放跳过缺段。
+
+五个工序共用组件：`production/overview.tsx` 提供制作地图、统计与作品信息；`production/script-controls.tsx` 提供场景、镜头选择、景别／运镜／转场、文字字段和原文对照面板；`production/storyboard-card.tsx` 与 `storyboard-thumbnail.tsx` 提供镜头卡片、24 段分页、编辑导航和可见缩略图；`production/segment-status.tsx` 与 `take-list.tsx` 提供状态和版本展示。页面负责传入自己的进度、请求与操作限制。
+
+资产公共能力位于 `components/assets/asset-workspace.tsx`（分类筛选、资产卡片、造型列表）、`asset-image-fields.tsx`（风格和提示词编辑、编排结果过期保护）、`asset-audit.tsx`（按集核查）、`reference-board.tsx`（参考图选择、预览与排序控件）。文案解说和短剧各自保留资产身份、版本冲突、引用顺序和生成接口。
+
+两个制作台的作品资产路由共用 `ProjectAssetWorkspace` 与 `AssetEditorDialog`，角色试听、生成和批量选择位于 `components/assets/character-voice.tsx`。音频生成调用在 `services/character-voice.ts`，角色绑定由各自的业务 API 完成。片场视图切换与流水列表头位于 `components/production/board-layout.tsx`。
+
+
+`production/cut-controls.tsx` 提供播放、面板切换、时间线吸附／缩放／刻度、撤销重做按钮和任务进度；`lib/edit-history.ts` 统一最多 50 步的历史快照与分支清理。固定字幕时槽、播放时钟、素材编辑与持久化继续由各业务实现。
+
+参考图选择共用 `components/assets/reference-image-picker.tsx`，`services/reference-image.ts` 负责读取本机图片、复用服务端资源、上传并拒绝未落到服务端的结果。`hooks/use-cut-thumbnails.ts` 管理可见加载、迟到结果与 object URL 生命周期，剪点和 SRT 时间槽仍由各自组件决定。`services/archive-download.ts` 统一附件表单及错误监听，`lib/jianying-draft.ts` 统一桌面目录校验，`services/jianying-draft-preference.ts` 按各业务传入的键保存账号隔离偏好。`lib/narration/model-choice.ts` 只转换解说保存格式，模型身份和目录匹配复用 `lib/drama/model-choice.ts`。
+
+成片页 `narration-cut.tsx` 协调本集剪辑、用户隔离的本机草稿、服务端保存和导出；`narration-cut-tools.tsx`、`narration-cut-timeline.tsx`、`narration-cut-filmstrip.tsx` 提供属性、固定时间槽和缩略图。`lib/narration/cut-editor.ts` 保证精剪不移动 SRT 与配音，`lib/narration/render.ts` 保留独立合成规则并复用构图、画中画定位和混音函数。`services/narration-cut-export.ts` 复用 Timeline 工程格式，`app/narration_jianying_export.go` 独立处理服务端预检、指纹复检与剪映草稿适配，`handler/narration_export.go` 和 `app/narration_export.go` 输出流式 ZIP，前端 `services/api/narration-jianying.ts` 与 `services/narration-jianying-download.ts` 负责检查请求及浏览器表单下载；`app/narration_cut.go` 统一剪辑时间、资源归属及完整性校验。两种业务的时间轴、状态与接口规则分别维护，公共交互由上述组件承载。
 
 片场入口 `narration-studio-view.tsx` 负责生成段卡片与编辑器，`narration-video-controls.tsx` 展示本次模型、实际请求、报价匹配和单段重写；`lib/narration/segments.ts` 保留 SRT 区间完成合并／拆段。`app/narration_studio.go` 复用生成准备并维护视频历史与恢复，`narration.go` 在保存及任务采用时登记版本；画布查询参数 `narrationShot` 定向投送本段。
 
-作品资产入口为 `pages/narration/narration-project-assets.tsx`，列表与编辑为 `narration-assets.tsx`，素材库和作品关联为 `narration-asset-picker.tsx`；`narration-asset-audit.tsx` 按需读取分集，`lib/narration/asset-usage.ts` 汇总段、手动参考和逐镜配置。资产页复用短剧布局样式与风格选择器，数据继续走独立解说 API。`app/narration_assets.go` 编排资产 CRUD、显式采用、跨作品复制、引用查询和批量生成；`narration_asset_prompt.go` 统一提示词预览与生图正文；`internal/narration/assets.go` 定义锁定、造型数量与参考图版本规则；`repository/narration_assets.go` 原子同步作品目录和分集引用快照，删除造型时将引用恢复到本体。`cloud_agent_narration_assets.go` 将 Agent 审批写入连接到相同服务入口。
+作品资产入口为 `pages/narration/narration-project-assets.tsx`，列表与编辑为 `narration-assets.tsx`，素材库和作品关联为 `narration-asset-picker.tsx`；`narration-asset-audit.tsx` 按需读取分集，`lib/narration/asset-usage.ts` 汇总段、手动参考和逐镜配置。资产页与短剧共用上述资产组件和风格选择器，数据继续走独立解说 API。`app/narration_assets.go` 编排资产 CRUD、显式采用、跨作品复制、引用查询和批量生成；`narration_asset_prompt.go` 统一提示词预览与生图正文；`internal/narration/assets.go` 定义锁定、造型数量与参考图版本规则；`repository/narration_assets.go` 原子同步作品目录和分集引用快照，删除造型时将引用恢复到本体。`cloud_agent_narration_assets.go` 将 Agent 审批写入连接到相同服务入口。
 
 精修节点映射位于 `web/src/lib/canvas/narration-canvas-projection.ts`：资产节点、镜头分组、参考连线及媒体版本同步。`CanvasNarrationPanel` 编排单项与整集投送、缺项补齐及显式同步；`narration_canvas.go` 的生成准备入口复用 `narration.go` 中制作台的参数准备，禁止在准备过程中提交模型任务。
 
 页面状态复用公共 `components/layout/workspace-state.tsx`；制作台加载复用 `pages/projects/studio/studio-opening.tsx`，通过 `backTo` 指定返回文案解说列表，短剧默认返回地址保持 `/projects`。
 
-总览进度单元格与队列外壳位于 `components/tasks/production-progress-cell.tsx`、`collapsible-queue.tsx`，由短剧与文案解说共同使用。`lib/narration/progress.ts` 统一当前版本最新任务、分集／工序状态及轮询条件，`pages/narration/use-narration-episodes.ts` 共用分集查询缓存；`narration-queue.tsx` 在作品层挂载，跨工序保留展开与筛选状态。SRT 时间码、原文定位和成片剪辑仍由文案解说模块维护。
+总览进度单元格与队列外壳位于 `components/tasks/production-progress-cell.tsx`、`collapsible-queue.tsx`，由短剧与文案解说共同使用。`lib/narration/progress.ts` 统一当前版本最新任务、分集／工序状态及轮询条件；过期视频保留资源，但不计入就绪数量，总览引导回片场更新，`pages/narration/use-narration-episodes.ts` 共用分集查询缓存；`narration-queue.tsx` 在作品层挂载，跨工序保留展开与筛选状态。SRT 时间码、原文定位和成片剪辑仍由文案解说模块维护。
 
 `components/tasks/production-queue.tsx`、`production-task-status.tsx` 和 `lib/production-queue.ts` 统一两种制作台的队列统计、筛选、任务行、状态及时间展示。文案解说在 `lib/narration/queue.ts` 合并未派发作业和生成任务，独立计算实收／冻结额；`pages/narration/narration-queue-detail.tsx` 展示请求详情并定位分集，数据继续使用独立文案解说 API。
 

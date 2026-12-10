@@ -1,3 +1,5 @@
+import { ProjectAssetWorkspace } from "@/components/assets/asset-workspace";
+import { BoardLayoutControl, useBoardLayout } from "@/components/production/board-layout";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CliEntryButton } from "@/components/layout/cli-entry-button";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
@@ -89,7 +91,7 @@ export default function DramaStudioPage() {
     const navigate = useNavigate();
     const { message, modal, notification } = App.useApp();
     const [batchSettings, setBatchSettings] = useState(false);
-    const [boardLayout, setBoardLayout] = useState<"pipeline" | "grid">(() => (localStorage.getItem("drama-board-layout") === "grid" ? "grid" : "pipeline"));
+    const [boardLayout, setBoardLayout] = useBoardLayout("drama-board-layout");
     const [searchParams, setSearchParams] = useSearchParams();
     const tab = (["board", "script", "final"].includes(searchParams.get("tab") || "") ? searchParams.get("tab") : "board") as Tab;
     const shotParam = searchParams.get("shot") || "";
@@ -672,21 +674,7 @@ export default function DramaStudioPage() {
               : { title: "正在编写剧本与分镜", text: "剧本按剧情段切分，每段生成一个带对白和镜头切换的视频。", active: true };
     const sampleWaiting = production.settings.reviewMode === "sample" && !production.sampleApproved && episodeRow && episodeRow.number !== 1 && ["prompts", "review", "video"].includes(episodeRow.stage);
     const pipeline = tab === "board" && boardLayout === "pipeline" && !!detail?.shots.length;
-    const boardViewControl = (
-        <SegmentedControl<"pipeline" | "grid">
-            size="sm"
-            ariaLabel="片场视图"
-            value={boardLayout}
-            onChange={(value) => {
-                setBoardLayout(value);
-                localStorage.setItem("drama-board-layout", value);
-            }}
-            options={[
-                { value: "pipeline", label: "流水线" },
-                { value: "grid", label: "卡片网格" },
-            ]}
-        />
-    );
+    const boardViewControl = <BoardLayoutControl value={boardLayout} onChange={setBoardLayout} />;
 
     return (
         <WorkspacePage className="!overflow-hidden" fluid scroll={false}>
@@ -855,19 +843,7 @@ export default function DramaStudioPage() {
                         repairingPromptId={repairPrompt.isPending ? repairPrompt.variables?.itemId : undefined}
                     />
                 ) : view === "cast" ? (
-                    <section className="drama-assets-workspace" aria-label="项目资产">
-                        <div className="drama-assets-workspace-head">
-                            <SegmentedControl<"library" | "episodes">
-                                ariaLabel="项目资产视图"
-                                value={assetView}
-                                onChange={(value) => setParams({ assets: value === "episodes" ? "episodes" : null, cast: null })}
-                                options={[
-                                    { label: "资产库", value: "library" },
-                                    { label: "按集核查", value: "episodes" },
-                                ]}
-                            />
-                            <span>人物、环境与道具统一管理，按分镜核对参考配置</span>
-                        </div>
+                    <ProjectAssetWorkspace value={assetView} onChange={(value) => setParams({ assets: value === "episodes" ? "episodes" : null, cast: null })}>
                         {castQuery.isLoading ? (
                             <WorkspaceLoadingState label="正在读取项目资产" />
                         ) : castQuery.isError ? (
@@ -897,7 +873,7 @@ export default function DramaStudioPage() {
                                 canvasOpening={canvas.opening?.startsWith("cast:") ? canvas.opening.slice("cast:".length) : undefined}
                             />
                         )}
-                    </section>
+                    </ProjectAssetWorkspace>
                 ) : view === "inbox" ? (
                     <InboxPanel
                         items={summary.inbox}

@@ -111,67 +111,13 @@
     font-weight: 600;
     margin: 0;
 }
-.narration-settings-scroll {
-    min-height: 0;
-    overflow-y: auto;
-    padding: var(--space-6);
-    overscroll-behavior: contain;
-}
-.narration-settings-sections {
-    width: 100%;
-}
-.narration-settings-sections .drama-cfg-card legend {
-    font-size: var(--fs-body);
-    font-weight: 600;
-    margin-bottom: var(--space-3);
-}
-.narration-settings-sections .drama-cfg-main .narration-model-row {
-    grid-template-columns: minmax(5rem, 0.6fr) repeat(2, minmax(0, 1fr));
-}
-.narration-settings-sections .drama-cfg-main .narration-model-row > .ant-select {
-    grid-column: auto;
-}
-@media (max-width: 700px) {
-    .narration-settings-sections .drama-cfg-main .narration-model-row {
-        grid-template-columns: minmax(0, 1fr);
-    }
-}
-.narration-settings-fields {
-    grid-template-columns: minmax(0, 1fr);
-}
-.narration-settings-fields label {
-    display: grid;
-    gap: var(--space-1);
-    min-width: 0;
-    font-size: var(--fs-tiny);
-    color: var(--drama-muted);
-}
-.narration-settings-fields :is(.ant-select, .ant-input-number) {
-    width: 100%;
-}
-.narration-settings-source {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-}
-.narration-settings-source svg {
-    flex: none;
-}
-.narration-settings-source p {
-    margin: 0;
-}
 .narration-settings-warning {
     color: var(--destructive);
     font-size: var(--fs-caption);
     line-height: 1.7;
 }
 @media (max-width: 700px) {
-    .narration-view-heading,
-    .narration-settings-scroll {
+    .narration-view-heading {
         padding: var(--space-4);
-    }
-    .narration-settings-sections > section {
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--space-3);
     }
 }

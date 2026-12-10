@@ -18,22 +18,25 @@ type Cue struct {
 }
 
 type Asset struct {
-	ID              string         `json:"id"`
-	Kind            string         `json:"kind"`
-	Name            string         `json:"name"`
-	Description     string         `json:"description"`
-	ImagePrompt     string         `json:"imagePrompt"`
-	ResourceID      string         `json:"resourceId,omitempty"`
-	Category        string         `json:"category,omitempty"`
-	Aliases         []string       `json:"aliases,omitempty"`
-	ParentID        string         `json:"parentId,omitempty"`
-	LookName        string         `json:"lookName,omitempty"`
-	ImageStyle      string         `json:"imageStyle,omitempty"`
-	Locked          bool           `json:"locked"`
-	Version         int64          `json:"version"`
-	Versions        []AssetVersion `json:"versions,omitempty"`
-	SourceProjectID string         `json:"sourceProjectId,omitempty"`
-	SourceAssetID   string         `json:"sourceAssetId,omitempty"`
+	ID                    string         `json:"id"`
+	Kind                  string         `json:"kind"`
+	Name                  string         `json:"name"`
+	Description           string         `json:"description"`
+	ImagePrompt           string         `json:"imagePrompt"`
+	ResourceID            string         `json:"resourceId,omitempty"`
+	Category              string         `json:"category,omitempty"`
+	Aliases               []string       `json:"aliases,omitempty"`
+	ParentID              string         `json:"parentId,omitempty"`
+	LookName              string         `json:"lookName,omitempty"`
+	ImageStyle            string         `json:"imageStyle,omitempty"`
+	VoiceInstructions     string         `json:"voiceInstructions,omitempty"`
+	VoiceProfileID        string         `json:"voiceProfileId,omitempty"`
+	VoiceSampleResourceID string         `json:"voiceSampleResourceId,omitempty"`
+	Locked                bool           `json:"locked"`
+	Version               int64          `json:"version"`
+	Versions              []AssetVersion `json:"versions,omitempty"`
+	SourceProjectID       string         `json:"sourceProjectId,omitempty"`
+	SourceAssetID         string         `json:"sourceAssetId,omitempty"`
 }
 
 type AssetVersion struct {

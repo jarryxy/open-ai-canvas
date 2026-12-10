@@ -1,6 +1,9 @@
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
+import { CutTransport, CutPanelTabs, ProductionTaskProgress } from "@/components/production/cut-controls";
+import { appendEditHistory, travelEditHistory } from "@/lib/edit-history";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Checkbox, InputNumber } from "antd";
-import { ArrowDownToLine, AudioLines, Captions, ChevronRight, Film, Pause, Play, Ratio, Save, SkipBack, SkipForward, StepBack, StepForward, Upload, VolumeX } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, ArrowDownToLine, AudioLines, Captions, ChevronRight, Film, Ratio, Save, Upload, VolumeX } from "lucide-react";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
 import { resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
 import type { NarrationFinal } from "@/services/api/narration";
@@ -60,6 +63,9 @@ export default function NarrationCut({
     needsReview = false,
     onOpenCopy,
     onOpenShot,
+    railCollapsed,
+    onToggleRail,
+    episodeNumber,
 }: {
     episodeId: string;
     revision: number;
@@ -75,6 +81,9 @@ export default function NarrationCut({
     finalStale?: boolean;
     onPublish: (resourceId: string, renderHash: string, cut: NarrationCutSettings, signal: AbortSignal) => Promise<void>;
     title?: string;
+    railCollapsed?: boolean;
+    onToggleRail?: () => void;
+    episodeNumber?: number;
     onOpenStudio?: () => void;
     needsReview?: boolean;
     onOpenCopy?: () => void;
@@ -210,7 +219,7 @@ export default function NarrationCut({
         setFramingPreview(null);
         if (JSON.stringify(next) === JSON.stringify(settings)) return;
         inFlightSave.current = null;
-        setHistory((current) => ({ past: [...current.past.slice(-49), settings], future: [] }));
+        setHistory((current) => appendEditHistory({ ...current, present: settings }, next));
         setSettings(next);
         setDirty(true);
         setRendered(undefined);
@@ -220,11 +229,11 @@ export default function NarrationCut({
         setError("");
     }
     function travel(direction: "undo" | "redo") {
-        const next = (direction === "undo" ? history.past : history.future).at(-1);
-        if (!next || disabled) return;
+        if (disabled || !(direction === "undo" ? history.past : history.future).length) return;
+        const next = travelEditHistory({ ...history, present: settings }, direction);
         inFlightSave.current = null;
-        setHistory(direction === "undo" ? { past: history.past.slice(0, -1), future: [...history.future, settings] } : { past: [...history.past, settings], future: history.future.slice(0, -1) });
-        setSettings(next);
+        setHistory(next);
+        setSettings(next.present);
         setDirty(true);
         setRendered(undefined);
         setPreviewMode("edit");
@@ -522,8 +531,23 @@ export default function NarrationCut({
         >
             <header className="cut-toolbar">
                 <div className="cut-heading">
-                    <h2 title={title}>{title}</h2>
+                    <div className="cut-heading-title">
+                        {onToggleRail && (
+                            <Button
+                                size="small"
+                                type="text"
+                                className="cut-rail-toggle"
+                                icon={railCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
+                                aria-label={railCollapsed ? "展开剧集栏" : "收起剧集栏"}
+                                title={railCollapsed ? "展开剧集栏" : "收起剧集栏"}
+                                aria-pressed={railCollapsed}
+                                onClick={onToggleRail}
+                            />
+                        )}
+                        <h2 title={title}>{title}</h2>
+                    </div>
                     <div className="cut-meta">
+                        {episodeNumber && <span>第 {episodeNumber} 集</span>}
                         <span>
                             <Ratio size={14} />
                             {aspectRatio}
@@ -639,34 +663,30 @@ export default function NarrationCut({
                     }
                 />
             )}
-            {busy && (
-                <div className="narration-cut-progress" role="status">
-                    <span className="narration-cut-progress-dot" />
-                    <strong>{busy}</strong>
-                    {canCancel && (
-                        <Button size="small" onClick={() => controller.current?.abort()}>
-                            取消
-                        </Button>
-                    )}
-                </div>
+            {busy && <ProductionTaskProgress label={busy} onCancel={canCancel ? () => controller.current?.abort() : undefined} cancelLabel="取消" />}
+            {renderedUrl && (
+                <SegmentedControl<"rendered" | "edit">
+                    size="sm"
+                    className="cut-mode"
+                    ariaLabel="预览版本"
+                    value={previewMode}
+                    options={[
+                        { value: "rendered", label: "原始成片" },
+                        { value: "edit", label: "剪辑预览" },
+                    ]}
+                    onChange={(mode) => {
+                        if (!disabled) {
+                            setPlaying(false);
+                            setPreviewMode(mode);
+                        }
+                    }}
+                />
             )}
             <div className="narration-cut-workbody">
                 <div className="narration-cut-viewer">
                     <div className="narration-cut-viewer-head">
                         <span>{previewMode === "rendered" ? "成片预览" : "剪辑预览"}</span>
                         <div>
-                            {renderedUrl && (
-                                <Button
-                                    size="small"
-                                    type="text"
-                                    onClick={() => {
-                                        setPlaying(false);
-                                        setPreviewMode((value) => (value === "edit" ? "rendered" : "edit"));
-                                    }}
-                                >
-                                    {previewMode === "rendered" ? "返回剪辑" : "查看成片"}
-                                </Button>
-                            )}
                             {onOpenStudio && (
                                 <Button size="small" type="text" onClick={onOpenStudio}>
                                     去片场
@@ -703,50 +723,55 @@ export default function NarrationCut({
                             onAudioDuration={setAudioDurationMs}
                         />
                     )}
-                    <div className="narration-cut-transport">
-                        <div>
-                            <Button type="text" size="small" icon={<SkipBack size={16} />} aria-label="上一个镜头" disabled={disabled || activeIndex <= 0} onClick={() => seek(clips[activeIndex - 1].startMs)} />
-                            <Button type="text" size="small" icon={<StepBack size={16} />} aria-label="上一帧" disabled={disabled || position <= 0} onClick={() => seek(position - 1000 / 30)} />
-                            <Button type="text" size="small" icon={playing ? <Pause size={18} /> : <Play size={18} />} aria-label={playing ? "暂停预览" : "播放预览"} disabled={disabled || (!playing && !canPlay)} onClick={togglePlayback} />
-                            <Button type="text" size="small" icon={<StepForward size={16} />} aria-label="下一帧" disabled={disabled || position >= durationMs} onClick={() => seek(position + 1000 / 30)} />
-                            <Button type="text" size="small" icon={<SkipForward size={16} />} aria-label="下一个镜头" disabled={disabled || activeIndex < 0 || activeIndex >= clips.length - 1} onClick={() => seek(clips[activeIndex + 1].startMs)} />
-                        </div>
-                        <span className="narration-cut-time">
-                            <output aria-label="当前播放时间">{timecode(position)}</output>
-                            <span> / {timecode(durationMs)}</span>
-                        </span>
+                    <CutTransport
+                        className="narration-cut-transport"
+                        playing={playing}
+                        plainPlay
+                        previous={{ label: "上一个镜头", disabled: disabled || activeIndex <= 0, onClick: () => seek(clips[activeIndex - 1].startMs) }}
+                        back={{ label: "上一帧", disabled: disabled || position <= 0, onClick: () => seek(position - 1000 / 30) }}
+                        play={{ label: playing ? "暂停预览" : "播放预览", disabled: disabled || (!playing && !canPlay), onClick: togglePlayback }}
+                        forward={{ label: "下一帧", disabled: disabled || position >= durationMs, onClick: () => seek(position + 1000 / 30) }}
+                        next={{ label: "下一个镜头", disabled: disabled || activeIndex < 0 || activeIndex >= clips.length - 1, onClick: () => seek(clips[activeIndex + 1].startMs) }}
+                        time={
+                            <span className="narration-cut-time">
+                                <output aria-label="当前播放时间">{timecode(position)}</output>
+                                <span> / {timecode(durationMs)}</span>
+                            </span>
+                        }
+                    >
                         <span className="narration-cut-muted-source">
                             <VolumeX size={13} />
                             素材原声关闭
                         </span>
-                    </div>
+                    </CutTransport>
                 </div>
-                <div className="narration-cut-mobile-dock" role="group" aria-label="剪辑区视图">
-                    <button type="button" aria-pressed={dock === "timeline"} onClick={() => setDock("timeline")}>
-                        时间线
-                    </button>
-                    <button type="button" aria-pressed={dock === "properties"} onClick={() => setDock("properties")}>
-                        属性
-                    </button>
-                </div>
+                <CutPanelTabs
+                    className="narration-cut-mobile-dock"
+                    label="剪辑区视图"
+                    value={dock}
+                    onChange={setDock}
+                    items={[
+                        { id: "timeline", label: "时间线" },
+                        { id: "properties", label: "属性" },
+                    ]}
+                />
                 <aside className="narration-cut-inspector" aria-label="剪辑属性">
-                    <div className="narration-cut-panel-tabs" role="group" aria-label="剪辑属性类别">
-                        {(
+                    <CutPanelTabs
+                        className="narration-cut-panel-tabs"
+                        label="剪辑属性类别"
+                        value={panel}
+                        onChange={setPanel}
+                        items={(
                             [
-                                { id: "picture", label: "画面", icon: Film },
-                                { id: "clip", label: "精剪", icon: Film },
-                                { id: "audio", label: "混音", icon: AudioLines },
-                                { id: "captions", label: "字幕", icon: Captions },
-                                { id: "overlay", label: "画中画", icon: Film },
-                                { id: "assets", label: "素材", icon: Film },
+                                ["picture", "画面", Film],
+                                ["clip", "精剪", Film],
+                                ["audio", "混音", AudioLines],
+                                ["captions", "字幕", Captions],
+                                ["overlay", "画中画", Film],
+                                ["assets", "素材", Film],
                             ] as const
-                        ).map(({ id, label, icon: Icon }) => (
-                            <button key={id} type="button" aria-pressed={panel === id} onClick={() => setPanel(id)}>
-                                <Icon size={14} />
-                                {label}
-                            </button>
-                        ))}
-                    </div>
+                        ).map(([id, label, Icon]) => ({ id, label, icon: <Icon size={14} /> }))}
+                    />
                     <div className="narration-cut-properties thin-scrollbar">
                         <NarrationCutTools
                             panel={panel}

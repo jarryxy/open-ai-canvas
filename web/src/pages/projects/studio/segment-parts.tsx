@@ -1,4 +1,5 @@
-import { AlertCircle, Check, Film, Loader2 } from "lucide-react";
+import { ProductionSegmentStatus } from "@/components/production/segment-status";
+import { Film } from "lucide-react";
 import { initialCutOutMs } from "@/lib/drama/episode-cut";
 
 import type { DramaCast, DramaSegment } from "@/services/api/drama";
@@ -68,20 +69,7 @@ export function promptReady(segment: DramaSegment) {
 
 export function SegmentStatus({ segment }: { segment: DramaSegment }) {
     const state = segmentState(segment);
-    return (
-        <span className={`drama-sg-status is-${state.tone}`} title={state.detail}>
-            {state.tone === "busy" ? (
-                <Loader2 className="size-3 motion-safe:animate-spin" aria-hidden />
-            ) : state.tone === "failed" ? (
-                <AlertCircle className="size-3" aria-hidden />
-            ) : state.tone === "ready" ? (
-                <Check className="size-3" aria-hidden />
-            ) : (
-                <i aria-hidden />
-            )}
-            {state.label}
-        </span>
-    );
+    return <ProductionSegmentStatus {...state} />;
 }
 
 export function SegmentVideo({ segment, aspectRatio, className = "", previewResourceId }: { segment: DramaSegment; aspectRatio: string; className?: string; previewResourceId?: string }) {

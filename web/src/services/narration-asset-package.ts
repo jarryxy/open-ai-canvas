@@ -35,12 +35,19 @@ export async function applyNarrationAssetImport(pkg: NarrationAssetPackage, plan
                 const resource = await uploadResourceFile(blob, "image", { fileName: image.fileName, expectedUserId: userId, width, height });
                 assets.find((asset) => asset.id === image.assetId)!.resourceId = resource.id;
             }
+            const voiceSamples: Record<string, string> = {};
+            for (const voice of operation.voices) {
+                const file = await readZipEntry(pkg.file, voice.entry, voice.mime);
+                const sample = await uploadResourceFile(file, "audio", { fileName: voice.fileName, expectedUserId: userId });
+                voiceSamples[voice.assetId] = sample.id;
+            }
             const latest = await getNarrationEpisode(operation.detail.episode.id);
             if (latest.episode.revision !== current.episode.revision || latest.stateHash !== current.stateHash) throw new Error("上传期间本集已变化，未覆盖当前内容，请重新预览");
             const saved = await updateNarrationEpisode(operation.detail.episode.id, {
                 revision: current.episode.revision,
                 expectedStateHash: current.stateHash,
                 assets,
+                voiceSamples,
                 shots: operation.shots.map((shot) => ({ ...shot, assetsStale: current.shots.find((s) => s.id === shot.id)?.assetsStale })),
             });
             for (const asset of saved.assets) {

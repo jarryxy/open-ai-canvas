@@ -1,7 +1,8 @@
+import { EpisodeRailActions, EpisodeRailHeader, EpisodeRailSelection } from "@/components/production/episode-rail";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { Button, Dropdown, Input } from "antd";
-import { ArrowDownToLine, ArrowUpToLine, Clapperboard, FilePenLine, MoreHorizontal, Pencil, Plus, Search, Trash2, X } from "lucide-react";
-import { Link, useNavigate } from "react-router";
+import { Button, Input } from "antd";
+import { Plus } from "lucide-react";
+import { useNavigate } from "react-router";
 import { useNarrationEpisodes } from "./use-narration-episodes";
 import { narrationStageProgress } from "@/lib/narration/progress";
 import { matchesNarrationEpisodeSearch, narrationEpisodeRailState } from "@/lib/narration/episode-rail";
@@ -23,6 +24,7 @@ export default function NarrationEpisodeRail({
     userId,
     busy,
     onAdd,
+    onSelectEpisode,
     project,
     run,
     onInsert,
@@ -35,6 +37,7 @@ export default function NarrationEpisodeRail({
     userId?: string;
     busy: boolean;
     onAdd: () => void;
+    onSelectEpisode?: () => void;
     project: NarrationProject;
     run: (operation: () => Promise<unknown>) => Promise<void>;
     onInsert: (episode: NarrationEpisode, position: "before" | "after") => void;
@@ -67,38 +70,30 @@ export default function NarrationEpisodeRail({
     }, [activeEpisode, visibleIds]);
     return (
         <aside className="drama-rail narration-episodes" aria-label="集列表">
-            <div className="drama-rail-head">
-                <div className="flex min-w-0 items-center gap-2">
-                    <label className="drama-search min-w-0 flex-1">
-                        <Search className="size-3.5 shrink-0 opacity-40" />
-                        <input
-                            aria-label="搜索集号或标题"
-                            placeholder="集号或标题"
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                            onKeyDown={(event) => {
-                                if (event.key === "Enter" && visible[0]) navigate(`/narration/${projectId}/episodes/${visible[0].episode.id}?stage=${stage}`);
-                            }}
-                        />
-                        {search ? (
-                            <button type="button" aria-label="清空搜索" onClick={() => setSearch("")}>
-                                <X className="size-3.5 opacity-40" />
-                            </button>
-                        ) : null}
-                    </label>
-                    <button type="button" className="drama-title-edit !h-8 !w-8" aria-label="上传 SRT 新增一集" title={`上传 SRT 添加第 ${episodes.length + 1} 集`} disabled={busy} onClick={onAdd}>
-                        <Plus className="size-4" />
-                    </button>
-                </div>
-                <div className="drama-filters" role="group" aria-label="分集制作状态">
-                    {filters.map(({ id, label }) => (
-                        <button className={`drama-filter${id === "attention" && items.some((item) => item.status === "attention") ? " is-alert" : ""}`} key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}>
-                            {label}
-                            <b>{id === "all" ? items.length : unresolved.length ? "—" : items.filter((item) => item.status === id).length}</b>
-                        </button>
-                    ))}
-                </div>
-            </div>
+            <EpisodeRailHeader
+                query={search}
+                onQuery={setSearch}
+                onSearchSubmit={() => {
+                    if (visible[0]) {
+                        onSelectEpisode?.();
+                        navigate(`/narration/${projectId}/episodes/${visible[0].episode.id}?stage=${stage}`);
+                    }
+                }}
+                searchLabel="搜索集号或标题"
+                filters={filters.map(({ id, label }) => ({
+                    key: id,
+                    label,
+                    count: id === "all" ? items.length : unresolved.length ? "—" : items.filter((item) => item.status === id).length,
+                    alert: id === "attention" && items.some((item) => item.status === "attention"),
+                }))}
+                filter={filter}
+                onFilter={setFilter}
+                filtersLabel="分集制作状态"
+                addLabel="上传 SRT 新增一集"
+                addTitle={`上传 SRT 添加第 ${episodes.length + 1} 集`}
+                addDisabled={busy}
+                onAdd={onAdd}
+            />
             {unresolved.length > 0 && (
                 <div className="px-3 py-2 text-[var(--fs-tiny)] text-foreground/60" role={errors.length ? "alert" : "status"}>
                     {errors.length ? `${errors.length} 集进度读取失败，状态计数暂不完整` : "正在读取分集进度…"}
@@ -112,73 +107,43 @@ export default function NarrationEpisodeRail({
             <div ref={listRef} className={`drama-rail-list narration-rail-list thin-scrollbar${visible.length ? "" : " is-empty"}`}>
                 {visible.map(({ episode, index, query, detail, total, status, tone, label }) => (
                     <div className={`narration-episode-entry drama-ep-row has-rename${activeEpisode === episode.id ? " is-current" : ""}`} key={episode.id}>
-                        <Link className={`drama-ep is-${tone}`} aria-current={activeEpisode === episode.id} to={`/narration/${projectId}/episodes/${episode.id}?stage=${stage}`}>
-                            <span className="drama-ep-num">{String(index + 1).padStart(episodes.length >= 100 ? 3 : 2, "0")}</span>
-                            <span className="min-w-0">
-                                <span className="drama-ep-title block" title={episode.title}>
-                                    {episode.title}
+                        <EpisodeRailSelection
+                            number={index + 1}
+                            total={episodes.length}
+                            title={episode.title}
+                            tone={tone}
+                            current={activeEpisode === episode.id}
+                            onSelect={onSelectEpisode}
+                            to={`/narration/${projectId}/episodes/${episode.id}?stage=${stage}`}
+                            status={
+                                <>
+                                    {label}
+                                    {status === "done" ? ` · ${Math.floor(episode.durationMs / 60000)}分${String(Math.floor(episode.durationMs / 1000) % 60).padStart(2, "0")}秒` : ""}
+                                </>
+                            }
+                            progress={
+                                <span className={`drama-pips is-sm is-${tone}`} aria-label="文案、资产、视频、成片进度">
+                                    {(["copy", "assets", "studio", "final"] as const).map((step) => {
+                                        const progress = detail && !query.isError ? narrationStageProgress(detail, step) : undefined;
+                                        return (
+                                            <span key={step} className="drama-pip" title={`${{ copy: "文案", assets: "资产", studio: "视频", final: "成片" }[step]}：${progress?.label || label}`}>
+                                                <span className="drama-pip-fill" style={{ "--pip": progress?.state === "done" ? 1 : progress?.state === "active" ? 0.35 : 0 } as CSSProperties} />
+                                            </span>
+                                        );
+                                    })}
                                 </span>
-                                <span className="drama-ep-meta">
-                                    <span>
-                                        {label}
-                                        {status === "done" ? ` · ${Math.floor(episode.durationMs / 60000)}分${String(Math.floor(episode.durationMs / 1000) % 60).padStart(2, "0")}秒` : ""}
-                                    </span>
-                                    <span className={`drama-pips is-sm is-${tone}`} aria-label="文案、资产、视频、成片进度">
-                                        {(["copy", "assets", "studio", "final"] as const).map((step) => {
-                                            const progress = detail && !query.isError ? narrationStageProgress(detail, step) : undefined;
-                                            return (
-                                                <span key={step} className="drama-pip" title={`${{ copy: "文案", assets: "资产", studio: "视频", final: "成片" }[step]}：${progress?.label || label}`}>
-                                                    <span className="drama-pip-fill" style={{ "--pip": progress?.state === "done" ? 1 : progress?.state === "active" ? 0.35 : 0 } as CSSProperties} />
-                                                </span>
-                                            );
-                                        })}
-                                    </span>
-                                </span>
-                            </span>
-                        </Link>
-                        <div className="drama-ep-actions">
-                            <button
-                                type="button"
-                                className="drama-ep-more"
-                                aria-label={`修改第 ${index + 1} 集名称`}
-                                title="修改名称"
-                                disabled={busy || !detail || query.isError || status === "running"}
-                                onClick={() => detail && openAction("rename", detail)}
-                            >
-                                <Pencil className="size-3.5" />
-                            </button>
-                            <Dropdown
-                                trigger={["click"]}
-                                placement="bottomRight"
-                                menu={{
-                                    items: [
-                                        { key: "rename", label: "修改名称", icon: <Pencil size={14} />, disabled: busy || !detail || query.isError || status === "running", onClick: () => detail && openAction("rename", detail) },
-                                        {
-                                            key: "plan",
-                                            label: "重做分镜及视频提示词",
-                                            icon: <Clapperboard size={14} />,
-                                            disabled: busy || !detail || query.isError || status === "running" || project.status === "paused",
-                                            onClick: () => detail && openAction("plan", detail),
-                                        },
-                                        {
-                                            key: "prompts",
-                                            label: "仅重写本集视频提示词",
-                                            icon: <FilePenLine size={14} />,
-                                            disabled: busy || !detail || query.isError || !total || detail.needsReview || status === "running" || project.status === "paused",
-                                            onClick: () => detail && openAction("prompts", detail),
-                                        },
-                                        { key: "before", label: "在前面插入一集", icon: <ArrowUpToLine size={14} />, disabled: busy, onClick: () => onInsert(episode, "before") },
-                                        { key: "after", label: "在后面插入一集", icon: <ArrowDownToLine size={14} />, disabled: busy, onClick: () => onInsert(episode, "after") },
-                                        { type: "divider" },
-                                        { key: "delete", label: "删除本集", danger: true, icon: <Trash2 size={14} />, disabled: busy || !detail || query.isError || status === "running", onClick: () => detail && openAction("delete", detail) },
-                                    ],
-                                }}
-                            >
-                                <button type="button" className="drama-ep-more" aria-label={`第 ${index + 1} 集更多操作`} disabled={busy}>
-                                    <MoreHorizontal className="size-4" />
-                                </button>
-                            </Dropdown>
-                        </div>
+                            }
+                        />
+                        <EpisodeRailActions
+                            number={index + 1}
+                            disabled={busy}
+                            rename={{ run: () => detail && openAction("rename", detail), disabled: !detail || query.isError || status === "running" }}
+                            storyboard={{ run: () => detail && openAction("plan", detail), disabled: !detail || query.isError || status === "running" || project.status === "paused" }}
+                            prompts={{ run: () => detail && openAction("prompts", detail), disabled: !detail || query.isError || !total || detail.needsReview || status === "running" || project.status === "paused" }}
+                            insertBefore={{ run: () => onInsert(episode, "before") }}
+                            insertAfter={{ run: () => onInsert(episode, "after") }}
+                            remove={{ run: () => detail && openAction("delete", detail), disabled: !detail || query.isError || status === "running" }}
+                        />
                         {query.isError && (
                             <Button size="small" type="text" onClick={() => void query.refetch()}>
                                 重试进度

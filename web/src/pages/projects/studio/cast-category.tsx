@@ -1,6 +1,6 @@
 import { AutoComplete, Input } from "antd";
 
-import type { DramaCast, DramaCastKind } from "@/services/api/drama";
+import type { DramaCastKind } from "@/services/api/drama";
 
 const suggestions: Record<DramaCastKind, string[]> = {
     character: ["人物", "宠物", "灵宠", "妖兽", "神祇", "系统"],
@@ -8,7 +8,7 @@ const suggestions: Record<DramaCastKind, string[]> = {
     scene: ["室内", "外景", "宗门", "秘境", "异空间"],
 };
 
-export function castCategories(kind: DramaCastKind, cast: DramaCast[]) {
+export function castCategories(kind: DramaCastKind, cast: { kind: string; parentId?: string; category?: string }[]) {
     return [...new Set([...suggestions[kind], ...cast.flatMap((item) => (item.kind === kind && !item.parentId && item.category ? [item.category] : []))])];
 }
 

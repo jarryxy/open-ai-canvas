@@ -27,6 +27,7 @@ for (const [key, value] of Object.entries({
     IS_REACT_ACT_ENVIRONMENT: true,
 }))
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+dom.localStorage.setItem("narration-board-layout", "grid");
 const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { MemoryRouter } = await import("react-router");
@@ -393,4 +394,51 @@ test("资产抽屉按卡片选择与恢复自动参考，不改写镜头场景�
     expect(dom.document.body.textContent).toContain("从分集图片导入");
     await click("恢复自动参考");
     expect(saved).toBeUndefined();
+});
+
+test("长集按 24 段分页，键盘跨页及筛选后保留正确镜号", async () => {
+    const long = {
+        ...detail,
+        episode: { ...detail.episode, id: "long-episode" },
+        shots: Array.from({ length: 25 }, (_, index) => ({ ...detail.shots[0], id: `shot-${index}`, action: `长集动作 ${index}`, startMs: index * 2700, endMs: (index + 1) * 2700, assetsStale: index === 24 })),
+    };
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <QueryClientProvider client={client}>
+                    <App>
+                        <Studio
+                            detail={long}
+                            busy={false}
+                            aspectRatio="9:16"
+                            videoModelControl={null}
+                            canGenerate
+                            onSaveSegments={async () => {}}
+                            onSave={async () => {}}
+                            onRestore={async () => {}}
+                            onOpenCanvas={async () => {}}
+                            onGenerate={async () => {}}
+                            onUpload={async () => {}}
+                        />
+                    </App>
+                </QueryClientProvider>
+            </MemoryRouter>,
+        ),
+    );
+    expect(host.querySelectorAll(".narration-studio-card")).toHaveLength(24);
+    const last = host.querySelector('[data-shot-id="shot-23"]')!;
+    await act(async () => {
+        last.dispatchEvent(new dom.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    });
+    expect(host.querySelectorAll(".narration-studio-card")).toHaveLength(1);
+    expect(host.querySelector(".narration-studio-number")?.textContent).toBe("25");
+    expect(host.querySelector(".narration-studio-card")?.textContent).toContain("视频需重新生成");
+    await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="上一页分镜"]')!.click());
+    expect(host.querySelectorAll(".narration-studio-card")).toHaveLength(24);
+    const review = [...host.querySelectorAll<HTMLButtonElement>(".narration-studio-filters button")].find((button) => button.textContent?.startsWith("待核对"))!;
+    await act(async () => review.click());
+    expect(host.querySelectorAll(".narration-studio-card")).toHaveLength(1);
+    expect(host.querySelector(".narration-studio-number")?.textContent).toBe("25");
+    expect(host.querySelector('[aria-label="分镜分页"]')).toBeNull();
 });

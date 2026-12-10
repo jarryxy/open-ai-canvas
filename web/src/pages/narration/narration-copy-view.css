@@ -1,27 +1,13 @@
 .narration-copy-view {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(320px, 42%);
-    height: 100%;
-    min-height: 0;
     overflow: hidden;
     color: var(--foreground);
-}
-.narration-copy-view.is-source-hidden {
-    grid-template-columns: minmax(0, 1fr);
 }
 .narration-copy-view.is-source-hidden .narration-copy-source {
     display: none;
 }
 .narration-copy-main {
     min-width: 0;
-    min-height: 0;
-    overflow-y: auto;
     overscroll-behavior: contain;
-    padding: 16px 24px 40px;
-}
-.narration-copy-view.is-source-hidden .narration-copy-main > * {
-    max-width: 920px;
-    margin-inline: auto;
 }
 .narration-copy-source-title {
     display: flex;

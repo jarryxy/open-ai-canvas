@@ -1,7 +1,8 @@
+import { AssetAuditEpisodes, AssetAuditFilters, AssetAuditCard, AssetAuditSegment } from "@/components/assets/asset-audit";
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, Input } from "antd";
-import { AlertCircle, ArrowUpRight, Box, Check, ChevronDown, Clapperboard, Image, MapPin, Search, UsersRound, ZoomIn } from "lucide-react";
+import { Button } from "antd";
+import { AlertCircle, Box, Image, MapPin, UsersRound } from "lucide-react";
 
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
@@ -29,30 +30,19 @@ export type ProjectAssetAuditProps = {
 function AuditAsset({ asset, onOpenCast, onPreview }: { asset: DramaAssetUsage; onOpenCast: (id: string) => void; onPreview: (asset: DramaAssetUsage) => void }) {
     const Icon = KIND_ICON[asset.kind];
     return (
-        <article className="drama-audit-asset">
-            <button type="button" className="drama-audit-asset-media" disabled={!asset.resourceId} aria-label={`预览${asset.name}`} onClick={() => onPreview(asset)}>
-                <MediaThumb resourceId={asset.resourceId} alt={asset.name} fallback={<Icon className="size-6" />} />
-                {asset.resourceId ? <ZoomIn className="drama-audit-zoom size-4" aria-hidden /> : null}
-            </button>
-            <div className="drama-audit-asset-body">
-                <div className="drama-audit-asset-title">
-                    <strong title={asset.name}>{asset.name}</strong>
-                    {asset.castId ? <Button type="text" size="small" icon={<ArrowUpRight className="size-3.5" />} aria-label={`打开${asset.name}的资产设定`} onClick={() => onOpenCast(asset.castId!)} /> : null}
-                </div>
-                <span className="drama-audit-asset-meta">
-                    <span className="drama-asset-kind" data-asset-kind={asset.kind}>
-                        <Icon className="size-3" />
-                        {KIND_LABEL[asset.kind]}
-                    </span>
-                    {asset.reference?.label ? <span>{asset.reference.label}</span> : null}
-                </span>
-                <span className={`drama-audit-asset-state ${asset.issue ? "has-issue" : ""}`}>
-                    {asset.issue ? <AlertCircle className="size-3.5" /> : <Check className="size-3.5" />}
-                    {asset.issue ? ISSUE_LABEL[asset.issue] : "随当前请求发送"}
-                </span>
-                <small>{asset.shotIds.length ? `关联 ${asset.shotIds.length} 个镜头` : "本段附加参考"}</small>
-            </div>
-        </article>
+        <AssetAuditCard
+            name={asset.name}
+            kind={asset.kind}
+            kindLabel={KIND_LABEL[asset.kind]}
+            kindIcon={<Icon className="size-3" />}
+            media={<MediaThumb resourceId={asset.resourceId} alt={asset.name} fallback={<Icon className="size-6" />} />}
+            onPreview={asset.resourceId ? () => onPreview(asset) : undefined}
+            onOpen={asset.castId ? () => onOpenCast(asset.castId!) : undefined}
+            reference={asset.reference?.label}
+            issue={asset.issue ? ISSUE_LABEL[asset.issue] : undefined}
+            readyLabel="随当前请求发送"
+            detail={asset.shotIds.length ? `关联 ${asset.shotIds.length} 个镜头` : "本段附加参考"}
+        />
     );
 }
 
@@ -129,26 +119,14 @@ export function ProjectAssetAudit({ projectId, episodes, cast, activeEpisodeId, 
                 </div>
                 <span className="drama-audit-note">选择一集读取配置 · 共 {episodes.length} 集</span>
             </div>
-            <nav className="drama-audit-episodes thin-scrollbar" aria-label="选择核查的集">
-                {episodes.map((episode) => (
-                    <button
-                        type="button"
-                        key={episode.id}
-                        className="drama-audit-episode"
-                        aria-pressed={episode.id === episodeId}
-                        onClick={() => {
-                            setSelectedId(episode.id);
-                            setPreview(undefined);
-                        }}
-                    >
-                        <span>第 {episode.number} 集</span>
-                        <strong>{episode.title || "未命名"}</strong>
-                        <small>
-                            {episode.shotCount} 个镜头{episode.id === episodeId ? " · 当前核查" : " · 点击查看"}
-                        </small>
-                    </button>
-                ))}
-            </nav>
+            <AssetAuditEpisodes
+                episodes={episodes.map((episode) => ({ id: episode.id, number: episode.number, title: episode.title || "未命名", detail: `${episode.shotCount} 个镜头` }))}
+                selected={episodeId}
+                onSelect={(id) => {
+                    setSelectedId(id);
+                    setPreview(undefined);
+                }}
+            />
             {!episodes.length ? (
                 <WorkspaceState compact title="还没有可核查的分集" description="完成分集与分镜后，可在这里核对每一段的资产配置。" />
             ) : query.isError && !detail ? (
@@ -157,20 +135,15 @@ export function ProjectAssetAudit({ projectId, episodes, cast, activeEpisodeId, 
                 <WorkspaceLoadingState label={`正在读取第 ${selected?.number} 集的资产配置`} detail="尚未读取的集不会记为零资产。" />
             ) : (
                 <>
-                    <div className="drama-audit-toolbar">
-                        <Input aria-label="搜索本集资产" placeholder="搜索本集资产" prefix={<Search className="size-4" />} value={search} allowClear onChange={(event) => setSearch(event.target.value)} />
-                        <div className="drama-audit-filters" role="group" aria-label="资产类型">
-                            {(["all", ...KINDS] as const).map((value) => (
-                                <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}>
-                                    {value === "all" ? "全部" : KIND_LABEL[value]}
-                                    <span>{value === "all" ? usage.assetCount : usage.counts[value]}</span>
-                                </button>
-                            ))}
-                        </div>
-                        <Button aria-pressed={issuesOnly} icon={<AlertCircle className="size-4" />} onClick={() => setIssuesOnly(!issuesOnly)}>
-                            只看待核查
-                        </Button>
-                    </div>
+                    <AssetAuditFilters
+                        search={search}
+                        onSearch={setSearch}
+                        kinds={(["all", ...KINDS] as const).map((id) => ({ id, label: id === "all" ? "全部" : KIND_LABEL[id], count: id === "all" ? usage.assetCount : usage.counts[id] }))}
+                        kind={kind}
+                        onKind={setKind}
+                        issuesOnly={issuesOnly}
+                        onIssuesOnly={setIssuesOnly}
+                    />
                     <div className="drama-audit-content thin-scrollbar" aria-busy={query.isFetching}>
                         {query.isError ? (
                             <div className="drama-audit-notice" role="alert">
@@ -193,40 +166,18 @@ export function ProjectAssetAudit({ projectId, episodes, cast, activeEpisodeId, 
                         ) : null}
                         <p className="drama-audit-note">以下展示当前配置；历史视频可能使用了不同版本的参考图。未附图的原因请进入对应剧情段查看。</p>
                         {filteredSegments?.map(({ segment, shots, visibleAssets, issueCount }) => (
-                            <section className="drama-audit-segment" key={segment.id} aria-label={`第 ${segment.index + 1} 段资产配置`}>
-                                <header className="drama-audit-segment-head">
-                                    <span className="drama-audit-segment-index">{String(segment.index + 1).padStart(2, "0")}</span>
-                                    <div className="drama-audit-segment-heading">
-                                        <h3>{segment.title || `第 ${segment.index + 1} 段`}</h3>
-                                        <span>
-                                            {shots.length} 个镜头 · {formatDuration(segment.durationMs)}
-                                            {issueCount ? ` · ${issueCount} 项待核查` : ""}
-                                        </span>
-                                    </div>
-                                    <Button icon={<ArrowUpRight className="size-4" />} onClick={() => onOpenSegment(episodeId, segment.index)}>
-                                        进入剧情段
-                                    </Button>
-                                </header>
-                                {visibleAssets.length ? (
-                                    <div className="drama-audit-assets">
-                                        {visibleAssets.map((asset) => (
-                                            <AuditAsset key={asset.key} asset={asset} onOpenCast={onOpenCast} onPreview={setPreview} />
-                                        ))}
-                                    </div>
-                                ) : (
-                                    <p className="drama-audit-note">本段尚未配置资产或参考图，可进入剧情段补充。</p>
-                                )}
-                                {shots.length ? (
-                                    <details className="drama-audit-shot-details">
-                                        <summary>
-                                            <Clapperboard className="size-4" />
-                                            查看 {shots.length} 个镜头的资产配置
-                                            <ChevronDown className="size-4" />
-                                        </summary>
-                                        <AuditShots shots={shots} onOpenCast={onOpenCast} />
-                                    </details>
-                                ) : null}
-                            </section>
+                            <AssetAuditSegment
+                                key={segment.id}
+                                number={segment.index + 1}
+                                title={segment.title || `第 ${segment.index + 1} 段`}
+                                description={`${shots.length} 个镜头 · ${formatDuration(segment.durationMs)}${issueCount ? ` · ${issueCount} 项待核查` : ""}`}
+                                onOpen={() => onOpenSegment(episodeId, segment.index)}
+                                shotCount={shots.length}
+                                assets={visibleAssets.map((asset) => (
+                                    <AuditAsset key={asset.key} asset={asset} onOpenCast={onOpenCast} onPreview={setPreview} />
+                                ))}
+                                shots={<AuditShots shots={shots} onOpenCast={onOpenCast} />}
+                            />
                         ))}
                         {usage.unassignedShots.length ? (
                             <section className="drama-audit-segment">

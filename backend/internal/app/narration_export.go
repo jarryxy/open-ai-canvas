@@ -38,17 +38,19 @@ type narrationArchiveEntry struct {
 }
 
 type narrationPackageAsset struct {
-	ID          string   `json:"id,omitempty"`
-	ParentID    string   `json:"parentId,omitempty"`
-	Category    string   `json:"category,omitempty"`
-	Aliases     []string `json:"aliases,omitempty"`
-	ImageStyle  string   `json:"imageStyle,omitempty"`
-	LookName    string   `json:"lookName,omitempty"`
-	Kind        string   `json:"kind"`
-	Name        string   `json:"name"`
-	Description string   `json:"description,omitempty"`
-	ImagePrompt string   `json:"imagePrompt,omitempty"`
-	Image       string   `json:"image,omitempty"`
+	ID                string   `json:"id,omitempty"`
+	ParentID          string   `json:"parentId,omitempty"`
+	Category          string   `json:"category,omitempty"`
+	Aliases           []string `json:"aliases,omitempty"`
+	ImageStyle        string   `json:"imageStyle,omitempty"`
+	LookName          string   `json:"lookName,omitempty"`
+	Kind              string   `json:"kind"`
+	Name              string   `json:"name"`
+	Description       string   `json:"description,omitempty"`
+	ImagePrompt       string   `json:"imagePrompt,omitempty"`
+	Image             string   `json:"image,omitempty"`
+	Voice             string   `json:"voice,omitempty"`
+	VoiceInstructions string   `json:"voiceInstructions,omitempty"`
 }
 
 type narrationPackageShot struct {
@@ -200,10 +202,15 @@ func (s *Service) PrepareNarrationAssetPackage(user, projectID string, req Narra
 			if req.Prompts {
 				pack.Category, pack.Aliases, pack.ImageStyle, pack.LookName = asset.Category, asset.Aliases, asset.ImageStyle, asset.LookName
 				pack.Description, pack.ImagePrompt = asset.Description, asset.ImagePrompt
+				pack.VoiceInstructions = asset.VoiceInstructions
 				fmt.Fprintf(&prompts, "\n## %s · %s\n\n%s\n\n%s\n", asset.Kind, asset.Name, asset.Description, asset.ImagePrompt)
 			}
 			if req.Media {
 				pack.Image, err = s.narrationPackageResource(user, asset.ResourceID, "image", fmt.Sprintf("%s/资产/%03d-%s", base, pos+1, narrationArchiveName(asset.Name)), archive)
+				if err != nil {
+					return nil, err
+				}
+				pack.Voice, err = s.narrationPackageResource(user, asset.VoiceSampleResourceID, "audio", fmt.Sprintf("%s/音色/%03d-%s", base, pos+1, narrationArchiveName(asset.Name)), archive)
 				if err != nil {
 					return nil, err
 				}

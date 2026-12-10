@@ -14,7 +14,7 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
         if (key === "copy") return d.shots.length > 0 && d.shots.every((shot) => shot.videoPrompt.trim()) && narrationStageProgress(d, key).state === "done";
         if (key === "assets") return !!d.assetsPrepared && (!d.assets.length || narrationStageProgress(d, key).state === "done");
         if (key === "studio") return narrationStageProgress(d, key).state === "done";
-        return !!d.final && !d.finalStale;
+        return !!d.final && narrationStageProgress(d, "final").state === "done";
     };
     const steps = (
         [
@@ -37,6 +37,7 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
     const failed = inbox.find((item) => item.kind === "failed");
     const review = inbox.find((item) => item.kind === "review");
     const unfinishedFinal = rows.find(({ detail }) => !completed("final", detail) && completed("studio", detail));
+    const staleFootage = rows.find(({ progress }) => progress.staleVideos > 0);
     if (!total) {
         action = { kind: "add", label: "上传 SRT" };
         reason = "先上传一份 SRT 新增分集，再开始制作。";
@@ -69,6 +70,11 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
         phase = "media";
         phaseLabel = "制作中";
         reason = "生成任务正在处理，合格结果会自动采用。";
+    } else if (staleFootage) {
+        phase = "review";
+        phaseLabel = "镜头视频待更新";
+        reason = "资产已变更，请在片场核对并重新生成受影响的镜头视频。";
+        action = { kind: "open", label: "查看待更新镜头", episodeId: staleFootage.detail.episode.id, stage: "studio" };
     } else if (unfinishedFinal) {
         phase = "final";
         phaseLabel = "待合成成片";

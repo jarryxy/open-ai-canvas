@@ -76,7 +76,7 @@ async function flush() {
     });
 }
 async function click(text: string) {
-    const button = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
+    const button = [...dom.document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text || b.getAttribute("aria-label") === text);
     expect(button, text).toBeDefined();
     await act(async () => button!.click());
     await flush();
@@ -86,22 +86,26 @@ afterAll(async () => {
     await dom.happyDOM.close();
 });
 test("generating and applying one asset allows switching, editing and generating another", async () => {
-    const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
+    const button = (text: string) => [...dom.document.querySelectorAll("button")].find((b) => b.textContent?.trim() === text)!;
     for (const status of ["busy", "pending"] as const) {
         assets = [{ ...base, status }, look, { ...prop }];
         detail.tasks = [{ kind: "image", targetId: base.id, revision: 1, applied: false, task: { status: status === "busy" ? "running" : "succeeded" } }] as NarrationDetail["tasks"];
         await act(async () => root.render(render("concurrency")));
         await flush();
+        if (dom.document.querySelector(".drama-cast-modal-shell")) await click("关闭设定弹窗");
         await click("角色1");
-        expect((host.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).disabled).toBe(true);
+        await click("编辑主角");
+        expect((dom.document.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).disabled).toBe(true);
         for (const text of ["重新生成", "上传形象图", "从素材库选择"]) expect(button(text).disabled).toBe(true);
+        await click("关闭设定弹窗");
         await click("道具1");
-        expect((host.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).disabled).toBe(false);
+        await click("编辑剑");
+        expect((dom.document.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).disabled).toBe(false);
         for (const text of ["重新生成", "上传形象图", "从素材库选择"]) expect(button(text).disabled).toBe(false);
         await click("重新编排提示词");
         expect(button("保存设定").disabled).toBe(false);
         await click("角色1");
-        expect((host.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).value).toBe("剑");
+        expect((dom.document.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).value).toBe("剑");
         await click("保存设定");
         expect(saved.at(-1)?.id).toBe(prop.id);
         await click("重新生成");
@@ -121,7 +125,8 @@ test("无关视频任务不锁参考图生成，引用该资产的视频仍保�
     detail.tasks = [{ kind: "video", targetId: "other", revision: 1, applied: false, task: { status: "running" } }] as NarrationDetail["tasks"];
     await act(async () => root.render(render("video-conflicts")));
     await flush();
-    const button = (text: string) => [...host.querySelectorAll("button")].find((node) => node.textContent?.trim() === text)!;
+    await click("编辑主角");
+    const button = (text: string) => [...dom.document.querySelectorAll("button")].find((node) => node.textContent?.trim() === text)!;
     expect(button("重新生成").disabled).toBe(false);
     expect(button("上传形象图").disabled).toBe(true);
     detail.shots = [{ id: "other", assetIds: [base.id] }] as NarrationDetail["shots"];
@@ -139,24 +144,31 @@ test("real asset component uses category tabs, look hierarchy, ratios, locking a
     expect(host.querySelector(".drama-cast-card-media")?.getAttribute("style")).toContain("3 / 4");
     expect([...host.querySelectorAll('[role="tab"]')].map((node) => node.textContent?.replace(/\d/g, ""))).toEqual(["角色", "造型", "道具", "场景"]);
     expect(host.querySelector(".drama-view.drama-cast-layout")).not.toBeNull();
+    expect(dom.document.querySelector(".drama-cast-modal-shell")).toBeNull();
+    await click("编辑主角");
+    expect(dom.document.querySelector(".drama-cast-modal-media")).not.toBeNull();
     await click("添加造型");
     expect(created).toEqual(["look:a"]);
+    await click("关闭设定弹窗");
     await click("切换到礼服造型");
-    expect((host.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).value).toBe("礼服造型");
+    expect((dom.document.querySelector('[aria-label="资产名称"]') as unknown as HTMLInputElement).value).toBe("礼服造型");
     expect(host.querySelector('.narration-assets-card[aria-current="true"]')).not.toBeNull();
+    await click("关闭设定弹窗");
+    await click("角色1");
     await click("切换到基础造型");
-    const toggle = host.querySelector('[role="switch"]')!;
+    const toggle = dom.document.querySelector('[role="switch"]')!;
     await act(async () => (toggle as unknown as HTMLButtonElement).click());
     await flush();
     expect(locked).toEqual([true]);
     assets = [{ ...base, locked: true, version: 2 }, look, prop];
     await act(async () => root.render(render()));
     await flush();
-    const generate = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "重新生成");
+    const generate = [...dom.document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "重新生成");
     expect(generate?.disabled).toBe(true);
     await click("从素材库选择");
     expect(library).toEqual(["a"]);
-    expect([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "上传形象图")?.disabled).toBe(false);
+    expect([...dom.document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "上传形象图")?.disabled).toBe(false);
+    await click("关闭设定弹窗");
     const tab = [...host.querySelectorAll('[role="tab"]')].find((b) => b.textContent?.startsWith("道具"));
     await act(async () => (tab as unknown as HTMLButtonElement).click());
     await flush();
@@ -165,8 +177,9 @@ test("real asset component uses category tabs, look hierarchy, ratios, locking a
     expect(host.querySelector(".drama-cast-card-media")?.getAttribute("style")).toContain("16 / 9");
     await click("新增设定");
     expect(created.at(-1)).toBe("prop:");
+    await click("编辑剑");
     await click("重新编排提示词");
-    expect((host.querySelector('[aria-label="参考图提示词"]') as unknown as HTMLTextAreaElement).value).toBe("编排后的参考图提示词");
+    expect((dom.document.querySelector('[aria-label="参考图提示词"]') as unknown as HTMLTextAreaElement).value).toBe("编排后的参考图提示词");
     expect(saved).toHaveLength(0);
     await click("保存设定");
     expect(saved.at(-1)?.imagePrompt).toBe("编排后的参考图提示词");

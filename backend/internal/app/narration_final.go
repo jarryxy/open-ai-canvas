@@ -23,7 +23,7 @@ type NarrationFinalRequest struct {
 
 // 只跟踪影响成片的输入，保存成片本身和媒体放行不会使成片过期。
 func narrationRenderHash(p *model.NarrationProject, e *model.NarrationEpisode, state NarrationState) string {
-	assets := append([]narration.Asset(nil), state.Assets...)
+	assets := narration.VisualAssets(state.Assets)
 	for i := range assets {
 		assets[i].Versions = nil
 		assets[i].Version = 0

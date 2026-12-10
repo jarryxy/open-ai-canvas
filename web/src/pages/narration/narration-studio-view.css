@@ -769,3 +769,19 @@
         display: none;
     }
 }
+
+.narration-studio-view[data-layout="pipeline"] {
+    grid-template-columns: minmax(0, 1fr);
+}
+.narration-studio-view[data-layout="pipeline"] .narration-studio-scroll {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+}
+.narration-studio-view[data-layout="pipeline"] .drama-sheet-list {
+    flex: 1;
+}
+.narration-studio-view .drama-sheet-refs .narration-studio-references {
+    max-height: 64px;
+    overflow: auto;
+}

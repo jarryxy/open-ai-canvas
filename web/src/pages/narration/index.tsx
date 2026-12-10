@@ -1,10 +1,15 @@
-import { narrationNeedsPolling, narrationEpisodeProgress } from "@/lib/narration/progress";
+import { SegmentedControl } from "@/components/ui/base/segmented-control";
+import { isTypingTarget } from "../projects/studio/use-studio";
+import { useNarrationEpisodes } from "./use-narration-episodes";
+import { progressFillStyle } from "@/lib/progress-fill";
+import { ShotTextField } from "@/components/production/script-controls";
+import { narrationNeedsPolling, narrationEpisodeProgress, narrationStageProgress } from "@/lib/narration/progress";
 import { narrationAssetEditingBlocked } from "@/lib/narration/asset-status";
 import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
 import { NarrationCueEditor } from "./narration-cue-editor";
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { App, Button, Input, InputNumber, Popconfirm, Select, Upload as AntUpload } from "antd";
-import { ArrowLeft, Clapperboard, Film, LayoutDashboard, Pencil, RefreshCw, ScrollText, Trash2, Upload, UsersRound } from "lucide-react";
+import { ArrowLeft, Clapperboard, Film, LayoutDashboard, Pencil, ScrollText, Brush, Upload, UsersRound } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { narrationWorkflow } from "@/lib/narration/workflow";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -30,7 +35,7 @@ import { readNarrationVideo } from "./narration-upload";
 import { openNarrationCanvasPath } from "@/services/narration-canvas";
 import { NarrationTopbar } from "./narration-topbar";
 import { NarrationInbox } from "./narration-inbox";
-import { NarrationSettingsPanel } from "./narration-settings";
+import { NarrationSettingsPanel, NarrationBatchSettings } from "./narration-settings";
 import { NarrationAssetTransfer } from "./narration-asset-transfer";
 import { NarrationModelPicker, useNarrationModels } from "./narration-model-picker";
 import { narrationChoiceKey, narrationModelOptions } from "@/lib/narration/model-choice";
@@ -71,10 +76,18 @@ export default function NarrationPage() {
     const stage = stages.some((item) => item.id === search.get("stage")) ? search.get("stage")! : "overview";
     const view = search.get("view") === "inbox" ? "inbox" : search.get("view") === "settings" ? "settings" : undefined;
     const tab = stages.find((item) => item.id === stage)!.label;
-    function openStage(label: string) {
+    const [batchSettings, setBatchSettings] = useState(false);
+    const [mobilePane, setMobilePane] = useState<"episodes" | "production">("production");
+    const [railCollapsed, setRailCollapsed] = useState(false);
+    function openStage(label: string, assetId?: string) {
+        setMobilePane("production");
         const next = new URLSearchParams(search);
         next.set("stage", stages.find((item) => item.label === label)?.id || "overview");
         next.delete("view");
+        next.delete("shot");
+        next.delete("assets");
+        if (assetId) next.set("asset", assetId);
+        else next.delete("asset");
         setSearch(next);
     }
     function openView(view: "inbox" | "settings") {
@@ -102,6 +115,23 @@ export default function NarrationPage() {
         refetchInterval: (query) => (query.state.data?.project.status === "running" || (query.state.data?.counts.running || 0) > 0 ? 2500 : 10000),
     });
     const activeEpisode = project.data?.episodes.find((episode) => episode.id === episodeId)?.id || project.data?.episodes[0]?.id;
+    const progressEpisodes = useNarrationEpisodes(project.data && (view || (stage !== "overview" && stage !== "final")) ? project.data.episodes : [], userId);
+    const progressLoaded = progressEpisodes.length > 0 && progressEpisodes.every((q) => q.data && !q.isError);
+    const finished = progressEpisodes.filter((q) => q.data && narrationStageProgress(q.data, "final").state === "done").length;
+    useEffect(() => {
+        if (!activeEpisode || view || !["copy", "studio", "final"].includes(stage)) return;
+        const switchEpisode = (event: KeyboardEvent) => {
+            if (event.defaultPrevented || isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey || document.querySelector('[role="dialog"]') || !["[", "]"].includes(event.key)) return;
+            const episodes = project.data?.episodes || [];
+            const next = episodes[episodes.findIndex((item) => item.id === activeEpisode) + (event.key === "]" ? 1 : -1)];
+            if (!next) return;
+            event.preventDefault();
+            setMobilePane("production");
+            navigate(`/narration/${projectId}/episodes/${next.id}?stage=${stage}`);
+        };
+        window.addEventListener("keydown", switchEpisode);
+        return () => window.removeEventListener("keydown", switchEpisode);
+    }, [activeEpisode, project.data?.episodes, projectId, view, stage, navigate]);
     async function run(operation: () => Promise<unknown>, options?: { throwOnError?: boolean }) {
         if (mutationInProgress.current) {
             if (options?.throwOnError) throw new Error("当前操作尚未完成，请稍后再试。");
@@ -137,9 +167,39 @@ export default function NarrationPage() {
                 <WorkspaceErrorState title="作品读取失败" description={project.error.message || "未能读取作品数据。"} actionLabel="重新读取" onRetry={() => void project.refetch()} />
             </WorkspacePage>
         );
+    const stageContent =
+        currentProject &&
+        (activeEpisode ? (
+            <Episode
+                key={`${userId}:${activeEpisode}`}
+                id={activeEpisode}
+                episodeNumber={(project.data?.episodes.findIndex((item) => item.id === activeEpisode) ?? 0) + 1}
+                project={currentProject}
+                tab={tab}
+                onSettings={() => setBatchSettings(true)}
+                setTab={openStage}
+                railCollapsed={railCollapsed}
+                onToggleRail={() => setRailCollapsed((previous) => !previous)}
+                run={run}
+                busy={busy}
+            />
+        ) : tab === "资产" ? (
+            <NarrationAssets project={currentProject} busy={busy} canGenerate={false} imageModelControl={null} planningControls={<Button onClick={addEpisode}>上传本集 SRT</Button>} />
+        ) : (
+            <WorkspaceState
+                icon="projects"
+                title="上传本集 SRT"
+                description="每一集对应一份字幕文件，文案内容只读显示。"
+                action={
+                    <Button type="primary" onClick={addEpisode}>
+                        上传 SRT
+                    </Button>
+                }
+            />
+        ));
     return (
         <WorkspacePage fluid={!!projectId} scroll={!projectId} className={!projectId ? "studio-collection-page" : undefined}>
-            <div className={`narration-page ${projectId ? "drama-root narration-studio" : ""}`}>
+            <div className={`narration-page ${projectId ? "drama-root drama-studio" : ""}`}>
                 {projectId && (
                     <header className="drama-topbar">
                         <div className="drama-topbar-context">
@@ -155,11 +215,29 @@ export default function NarrationPage() {
                                     </span>
                                 )}
                             </div>
+                            {!!progressEpisodes.length && (
+                                <div className="drama-topbar-progress">
+                                    <span className="drama-meter" aria-label="成片进度">
+                                        <span style={progressFillStyle(progressLoaded ? (100 * finished) / progressEpisodes.length : 0)} />
+                                    </span>
+                                    <span>
+                                        {progressLoaded ? finished : "—"}/{progressEpisodes.length} 集成片
+                                    </span>
+                                    <span>· {progressEpisodes.length} 份 SRT</span>
+                                </div>
+                            )}
                         </div>
                         {projectId && (
                             <nav className="drama-stage-nav" aria-label="制作工序">
                                 {stages.map(({ id, label, icon: Icon }) => (
-                                    <button type="button" className="drama-stage-nav-item" key={id} aria-current={!view && stage === id ? "page" : undefined} disabled={id !== "overview" && !activeEpisode} onClick={() => openStage(label)}>
+                                    <button
+                                        type="button"
+                                        className="drama-stage-nav-item"
+                                        key={id}
+                                        aria-current={!view && stage === id ? "page" : undefined}
+                                        disabled={id !== "overview" && id !== "assets" && !activeEpisode}
+                                        onClick={() => openStage(label)}
+                                    >
                                         <Icon size={14} />
                                         {label}
                                     </button>
@@ -172,7 +250,8 @@ export default function NarrationPage() {
                                 episodeId={activeEpisode}
                                 view={view || (stage as "overview" | "copy" | "assets" | "studio" | "final")}
                                 busy={busy}
-                                onView={openView}
+                                onView={(view) => (view === "settings" ? setBatchSettings(true) : openView(view))}
+                                onOpenFinal={() => openStage("成片")}
                                 onPackage={setAssetDialog}
                                 onStart={start}
                                 onPause={() =>
@@ -202,6 +281,18 @@ export default function NarrationPage() {
                         onDelete={(id) => run(() => api.deleteNarrationProject(id))}
                     />
                 )}
+                {currentProject && batchSettings && (
+                    <NarrationBatchSettings
+                        key={`batch-settings-${currentProject.id}`}
+                        project={currentProject}
+                        onChanged={changed}
+                        onClose={() => setBatchSettings(false)}
+                        onAdvanced={() => {
+                            setBatchSettings(false);
+                            openView("settings");
+                        }}
+                    />
+                )}
                 {currentProject && view === "settings" && <NarrationSettingsPanel key={currentProject.id} project={currentProject} busy={busy} onChanged={changed} />}
                 {project.data && view === "inbox" && (
                     <NarrationInbox
@@ -221,19 +312,40 @@ export default function NarrationPage() {
                         onAdd={addEpisode}
                         onSettings={() => openView("settings")}
                         onInbox={() => openView("inbox")}
+                        onAuditAssets={() => {
+                            setMobilePane("production");
+                            navigate(`/narration/${projectId}?stage=assets&assets=episodes`);
+                        }}
                         onStart={start}
                         onRetry={() => retry("all")}
                         onAskAgent={(text) => useGlobalAgentStore.getState().requestPrefill({ text, target: { canvasId: "", pageContext: { kind: "narration", projectId: project.data!.project.id, view: "overview" } } })}
                     />
                 )}
-                {currentProject && !view && stage !== "overview" && (
-                    <div className={activeEpisode ? "narration-layout" : "narration-content"}>
+                {currentProject && !view && stage === "assets" && stageContent}
+                {currentProject && !view && stage !== "overview" && stage !== "assets" && (
+                    <div className={activeEpisode ? `drama-body is-inspector-hidden${stage === "final" && railCollapsed && mobilePane === "production" ? " is-rail-hidden" : ""}` : "narration-content"} data-mobile-pane={mobilePane}>
+                        {activeEpisode && (
+                            <div className="drama-mobile-tabs">
+                                <SegmentedControl
+                                    block
+                                    size="sm"
+                                    ariaLabel="切换集列表与制作区"
+                                    value={mobilePane}
+                                    onChange={setMobilePane}
+                                    options={[
+                                        { label: `剧集 · ${project.data?.episodes.length}`, value: "episodes" },
+                                        { label: "制作", value: "production" },
+                                    ]}
+                                />
+                            </div>
+                        )}
                         {activeEpisode && (
                             <NarrationEpisodeRail
                                 episodes={project.data?.episodes || []}
                                 project={currentProject}
                                 projectId={projectId!}
                                 activeEpisode={activeEpisode}
+                                onSelectEpisode={() => setMobilePane("production")}
                                 stage={stage}
                                 userId={userId}
                                 busy={busy}
@@ -251,32 +363,7 @@ export default function NarrationPage() {
                                 }}
                             />
                         )}
-                        <section className={`narration-content is-workbench ${stage === "copy" ? "is-copy" : ""}`}>
-                            {activeEpisode ? (
-                                <Episode
-                                    key={`${userId}:${activeEpisode}`}
-                                    id={activeEpisode}
-                                    episodeNumber={(project.data?.episodes.findIndex((item) => item.id === activeEpisode) ?? 0) + 1}
-                                    project={currentProject}
-                                    tab={tab}
-                                    setTab={openStage}
-                                    run={run}
-                                    busy={busy}
-                                    onDelete={() => navigate(`/narration/${projectId}?stage=${stage}`)}
-                                />
-                            ) : (
-                                <WorkspaceState
-                                    icon="projects"
-                                    title="上传本集 SRT"
-                                    description="每一集对应一份字幕文件，文案内容只读显示。"
-                                    action={
-                                        <Button type="primary" onClick={addEpisode}>
-                                            上传 SRT
-                                        </Button>
-                                    }
-                                />
-                            )}
-                        </section>
+                        <main className={`drama-main narration-content is-workbench ${stage === "copy" ? "is-copy" : ""}`}>{stageContent}</main>
                     </div>
                 )}
                 {project.data && (
@@ -387,8 +474,29 @@ export default function NarrationPage() {
 }
 
 type Runner = (operation: () => Promise<unknown>, options?: { throwOnError?: boolean }) => Promise<void>;
-function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete }: { id: string; episodeNumber: number; project: api.NarrationProject; tab: string; setTab: (tab: string) => void; run: Runner; busy: boolean; onDelete: () => void }) {
-    const [assetFocus, setAssetFocus] = useState<string>();
+function Episode({
+    id,
+    episodeNumber,
+    project,
+    tab,
+    setTab,
+    run,
+    busy,
+    onSettings,
+    railCollapsed,
+    onToggleRail,
+}: {
+    id: string;
+    episodeNumber: number;
+    project: api.NarrationProject;
+    tab: string;
+    onSettings: () => void;
+    setTab: (tab: string, assetId?: string) => void;
+    railCollapsed: boolean;
+    onToggleRail: () => void;
+    run: Runner;
+    busy: boolean;
+}) {
     const navigate = useNavigate();
     const { message } = App.useApp();
     const userId = useUserStore((state) => state.user?.id);
@@ -520,18 +628,9 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                     />
                 </label>
             </div>
-            <label>
-                动作与表情
-                <Input.TextArea aria-label="动作与表情" disabled={locked} rows={3} value={shotEdit.action} onChange={(event) => setShotEdit({ ...shotEdit, action: event.target.value })} />
-            </label>
-            <label>
-                起始画面
-                <Input.TextArea aria-label="起始画面" disabled={locked} rows={3} value={shotEdit.imagePrompt} onChange={(event) => setShotEdit({ ...shotEdit, imagePrompt: event.target.value })} />
-            </label>
-            <label>
-                视频提示词
-                <Input.TextArea aria-label="视频提示词" disabled={locked} rows={5} value={shotEdit.videoPrompt} onChange={(event) => setShotEdit({ ...shotEdit, videoPrompt: event.target.value })} />
-            </label>
+            <ShotTextField label="动作与表情" value={shotEdit.action} disabled={locked} rows={3} onChange={(action) => setShotEdit({ ...shotEdit, action })} />
+            <ShotTextField label="起始画面" value={shotEdit.imagePrompt} disabled={locked} rows={3} onChange={(imagePrompt) => setShotEdit({ ...shotEdit, imagePrompt })} />
+            <ShotTextField label="视频提示词" value={shotEdit.videoPrompt} disabled={locked} rows={5} onChange={(videoPrompt) => setShotEdit({ ...shotEdit, videoPrompt })} />
             <label>
                 关联资产
                 <Select aria-label="关联资产" disabled={locked} mode="multiple" value={shotEdit.assetIds} options={data.assets.map((asset) => ({ label: asset.name, value: asset.id }))} onChange={(assetIds) => setShotEdit({ ...shotEdit, assetIds })} />
@@ -551,6 +650,25 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
             </div>
         </div>
     );
+    if (tab === "资产")
+        return (
+            <NarrationAssets
+                project={project}
+                detail={data}
+                busy={busy || narrationAssetEditingBlocked(data)}
+                generationBusy={busy}
+                canGenerate={!paused && !!(modelIds.image || modelIds.characterImage || modelIds.sceneImage || modelIds.propImage)}
+                imageModelControl={(asset) => modelSelect("image", `${asset.kind}Image` as api.NarrationModelKey)}
+                planningControls={
+                    <>
+                        {modelSelect("text")}
+                        <Popconfirm title="从本集 SRT 提取资产？" description="按模型计费，优先匹配已有名称和别名，保留已有设定和参考图。" onConfirm={() => run(() => generate("assets"))}>
+                            <Button disabled={locked || paused || !(modelIds.bibleText || modelIds.text)}>提取资产</Button>
+                        </Popconfirm>
+                    </>
+                }
+            />
+        );
     return (
         <>
             {tab !== "成片" && (
@@ -573,19 +691,19 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                             {data.shots.length} 镜 · {(data.episode.durationMs / 1000).toFixed(1)} 秒
                         </p>
                     </div>
-                    <Popconfirm
-                        title="删除本集？"
-                        onConfirm={() =>
-                            run(async () => {
-                                await api.deleteNarrationEpisode(id);
-                                onDelete();
+                    <Button
+                        size="small"
+                        type="text"
+                        icon={<Brush size={15} />}
+                        disabled={busy}
+                        onClick={() =>
+                            void run(async () => {
+                                navigate(await openNarrationCanvasPath(project, id));
                             })
                         }
                     >
-                        <Button danger type="text" disabled={locked} icon={<Trash2 size={15} />}>
-                            删除本集
-                        </Button>
-                    </Popconfirm>
+                        在画布中精修
+                    </Button>
                 </div>
             )}
             {query.error && <WorkspaceErrorState compact title="本集更新失败" description={query.error.message} actionLabel="重新读取" onRetry={() => void query.refetch()} />}
@@ -655,25 +773,6 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                     shotEditor={shotEditor}
                 />
             )}
-            {tab === "资产" && (
-                <NarrationAssets
-                    initialAssetId={assetFocus}
-                    project={project}
-                    detail={data}
-                    busy={busy || narrationAssetEditingBlocked(data)}
-                    generationBusy={busy}
-                    canGenerate={!paused && !!(modelIds.image || modelIds.characterImage || modelIds.sceneImage || modelIds.propImage)}
-                    imageModelControl={(asset) => modelSelect("image", `${asset.kind}Image` as api.NarrationModelKey)}
-                    planningControls={
-                        <>
-                            {modelSelect("text")}
-                            <Popconfirm title="从本集 SRT 提取资产？" description="按模型计费，优先匹配已有名称和别名，保留已有设定和参考图。" onConfirm={() => run(() => generate("assets"))}>
-                                <Button disabled={locked || paused || !(modelIds.bibleText || modelIds.text)}>提取资产</Button>
-                            </Popconfirm>
-                        </>
-                    }
-                />
-            )}
             {tab === "片场" && (
                 <NarrationStudioView
                     episodeNumber={episodeNumber}
@@ -692,10 +791,7 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                         navigate(path);
                     }}
                     planningControls={planningControls}
-                    onOpenAssets={(assetId) => {
-                        setAssetFocus(assetId);
-                        setTab("资产");
-                    }}
+                    onOpenAssets={(assetId) => setTab("资产", assetId)}
                     onSave={(shot, revision) =>
                         run(
                             () =>
@@ -703,6 +799,24 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
                                     revision,
                                     shots: applyNarrationShotEdit(data.shots, shot, data.cues),
                                 }),
+                            { throwOnError: true },
+                        )
+                    }
+                    onSettings={onSettings}
+                    onBatchGenerate={(shots, revision) =>
+                        run(
+                            async () => {
+                                const failed: string[] = [];
+                                for (const shot of shots) {
+                                    try {
+                                        await generate("video", shot.id, revision);
+                                    } catch (error) {
+                                        failed.push(shot.id + " · " + (error instanceof Error ? error.message : "提交失败"));
+                                    }
+                                }
+                                if (failed.length) throw new Error("已提交 " + (shots.length - failed.length) + " 个镜头。" + failed.join("\n"));
+                                void message.success("已提交 " + shots.length + " 个镜头");
+                            },
                             { throwOnError: true },
                         )
                     }
@@ -727,6 +841,9 @@ function Episode({ id, episodeNumber, project, tab, setTab, run, busy, onDelete 
             {tab === "成片" && data.shots.length > 0 && (
                 <NarrationCut
                     renderHash={data.renderHash}
+                    railCollapsed={railCollapsed}
+                    onToggleRail={onToggleRail}
+                    episodeNumber={episodeNumber}
                     savedFinal={data.final}
                     finalStale={data.finalStale}
                     onPublish={async (resourceId, renderHash, cut, signal) => {

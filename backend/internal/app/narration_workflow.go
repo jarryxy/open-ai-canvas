@@ -48,7 +48,7 @@ func narrationMediaAllowed(p *model.NarrationProject, d *NarrationDetail, kind s
 // Media uploads and trims must not revoke approval of unchanged text.
 func narrationPlanChanged(before, after NarrationState) bool {
 	text := func(state NarrationState) string {
-		assets := append([]narration.Asset(nil), state.Assets...)
+		assets := narration.VisualAssets(state.Assets)
 		shots := append([]narration.Shot(nil), state.Shots...)
 		for i := range assets {
 			assets[i].ResourceID = ""

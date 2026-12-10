@@ -20,7 +20,7 @@ for (const [key, value] of Object.entries({
     IS_REACT_ACT_ENVIRONMENT: true,
 }))
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
-const inspect = mock(async () => ({
+const preview = {
     draftRoot: "/Users/editor/Drafts",
     revision: "checked-v1",
     missingSegments: 0,
@@ -32,7 +32,8 @@ const inspect = mock(async () => ({
     captionCount: 0,
     warnings: ["部分视频缺少实测时长，已按对应生成记录估算"],
     segments: [{ index: 0, title: "镜头 1", durationMs: 2000, sourceDurationMs: 6000, durationEstimated: true, included: true, stale: true, reason: "" }],
-}));
+};
+const inspect = mock(async (_episodeId: string, _options: unknown, _signal?: AbortSignal) => preview);
 const stopObserving = mock(() => {});
 const download = mock((_id: string, _options: unknown, _onError: (message: string) => void) => ({ stopObserving }));
 mock.module("../../src/services/api/narration-jianying", () => ({ previewNarrationJianying: inspect }));
@@ -80,6 +81,71 @@ test("真实面板要求旧版确认，下载复检，并在源版本变化时�
         expect(button("下载剪映草稿 ZIP")).toBeUndefined();
         expect(button("检查导出内容")).toBeDefined();
         expect(stopObserving).toHaveBeenCalled();
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+test("文案导出不能采用短剧的跳过缺段选项，连续点击不重复下载", async () => {
+    inspect.mockClear();
+    download.mockClear();
+    inspect.mockResolvedValueOnce({ ...preview, totalSegments: 2, missingSegments: 1, staleSegments: 0 });
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const button = (text: string) => [...host.querySelectorAll("button")].find((item) => item.textContent?.includes(text))!;
+    try {
+        await act(async () => root.render(<NarrationJianyingPanel input={{ episodeId: "strict", renderHash: "v1" }} title="SRT 分集" onClose={() => {}} />));
+        await act(async () => button("检查导出内容").click());
+        expect(host.textContent).toContain("不能跳过缺段后压缩字幕时间");
+        expect(host.textContent).not.toContain("确认跳过");
+        expect(button("下载剪映草稿 ZIP").disabled).toBe(true);
+        await act(async () => button("下载剪映草稿 ZIP").click());
+        expect(download).not.toHaveBeenCalled();
+        inspect.mockResolvedValueOnce({ ...preview, staleSegments: 0 });
+        await act(async () => button("重新检查").click());
+        await act(async () => {
+            button("下载剪映草稿 ZIP").click();
+            button("下载剪映草稿 ZIP").click();
+        });
+        expect(download).toHaveBeenCalledTimes(1);
+        expect(download.mock.calls[0][1]).not.toHaveProperty("allowIncomplete");
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
+    }
+});
+
+test("切换分集取消旧预检，迟到结果不能成为新分集的下载清单", async () => {
+    inspect.mockClear();
+    let resolve!: (value: typeof preview) => void;
+    inspect.mockImplementationOnce(
+        () =>
+            new Promise((yes) => {
+                resolve = yes;
+            }),
+    );
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const mount = async (episodeId: string) => act(async () => root.render(<NarrationJianyingPanel input={{ episodeId, renderHash: "v1" }} title={episodeId} onClose={() => {}} />));
+    const button = (text: string) => [...host.querySelectorAll("button")].find((item) => item.textContent?.includes(text));
+    try {
+        await mount("first");
+        await act(async () => {
+            button("检查导出内容")!.click();
+            button("检查导出内容")!.click();
+        });
+        expect(inspect).toHaveBeenCalledTimes(1);
+        const signal = inspect.mock.calls[0][2]!;
+        await mount("second");
+        expect(signal.aborted).toBe(true);
+        await act(async () => resolve(preview));
+        expect(button("下载剪映草稿 ZIP")).toBeUndefined();
+        await act(async () => button("检查导出内容")!.click());
+        expect(inspect.mock.calls[1][0]).toBe("second");
+        expect(button("下载剪映草稿 ZIP")).toBeDefined();
     } finally {
         await act(async () => root.unmount());
         host.remove();

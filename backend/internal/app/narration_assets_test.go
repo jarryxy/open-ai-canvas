@@ -1,6 +1,7 @@
 package app
 
 import (
+	"strings"
 	"testing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
@@ -199,5 +200,94 @@ func TestNarrationLegacyAssetsWithSameIDsStayIndependent(t *testing.T) {
 	again, err := s.NarrationAssets("owner", first.Episode.ProjectID)
 	if err != nil || len(again) != 2 {
 		t.Fatalf("migration not idempotent: %+v %v", again, err)
+	}
+}
+
+func TestNarrationCatalogueVoiceKeepsSilentProduction(t *testing.T) {
+	s, db := narrationTestService(t)
+	if err := db.AutoMigrate(&model.VoiceProfile{}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.SaveNarrationProject("owner", "", NarrationProjectRequest{Name: "声音作品"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.MutateNarrationAsset("owner", p.ID, NarrationAssetRequest{Action: "create", Asset: narration.Asset{Kind: "character", Name: "主角", VoiceInstructions: "柔和"}}); err != nil {
+		t.Fatal(err)
+	}
+	assets, err := s.NarrationAssets("owner", p.ID)
+	if err != nil || len(assets) != 1 || assets[0].EpisodeID != "" {
+		t.Fatalf("empty project catalogue: %v %v", assets, err)
+	}
+	a := assets[0].Asset
+	d, err := s.CreateNarrationEpisode("owner", p.ID, NarrationSRTRequest{FileName: "字幕.srt", SRT: narrationTestSRT})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.MutateNarrationAsset("owner", p.ID, NarrationAssetRequest{Action: "link", EpisodeID: d.Episode.ID, SourceProjectID: p.ID, SourceAssetID: a.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	emptyRefs := []string{}
+	shots := []narration.Shot{{ID: "s", StartMs: 0, EndMs: before.Episode.DurationMs, CueIDs: []string{"cue-1"}, AssetIDs: []string{a.ID}, ReferenceAssetIDs: &emptyRefs, Action: "推门", VideoPrompt: "推门"}}
+	before, err = s.PatchNarrationEpisode("owner", d.Episode.ID, NarrationPatch{Revision: before.Episode.Revision, Shots: &shots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := before.NarrationState
+	state.Approved, state.SampleApproved = true, true
+	if err := db.Model(before.Episode).UpdateColumn("state_json", narrationJSON(state)).Error; err != nil {
+		t.Fatal(err)
+	}
+	before, err = s.NarrationEpisode("owner", d.Episode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []model.Resource{{ID: "audio", UserID: "owner", Kind: "audio", MimeType: "audio/wav"}, {ID: "foreign", UserID: "other", Kind: "audio", MimeType: "audio/wav"}, {ID: "picture", UserID: "owner", Kind: "image", MimeType: "image/png"}} {
+		r.Status = model.ResourceStatusReady
+		if err := db.Create(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	set := func(asset narration.Asset, selection NarrationVoiceSelection) error {
+		_, err := s.MutateNarrationAsset("owner", p.ID, NarrationAssetRequest{Action: "voice", Asset: asset, Voice: &selection})
+		return err
+	}
+	for _, id := range []string{"foreign", "picture"} {
+		if set(a, NarrationVoiceSelection{SampleResourceID: id}) == nil {
+			t.Fatalf("accepted %s", id)
+		}
+	}
+	if err := set(a, NarrationVoiceSelection{SampleResourceID: "audio"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.NarrationEpisode("owner", d.Episode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bound := after.Assets[0]
+	if bound.VoiceProfileID == "" || bound.VoiceSampleResourceID != "audio" || after.RenderHash != before.RenderHash || after.Episode.SRT != before.Episode.SRT || after.Episode.Revision != before.Episode.Revision || after.SampleApproved != before.SampleApproved || after.Approved != before.Approved || narrationPlanChanged(before.NarrationState, after.NarrationState) {
+		t.Fatalf("voice changed production or failed to bind: %v", bound)
+	}
+	p.Settings.Models = map[string]model.NarrationModelChoice{"video": {Provider: "system", Model: "video-test", Config: map[string]any{"channelId": "test", "model": "video-test"}}}
+	prepared, err := s.prepareNarrationGeneration("owner", p, after.Episode, after.NarrationState, NarrationGenerationRequest{Kind: "video", TargetID: "s", Provider: "system", Model: "video-test", Config: map[string]any{"channelId": "test", "model": "video-test", "videoSeconds": "4"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prepared.Config["videoGenerateAudio"] != "false" || len(prepared.References) != 0 || strings.Contains(prepared.Prompt, bound.VoiceInstructions) {
+		t.Fatalf("audition sample affected silent video request: %v", prepared)
+	}
+	if set(a, NarrationVoiceSelection{Clear: true}) == nil {
+		t.Fatal("accepted outdated asset revision")
+	}
+	if err := set(bound, NarrationVoiceSelection{Clear: true}); err != nil {
+		t.Fatal(err)
+	}
+	assets, err = s.NarrationAssets("owner", p.ID)
+	if err != nil || assets[0].VoiceSampleResourceID != "" {
+		t.Fatalf("voice not cleared: %v", err)
+	}
+	if err := set(assets[0].Asset, NarrationVoiceSelection{VoiceProfileID: bound.VoiceProfileID}); err != nil {
+		t.Fatal(err)
 	}
 }

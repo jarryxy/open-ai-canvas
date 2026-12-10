@@ -1,3 +1,4 @@
+import { AssetLookList, AssetLookRow } from "@/components/assets/asset-workspace";
 import { useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { App, Button, Input, InputNumber } from "antd";
@@ -117,62 +118,63 @@ export function CastLooks({ projectId, character, looks, restyle, onChanged }: {
     });
     const busy = add.isPending || update.isPending || remove.isPending || generate.isPending || upload.isPending;
     return (
-        <div className="drama-field">
-            <div className="drama-field-label">
-                <span>造型 · 妆造</span>
-                <small>
-                    角色本体即基础造型；额外妆造最多 {MAX_LOOKS} 套（{looks.length}/{MAX_LOOKS}）
-                </small>
-            </div>
-            <div className="drama-looks">
+        <>
+            <AssetLookList count={looks.length}>
                 {looks.map((look) =>
                     editingId === look.id ? (
                         <LookForm projectId={projectId} key={look.id} initial={look} submitting={update.isPending} onCancel={() => setEditingId(undefined)} onSubmit={(value) => update.mutate({ id: look.id, value })} />
                     ) : (
                         <div key={look.id} className="drama-look-item">
-                            <div className="drama-look">
-                                <button type="button" className="drama-look-thumb" disabled={!look.imageResourceId} aria-label={`放大查看${look.lookName || "造型"}的参考图`} onClick={() => setPreviewLook(look)}>
-                                    {look.imageResourceId ? <MediaThumb resourceId={look.imageResourceId} alt={look.lookName || "造型"} /> : <Shirt className="size-4 opacity-40" />}
-                                    {mediaBusy(look.imageStatus) ? <span className="drama-look-busy" aria-label="参考图生成中" /> : null}
-                                    {look.imageStatus === "failed" ? <AlertCircle className="size-3.5 text-[var(--status-error)]" aria-label="参考图生成失败" /> : null}
-                                </button>
-                                <span className="drama-look-body">
-                                    <b className="truncate">{look.lookName || "未命名造型"}</b>
-                                    <small>{chapterLabel(look.lookFromChapter, look.lookToChapter)}</small>
-                                    <small>
-                                        {look.imageStatus === "draft"
-                                            ? "已保存，待生成或上传"
-                                            : look.imageStatus === ""
-                                              ? "还没有造型图，点右侧生成或上传"
-                                              : look.imageStatus === "failed"
-                                                ? "造型图失败，可重试生成"
-                                                : look.locked
-                                                  ? "自定义图已锁定"
-                                                  : look.imagePrompt
-                                                    ? "使用自定义提示词"
-                                                    : "按外观描述生成"}
-                                    </small>
-                                </span>
-                                <span className="drama-look-actions">
-                                    <Button
-                                        size="small"
-                                        type="primary"
-                                        icon={<Play className="size-3.5" />}
-                                        loading={generate.isPending && generate.variables?.id === look.id}
-                                        disabled={busy || mediaBusy(look.imageStatus) || character.imageStatus !== "ready" || !character.imageResourceId}
-                                        title={!character.imageResourceId || character.imageStatus !== "ready" ? "请先生成或上传角色本体参考图，造型图需要以它为底图" : look.imageResourceId ? "按已保存提示词重新生成造型图" : "生成这套造型的参考图"}
-                                        aria-label={`${look.imageResourceId ? "重新生成" : "生成"}造型图 ${look.lookName || ""}`}
-                                        onClick={() => {
-                                            if (look.locked) modal.confirm({ title: "重新生成造型图？", content: "将解锁当前自定义图，并按已保存的提示词生成新图。", okText: "解锁并生成", cancelText: "取消", onOk: () => generate.mutateAsync(look) });
-                                            else generate.mutate(look);
-                                        }}
-                                    >
-                                        {look.imageResourceId ? "重新生成" : "生成造型图"}
-                                    </Button>
-                                    <Button size="small" type="text" icon={<Pencil className="size-3.5" />} aria-label={`编辑造型 ${look.lookName}`} disabled={busy || mediaBusy(look.imageStatus)} onClick={() => setEditingId(look.id)} />
-                                    <Button size="small" type="text" icon={<Trash2 className="size-3.5" />} aria-label={`删除造型 ${look.lookName}`} disabled={busy} onClick={() => remove.mutate(look.id)} />
-                                </span>
-                            </div>
+                            <AssetLookRow
+                                name={look.lookName || "未命名造型"}
+                                media={
+                                    <button type="button" className="drama-look-thumb" disabled={!look.imageResourceId} aria-label={`放大查看${look.lookName || "造型"}的参考图`} onClick={() => setPreviewLook(look)}>
+                                        {look.imageResourceId ? <MediaThumb resourceId={look.imageResourceId} alt={look.lookName || "造型"} /> : <Shirt className="size-4 opacity-40" />}
+                                        {mediaBusy(look.imageStatus) ? <span className="drama-look-busy" aria-label="参考图生成中" /> : null}
+                                        {look.imageStatus === "failed" ? <AlertCircle className="size-3.5 text-[var(--status-error)]" aria-label="参考图生成失败" /> : null}
+                                    </button>
+                                }
+                                detail={
+                                    <>
+                                        {" "}
+                                        <small>{chapterLabel(look.lookFromChapter, look.lookToChapter)}</small>
+                                        <small>
+                                            {look.imageStatus === "draft"
+                                                ? "已保存，待生成或上传"
+                                                : look.imageStatus === ""
+                                                  ? "还没有造型图，点右侧生成或上传"
+                                                  : look.imageStatus === "failed"
+                                                    ? "造型图失败，可重试生成"
+                                                    : look.locked
+                                                      ? "自定义图已锁定"
+                                                      : look.imagePrompt
+                                                        ? "使用自定义提示词"
+                                                        : "按外观描述生成"}
+                                        </small>
+                                    </>
+                                }
+                                actions={
+                                    <>
+                                        <Button
+                                            size="small"
+                                            type="primary"
+                                            icon={<Play className="size-3.5" />}
+                                            loading={generate.isPending && generate.variables?.id === look.id}
+                                            disabled={busy || mediaBusy(look.imageStatus) || character.imageStatus !== "ready" || !character.imageResourceId}
+                                            title={!character.imageResourceId || character.imageStatus !== "ready" ? "请先生成或上传角色本体参考图，造型图需要以它为底图" : look.imageResourceId ? "按已保存提示词重新生成造型图" : "生成这套造型的参考图"}
+                                            aria-label={`${look.imageResourceId ? "重新生成" : "生成"}造型图 ${look.lookName || ""}`}
+                                            onClick={() => {
+                                                if (look.locked) modal.confirm({ title: "重新生成造型图？", content: "将解锁当前自定义图，并按已保存的提示词生成新图。", okText: "解锁并生成", cancelText: "取消", onOk: () => generate.mutateAsync(look) });
+                                                else generate.mutate(look);
+                                            }}
+                                        >
+                                            {look.imageResourceId ? "重新生成" : "生成造型图"}
+                                        </Button>
+                                        <Button size="small" type="text" icon={<Pencil className="size-3.5" />} aria-label={`编辑造型 ${look.lookName}`} disabled={busy || mediaBusy(look.imageStatus)} onClick={() => setEditingId(look.id)} />
+                                        <Button size="small" type="text" icon={<Trash2 className="size-3.5" />} aria-label={`删除造型 ${look.lookName}`} disabled={busy} onClick={() => remove.mutate(look.id)} />
+                                    </>
+                                }
+                            />
                             <div className="drama-look-form-actions">
                                 <Button size="small" icon={<Library className="size-3.5" />} disabled={busy || mediaBusy(look.imageStatus)} onClick={() => setLibraryLook(look)}>
                                     素材库
@@ -199,7 +201,7 @@ export function CastLooks({ projectId, character, looks, restyle, onChanged }: {
                         添加造型
                     </Button>
                 ) : null}
-            </div>
+            </AssetLookList>
             <input
                 ref={fileRef}
                 type="file"
@@ -229,6 +231,6 @@ export function CastLooks({ projectId, character, looks, restyle, onChanged }: {
                     }}
                 />
             ) : null}
-        </div>
+        </>
     );
 }

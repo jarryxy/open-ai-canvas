@@ -65,7 +65,11 @@ func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 		if err := narrationBind(c, &req); err != nil {
 			return nil, err
 		}
-		return svc.MutateNarrationAsset(u, c.Param("projectId"), req)
+		detail, err := svc.MutateNarrationAsset(u, c.Param("projectId"), req)
+		if err == nil && req.EpisodeID == "" {
+			return svc.NarrationAssets(u, c.Param("projectId"))
+		}
+		return detail, err
 	}))
 	r.POST("/episodes/:episodeId/workflow", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationWorkflowAction

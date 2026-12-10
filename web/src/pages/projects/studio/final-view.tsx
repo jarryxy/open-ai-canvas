@@ -1,7 +1,8 @@
+import { CutTransport, CutPanelTabs } from "@/components/production/cut-controls";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { App, Button, Input, InputNumber } from "antd";
 import { createStore, useStore } from "zustand";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCheck, ChevronRight, FileVideo, Film, PanelLeftClose, PanelLeftOpen, Pause, Play, Plus, Ratio, SkipBack, SkipForward, StepBack, StepForward, Upload } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, CheckCheck, ChevronRight, FileVideo, Film, PanelLeftClose, PanelLeftOpen, Plus, Ratio, Upload } from "lucide-react";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { canSplitClip, clipOffsetAt, CUT_FPS, cutFramingAt, cutLayout, cutTimecode, MIN_CUT_MS, ORIGINAL_FRAMING, sourceAt, wholeClip, type CutEdit, type CutFraming } from "@/lib/drama/episode-cut";
@@ -482,20 +483,23 @@ export function FinalView({
                                 />
                             )}
                             {!reviewing && (
-                                <div className="cut-transport">
-                                    <span className="cut-time cut-timecode" title={`时：分：秒：帧，每秒 ${CUT_FPS} 帧`}>
-                                        {cutTimecode(position)}
-                                        <span> / {cutTimecode(duration)}</span>
-                                        <small>{CUT_FPS} fps</small>
-                                    </span>
-                                    <div>
-                                        <Button size="small" type="text" aria-label="上一片段" disabled={!active || disabled} icon={<SkipBack />} onClick={() => seek(layout[Math.max(0, index - 1)].start)} />
-                                        <Button size="small" type="text" aria-label="上一帧" title="上一帧（←）" disabled={!position || disabled} icon={<StepBack />} onClick={() => stepFrame(-1)} />
-                                        <Button size="small" aria-label={playing ? "暂停预览" : "播放剪辑"} disabled={!duration || disabled} icon={playing ? <Pause /> : <Play />} onClick={togglePlayback} />
-                                        <Button size="small" type="text" aria-label="下一帧" title="下一帧（→）" disabled={position >= duration || disabled} icon={<StepForward />} onClick={() => stepFrame(1)} />
-                                        <Button size="small" type="text" aria-label="下一片段" disabled={!layout[index + 1] || disabled} icon={<SkipForward />} onClick={() => seek(layout[index + 1].start)} />
-                                    </div>
-                                </div>
+                                <CutTransport
+                                    className="cut-transport"
+                                    timeFirst
+                                    playing={playing}
+                                    previous={{ label: "上一片段", disabled: !active || disabled, onClick: () => seek(layout[Math.max(0, index - 1)].start) }}
+                                    back={{ label: "上一帧", disabled: !position || disabled, onClick: () => stepFrame(-1) }}
+                                    play={{ label: playing ? "暂停预览" : "播放剪辑", disabled: !duration || disabled, onClick: togglePlayback }}
+                                    forward={{ label: "下一帧", disabled: position >= duration || disabled, onClick: () => stepFrame(1) }}
+                                    next={{ label: "下一片段", disabled: !layout[index + 1] || disabled, onClick: () => seek(layout[index + 1].start) }}
+                                    time={
+                                        <span className="cut-time cut-timecode" title={`时：分：秒：帧，每秒 ${CUT_FPS} 帧`}>
+                                            {cutTimecode(position)}
+                                            <span> / {cutTimecode(duration)}</span>
+                                            <small>{CUT_FPS} fps</small>
+                                        </span>
+                                    }
+                                />
                             )}
                         </section>
                         {reviewing && (episode.synopsis || episode.finalStale || sampleReview) && (
@@ -519,8 +523,12 @@ export function FinalView({
                         )}
                         {!reviewing && (
                             <aside className="cut-inspector">
-                                <div className="cut-panel-tabs" aria-label="剪辑面板">
-                                    {(
+                                <CutPanelTabs
+                                    className="cut-panel-tabs"
+                                    label="剪辑面板"
+                                    value={panel}
+                                    onChange={(value) => (value === "captions" ? openCaptions(position, cue?.id) : setPanel(value))}
+                                    items={(
                                         [
                                             ["picture", "画面"],
                                             ["clip", "精剪"],
@@ -529,12 +537,8 @@ export function FinalView({
                                             ["overlay", "画中画"],
                                             ["assets", "素材"],
                                         ] as const
-                                    ).map(([value, label]) => (
-                                        <button key={value} type="button" aria-pressed={panel === value} onClick={() => (value === "captions" ? openCaptions(position, cue?.id) : setPanel(value))}>
-                                            {label}
-                                        </button>
-                                    ))}
-                                </div>
+                                    ).map(([id, label]) => ({ id, label }))}
+                                />
                                 {panel === "picture" && selected ? (
                                     <CutPictureTools
                                         clip={selected}
@@ -759,14 +763,16 @@ export function FinalView({
                     />
                 )}
                 {!reviewing && duration > 0 && (
-                    <div className="cut-mobile-dock" role="group" aria-label="剪辑区视图">
-                        <button type="button" aria-pressed={dock === "timeline"} onClick={() => setDock("timeline")}>
-                            时间线
-                        </button>
-                        <button type="button" aria-pressed={dock === "properties"} onClick={() => setDock("properties")}>
-                            属性
-                        </button>
-                    </div>
+                    <CutPanelTabs
+                        className="cut-mobile-dock"
+                        label="剪辑区视图"
+                        value={dock}
+                        onChange={setDock}
+                        items={[
+                            { id: "timeline", label: "时间线" },
+                            { id: "properties", label: "属性" },
+                        ]}
+                    />
                 )}
                 {!reviewing && duration > 0 && (
                     <CutTimeline

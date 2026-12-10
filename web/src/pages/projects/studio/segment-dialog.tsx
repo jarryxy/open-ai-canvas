@@ -1,8 +1,11 @@
+import { SegmentNavigation } from "@/components/production/storyboard-card";
+import { ShotSelectFields, ShotTextField as FieldText } from "@/components/production/script-controls";
+export { ShotTextField as FieldText } from "@/components/production/script-controls";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { App, Button, Dropdown, Input, InputNumber, Popover, Select } from "antd";
+import { App, Button, Dropdown, Input, InputNumber, Popover } from "antd";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
-import { AlertTriangle, Box, Brush, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Film, Info, Loader2, MessageCircle, Pencil, Play, Plus, RotateCcw, Trash2, X, PenLine } from "lucide-react";
+import { AlertTriangle, Box, Brush, Check, ChevronDown, Copy, Film, Info, Loader2, MessageCircle, Pencil, Play, Plus, RotateCcw, Trash2, PenLine } from "lucide-react";
 
 import { AppModal } from "@/components/ui/product/app-modal";
 import { TRANSITION_LABEL } from "@/lib/drama/storyboard";
@@ -17,15 +20,12 @@ import { useEffectiveConfig } from "@/stores/use-config-store";
 import { useUserStore } from "@/stores/use-user-store";
 import { dramaSegmentQuoteMissing, dramaSegmentVideoRequirements, dramaVideoOptionFor, SEGMENT_NO_QUOTE_HINT } from "./segment-quote";
 
-import { CAST_KIND_LABEL, formatCredits, mediaBusy, MediaThumb } from "../drama-shared";
+import { formatCredits, mediaBusy, MediaThumb } from "../drama-shared";
 import { promptReady, secondsLabel, segmentCutDurationLabel, SegmentStatus, SegmentVideo, videoWaitLabel } from "./segment-parts";
 import { DramaTakeList, shortModelName } from "./take-list";
 import { CanvasResourceMentionTextarea } from "@/components/canvas/canvas-resource-mention-textarea";
 import { buildDramaPromptReferences, DRAMA_ASSET_KIND_LABEL, DRAMA_IMAGE_REFERENCE_TOKEN } from "@/lib/drama/asset-references";
 import "./asset-kind.css";
-
-const SHOT_SIZES = ["特写", "近景", "中景", "全景", "远景"];
-const CAMERAS = ["固定", "推", "拉", "摇", "横移", "跟", "环绕", "升降", "手持"];
 
 const PROMPT_NOTICE: Record<DramaSegment["promptStatus"], string> = {
     none: "还没有撰写本段视频提示词",
@@ -175,13 +175,13 @@ export function SegmentDialog({
                                     精修镜头 <ChevronDown className="size-3.5" />
                                 </Button>
                             </Dropdown>
-                            <Tooltip title="上一段">
-                                <Button icon={<ChevronLeft className="size-4" />} aria-label="上一段" disabled={position <= 0} onClick={() => onNavigate(segments[position - 1].index)} />
-                            </Tooltip>
-                            <Tooltip title="下一段">
-                                <Button icon={<ChevronRight className="size-4" />} aria-label="下一段" disabled={position >= segments.length - 1} onClick={() => onNavigate(segments[position + 1].index)} />
-                            </Tooltip>
-                            <Button type="text" icon={<X className="size-4" />} aria-label="关闭" onClick={onClose} />
+                            <SegmentNavigation
+                                previousDisabled={position <= 0}
+                                nextDisabled={position >= segments.length - 1}
+                                onPrevious={() => onNavigate(segments[position - 1].index)}
+                                onNext={() => onNavigate(segments[position + 1].index)}
+                                onClose={onClose}
+                            />
                         </div>
                     </header>
                     <div className="drama-sdx-body">
@@ -952,33 +952,16 @@ export function ShotEditor({ shot, onPatch }: { shot: DramaShot; onPatch: (patch
                     />
                 </label>
             </div>
-            <div className="drama-sd-row is-three">
-                <label className="drama-sd-field">
-                    <span className="drama-sd-label">
-                        <span>景别</span>
-                    </span>
-                    <Select className="w-full" value={shot.shotSize || undefined} placeholder="自动" aria-label="景别" options={SHOT_SIZES.map((value) => ({ value, label: value }))} onChange={(value) => onPatch({ shotSize: value })} />
-                </label>
-                <label className="drama-sd-field">
-                    <span className="drama-sd-label">
-                        <span>运镜</span>
-                    </span>
-                    <Select className="w-full" value={shot.camera || undefined} placeholder="自动" aria-label="运镜" options={CAMERAS.map((value) => ({ value, label: value }))} onChange={(value) => onPatch({ camera: value })} />
-                </label>
-                <label className="drama-sd-field">
-                    <span className="drama-sd-label">
-                        <span>转场</span>
-                    </span>
-                    <Select
-                        className="w-full"
-                        value={(shot.transition || "cut") as DramaTransition}
-                        aria-label="转场"
-                        options={(Object.keys(TRANSITION_LABEL) as DramaTransition[]).map((value) => ({ value, label: TRANSITION_LABEL[value] }))}
-                        disabled={shot.position === 0}
-                        onChange={(value) => onPatch({ transition: value })}
-                    />
-                </label>
-            </div>
+            <ShotSelectFields
+                shotSize={shot.shotSize}
+                camera={shot.camera}
+                transition={(shot.transition || "cut") as DramaTransition}
+                transitions={(Object.keys(TRANSITION_LABEL) as DramaTransition[]).map((value) => ({ value, label: TRANSITION_LABEL[value] }))}
+                transitionDisabled={shot.position === 0}
+                onShotSize={(shotSize) => onPatch({ shotSize })}
+                onCamera={(camera) => onPatch({ camera })}
+                onTransition={(transition) => onPatch({ transition })}
+            />
             <FieldText label="动作" value={shot.action} rows={2} onSave={(value) => onPatch({ action: value })} />
             <FieldText label="起幅画面" value={shot.imagePrompt} rows={2} onSave={(value) => onPatch({ imagePrompt: value })} />
             {shot.sourceQuote ? (
@@ -990,27 +973,5 @@ export function ShotEditor({ shot, onPatch }: { shot: DramaShot; onPatch: (patch
                 </div>
             ) : null}
         </div>
-    );
-}
-
-export function FieldText({ label, value, placeholder, rows = 1, onSave }: { label: string; value: string; placeholder?: string; rows?: number; onSave: (value: string) => void }) {
-    const [draft, setDraft] = useState(value);
-    useEffect(() => setDraft(value), [value]);
-    return (
-        <label className="drama-sd-field">
-            <span className="drama-sd-label">
-                <span>{label}</span>
-                {draft !== value ? <small className="is-dirty">未保存</small> : null}
-            </span>
-            <Input.TextArea
-                value={draft}
-                placeholder={placeholder}
-                autoSize={{ minRows: rows, maxRows: 5 }}
-                onChange={(event) => setDraft(event.target.value)}
-                onBlur={() => {
-                    if (draft.trim() !== value.trim()) onSave(draft);
-                }}
-            />
-        </label>
     );
 }

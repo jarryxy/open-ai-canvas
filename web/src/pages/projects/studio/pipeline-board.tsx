@@ -1,3 +1,4 @@
+import { PipelineTableHead, previewBoxStyle } from "@/components/production/board-layout";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { App, Button, Dropdown, Input, InputNumber, Select } from "antd";
@@ -20,7 +21,7 @@ import {
     type DramaShotPatch,
     type DramaTransition,
 } from "@/services/api/drama";
-import { aspectRatioValue, mediaBusy } from "../drama-shared";
+import { mediaBusy } from "../drama-shared";
 import { PipelineReferenceModal, ReferencePool } from "./pipeline-references";
 import { SegmentPrompt, SegmentToolbar } from "./segment-dialog";
 import { useStudioSegmentFocus } from "./segment-focus";
@@ -52,15 +53,6 @@ function filterState(segment: DramaSegment): keyof typeof states {
 }
 function shotNumber(shot: DramaShot) {
     return shot.sourceNumber || String(shot.position + 1).padStart(2, "0");
-}
-function previewBoxStyle(aspectRatio: string) {
-    const [w, h] = aspectRatio.split(":").map(Number);
-    const portrait = w > 0 && h > 0 && h > w;
-    const square = w > 0 && h > 0 && w === h;
-    return {
-        aspectRatio: aspectRatioValue(aspectRatio),
-        width: portrait ? "50px" : square ? "64px" : "96px",
-    };
 }
 
 function TakePreview({ segment, episodeId, projectId, aspectRatio }: { segment: DramaSegment; episodeId: string; projectId: string; aspectRatio: string }) {
@@ -491,14 +483,7 @@ export function PipelineBoard({
                 </Button>
             </div>
             <div className="drama-sheet-list">
-                <div className="drama-sheet-head">
-                    <span>镜号 / 时长</span>
-                    <span>视频预览</span>
-                    <span>参考资产</span>
-                    <span>视频提示词</span>
-                    <span>动作与对白</span>
-                    <span>操作</span>
-                </div>
+                <PipelineTableHead />
                 {visible.map((segment) => (
                     <PipelineRow
                         key={segment.id}

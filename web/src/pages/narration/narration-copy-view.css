@@ -321,7 +321,6 @@
 }
 .narration-copy-frame-list li {
     padding: 6px 8px;
-    border-inline-start: 2px solid var(--border);
     margin-block-end: 6px;
 }
 .narration-copy-frame-list p {

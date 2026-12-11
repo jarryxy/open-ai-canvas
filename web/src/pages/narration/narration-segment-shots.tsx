@@ -31,13 +31,14 @@ export function NarrationSegmentShots({
             return;
         }
         const frames = shot.frames.map((item) => (item.id === frame.id ? { ...item, [key]: value } : item));
-        onChange({ ...shot, frames, action: frames.map((item) => item.action).join("；") });
+        const { shotSize, camera, transition, imagePrompt } = frames[0];
+        onChange({ ...shot, frames, shotSize, camera, transition, imagePrompt, action: frames.map((item) => item.action).join("；") });
     }
     return (
         <section className="drama-sdx-section" aria-label="本段镜头">
             <div className="drama-sdx-section-head">
                 <strong>本段镜头</strong>
-                <small>调整字幕关联和切点会保留原 SRT。修改分镜后，请重新撰写或手动更新视频提示词正文。</small>
+                <small>使用上方「让 AI 按要求修改」可联动更新镜头和正文。手动调整分镜后请核对正文，原 SRT 保持不变。</small>
             </div>
             <ol className="drama-sdx-shots">
                 {narrationFrames(shot).map((frame, index) => {

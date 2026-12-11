@@ -7,7 +7,9 @@ description: 信封、错误码与 OpenAPI
 
 ## 文案解说
 
-- `POST /api/narration/episodes/:episodeId/prompt-rewrite-prepare` 传入 `revision`、`expectedStateHash`、`targetId`。服务端核对归属、分集版本、内容摘要及目标段，返回 `prompt` 与 `thinkingLevel`。上下文沿用作品的提示词技能和分镜要求，提供当前段字幕、相关视觉资产、前段收势和后段起幅。此请求不创建生成任务、不计费、不保存修改。片场随后用当前候选底稿和实发参考图清单发起一次文本任务，采用时仍需通过保存校验。
+- `POST /api/narration/episodes/:episodeId/prompt-rewrite-prepare` 传入 `revision`、`expectedStateHash`、`targetId`、`rewriteMode`。片场默认传 `smart`（智能联动），另有 `redesign`（重新设计本段镜头）和 `prompt`（仅修改正文，省略时使用）。服务端核对归属、分集版本、内容摘要及目标段，返回 `prompt` 与 `thinkingLevel`。上下文沿用作品技能和分镜要求，提供字幕、可用资产及只读的前后段接戏信息。片场以当前底稿或上一版候选发起一次文本任务。
+- `POST /api/narration/episodes/:episodeId/prompt-rewrite-preview` 传入 `revision`、`expectedStateHash` 和 `rewrite`。其中 `targetId`、`mode` 和 `candidate` 必填，`video` 与 `referenceIds` 用于核对模型限制及图号。仅改提示词时传纯正文，其他模式传序列化的 JSON 字符串，顶层仅有 `videoPrompt` 与 `frames`。每镜提供段内相对毫秒 `startMs/endMs`、`shotSize`、`camera`、`transition`、`imagePrompt`、`action`、`movement` 和 `assetIds`。服务端校验连续覆盖、资产与出镜人物身份，计算绝对时码和字幕交集，返回规范化的目标段。准备、预览均不创建生成任务或写入分集。
+- 采用时将同一份预览请求发给 `PATCH /api/narration/episodes/:episodeId`，不能混入其他编辑字段。服务端重新校验候选并一次保存，版本或摘要冲突时返回 409。仅更新目标段的拍摄内容，保留原视频、素材入点与版本，内容变化时标记 `assetsStale`。采用不触发视频生成或画布同步。
 - 拆镜任务的 `videoPrompt` 留空，`assets` 可只返回本次新增的造型。视频生成的动作、景别、运镜和发言分工以已保存的 `videoPrompt` 为准。系统补充静音与画面限制、视觉设定、采用时长、已有段内切点和实发参考说明，不重复发送旧动作、旧机位或原始分镜 JSON。
 
 手动调整分镜对应字幕沿用分集 PATCH：提交完整 `shots`（包含受影响的相邻段及 `frames`），携带 `revision`、`expectedStateHash`，更新 `cueIds/startMs/endMs`。服务端继续校验归属、版本、字幕引用与时间交集、整集连续覆盖及段内覆盖，不修改原 SRT。仅改变 `cueIds` 也会将保留的当前视频标记为 `assetsStale`；时间或段内镜头变化同样使受影响视频过期。修改后按现有流程重新审阅及放行。

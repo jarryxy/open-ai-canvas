@@ -101,8 +101,14 @@ export const deleteNarrationProject = (id: string) => http.delete(projectPath(id
 export const createNarrationEpisode = (id: string, input: { title: string; fileName: string; srt: string; anchorEpisodeId?: string; position?: "before" | "after" }) => http.post<NarrationDetail>(`${projectPath(id)}/episodes`, input);
 export const getNarrationEpisode = (id: string, signal?: AbortSignal) => http.get<NarrationDetail>(episodePath(id), { signal });
 export const saveNarrationFinal = (id: string, input: NarrationFinalInput, signal?: AbortSignal) => http.post<NarrationDetail>(`${episodePath(id)}/final`, input, { signal });
-export const updateNarrationEpisode = (id: string, input: { revision: number; expectedStateHash?: string; voiceSamples?: Record<string, string>; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> }) =>
-    http.patch<NarrationDetail>(episodePath(id), input);
+export type NarrationRewriteMode = "prompt" | "smart" | "redesign";
+export type NarrationRewrite = { mode: NarrationRewriteMode; targetId: string; candidate: string; video?: NarrationModelChoice; referenceIds: string[] };
+export type NarrationRewritePatch = { revision: number; expectedStateHash: string; rewrite: NarrationRewrite };
+export const previewNarrationRewrite = (id: string, input: NarrationRewritePatch, signal: AbortSignal) => http.post<NarrationShot>(`${episodePath(id)}/prompt-rewrite-preview`, input, { signal });
+export const updateNarrationEpisode = (
+    id: string,
+    input: NarrationRewritePatch | { revision: number; expectedStateHash?: string; voiceSamples?: Record<string, string>; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> },
+) => http.patch<NarrationDetail>(episodePath(id), input);
 export const actNarrationEpisode = (id: string, input: { revision: number; expectedStateHash: string; action: "approve" | "generate-media" | "approve-sample" }) => http.post<NarrationDetail>(`${episodePath(id)}/workflow`, input);
 export const replaceNarrationSrt = (id: string, input: { revision: number; fileName: string; srt: string }) => http.post<NarrationDetail>(`${episodePath(id)}/srt`, input);
 export const deleteNarrationEpisode = (id: string) => http.delete(episodePath(id));
@@ -122,7 +128,7 @@ export type NarrationGenerationInput = {
 };
 export type NarrationVideoPreparation = { header?: string; prompt: string; mode: string; config: Record<string, unknown>; choice: NarrationModelChoice; references: { id: string; name?: string; storageKey: string; role?: string }[] };
 export const prepareNarrationVideo = (id: string, input: Omit<NarrationGenerationInput, "idempotencyKey">, signal?: AbortSignal) => http.post<NarrationVideoPreparation>(`${episodePath(id)}/video-prepare`, input, { signal });
-export const prepareNarrationPromptRewrite = (id: string, input: { revision: number; expectedStateHash: string; targetId: string }, signal?: AbortSignal) =>
+export const prepareNarrationPromptRewrite = (id: string, input: { revision: number; expectedStateHash: string; targetId: string; rewriteMode?: NarrationRewriteMode }, signal?: AbortSignal) =>
     http.post<{ prompt: string; thinkingLevel: ThinkingRequest }>(`${episodePath(id)}/prompt-rewrite-prepare`, input, { signal });
 export const restoreNarrationVideo = (id: string, input: { revision: number; expectedStateHash: string; targetId: string; takeId: string }) => http.post<NarrationDetail>(`${episodePath(id)}/video-restore`, input);
 export const generateNarrationTask = (id: string, input: NarrationGenerationInput) => http.post<GenerationTask>(`${episodePath(id)}/tasks`, input);

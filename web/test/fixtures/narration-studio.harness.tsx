@@ -373,9 +373,79 @@ test("精修菜单分发真实目标，空视频不显示入片时长，保存�
     expect(dom.document.querySelector('[aria-label="镜头 2 动作"]')).not.toBeNull();
 });
 
+test("片场将一镜改为三镜，只在确认后提交一次预览过的整段候选", async () => {
+    const service = await import("../../src/services/narration-prompt-rewrite");
+    const frames = ["推门", "停住", "抬眼"].map((action, i) => ({ id: "frame-" + i, startMs: i * 900, endMs: (i + 1) * 900, cueIds: ["c"], assetIds: ["room"], action, imagePrompt: "门口", camera: "固定", shotSize: "近景", videoPrompt: "停稳" }));
+    const shot = { ...detail.shots[0], frames, action: "推门；停住；抬眼", videoPrompt: "开门后直接切到反应。", assetsStale: true };
+    const patch = { revision: 1, expectedStateHash: detail.stateHash, rewrite: { mode: "smart" as const, targetId: "s", candidate: JSON.stringify({ frames, videoPrompt: shot.videoPrompt }), referenceIds: ["room"] } };
+    const rewrite = spyOn(service, "rewriteNarrationPrompt").mockResolvedValue({ shot, patch });
+    const saves: unknown[][] = [];
+    function Scene() {
+        const [episode, setEpisode] = useState(detail);
+        return (
+            <Studio
+                detail={episode}
+                busy={false}
+                aspectRatio="9:16"
+                canGenerate
+                defaultVideoModel={{ provider: "system", model: "video-test" }}
+                promptModel={{ provider: "system", model: "text-test" }}
+                onSave={async (...args) => {
+                    saves.push(args);
+                    setEpisode({ ...detail, episode: { ...detail.episode, revision: 2 }, stateHash: "adopted", shots: [shot] });
+                }}
+                onSaveSegments={async () => {}}
+                onGenerate={async () => {
+                    throw new Error("不应调用视频生成");
+                }}
+                onUpload={async () => {}}
+                onRestore={async () => {}}
+                onOpenCanvas={async () => {}}
+            />
+        );
+    }
+    try {
+        await act(async () =>
+            root.render(
+                <MemoryRouter>
+                    <QueryClientProvider client={client}>
+                        <App>
+                            <Scene />
+                        </App>
+                    </QueryClientProvider>
+                </MemoryRouter>,
+            ),
+        );
+        await click("办公室");
+        await flush();
+        const textarea = dom.document.querySelector('[aria-label="提示词修改要求"]')!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "本段分三镜，直接切到反应");
+            textarea.dispatchEvent(new dom.Event("input", { bubbles: true }));
+        });
+        await click("生成修改候选");
+        expect(rewrite).toHaveBeenCalledTimes(1);
+        expect(saves).toHaveLength(0);
+        expect(dom.document.querySelectorAll(".drama-sdx-shot")).toHaveLength(1);
+        expect(dom.document.querySelector('[aria-label="本段镜头修改对比"]')?.textContent).toContain("3 镜");
+        await click("采用全部修改");
+        expect(saves).toEqual([[shot, 1, patch]]);
+        expect(dom.document.querySelectorAll(".drama-sdx-shot")).toHaveLength(3);
+        expect(dom.document.querySelector('[aria-label="本段镜头"]')?.textContent).toContain("抬眼");
+        expect(dom.document.querySelector('[aria-label="AI 修改候选"]')).toBeNull();
+        expect(rewrite).toHaveBeenCalledTimes(1);
+    } finally {
+        await act(async () => root.render(<></>));
+        rewrite.mockRestore();
+    }
+});
+
 test("AI 候选生成不自动保存，采用失败保留候选，源内容变化阻止采用", async () => {
     const service = await import("../../src/services/narration-prompt-rewrite");
-    const rewrite = spyOn(service, "rewriteNarrationPrompt").mockResolvedValue("新的候选提示词");
+    const frame = { id: "f", cueIds: ["c"], assetIds: ["room"], action: "推门", imagePrompt: "门口", camera: "固定", shotSize: "中景", videoPrompt: "手扶门框", startMs: 0, endMs: 900 };
+    const linked = { ...detail.shots[0], frames: [frame, { ...frame, id: "g", startMs: 900, endMs: 2700, action: "抬眼", shotSize: "特写" }], videoPrompt: "新的候选提示词" };
+    const patch = { revision: 1, expectedStateHash: "state-1", rewrite: { mode: "smart" as const, targetId: "s", candidate: "分镜及正文", referenceIds: [] } };
+    const rewrite = spyOn(service, "rewriteNarrationPrompt").mockResolvedValue({ shot: linked, patch });
     const { NarrationPromptRewrite } = await import("../../src/pages/narration/narration-prompt-rewrite");
     let applied = 0;
     const prepared = { header: "设定", prompt: "设定\n\n推进", mode: "video", config: {}, choice: {}, references: [] };
@@ -387,8 +457,9 @@ test("AI 候选生成不自动保存，采用失败保留候选，源内容变�
                     shot={shot}
                     prepared={prepared}
                     model={{ model: "text" }}
-                    disabled={false}
-                    onApply={async () => {
+                    applyDisabled={false}
+                    onApply={async (candidate) => {
+                        expect(candidate).toEqual({ shot: linked, patch });
                         applied++;
                         throw new Error("候选保存失败");
                     }}
@@ -406,16 +477,27 @@ test("AI 候选生成不自动保存，采用失败保留候选，源内容变�
         await flush();
         await click("生成修改候选");
         expect(rewrite).toHaveBeenCalledTimes(1);
+        expect(rewrite.mock.calls[0][0].mode).toBe("smart");
+        const diff = dom.document.querySelector('[aria-label="本段镜头修改对比"]')?.textContent;
+        for (const value of ["1 镜", "2 镜", "0.9 秒", "2.7 秒", "固定", "办公室", "抬眼", "新增"]) expect(diff).toContain(value);
+        await click("按新要求继续修改");
+        expect(rewrite.mock.calls[1][0].shot).toEqual(linked);
         expect(applied).toBe(0);
         expect((dom.document.querySelector('[aria-label="AI 修改候选"]') as unknown as HTMLTextAreaElement).value).toBe("新的候选提示词");
-        await click("采用这版提示词");
+        await click("采用全部修改");
         expect(applied).toBe(1);
         expect(dom.document.body.textContent).toContain("候选保存失败");
         expect(dom.document.querySelector('[aria-label="AI 修改候选"]')).not.toBeNull();
         await render({ ...detail.shots[0], videoPrompt: "已改变正文" });
-        const apply = [...dom.document.querySelectorAll("button")].find((button) => button.textContent?.includes("采用这版提示词"));
+        const apply = [...dom.document.querySelectorAll("button")].find((button) => button.textContent?.includes("采用全部修改"));
         expect(apply?.disabled).toBe(true);
         await click("放弃候选");
+        expect(dom.document.querySelector('[aria-label="AI 修改候选"]')).toBeNull();
+        await click("重新设计本段镜头");
+        await click("生成修改候选");
+        expect(rewrite.mock.calls[2][0].mode).toBe("redesign");
+        expect(rewrite.mock.calls[2][0].shot.videoPrompt).toBe("已改变正文");
+        await click("仅修改提示词");
         expect(dom.document.querySelector('[aria-label="AI 修改候选"]')).toBeNull();
     } finally {
         rewrite.mockRestore();

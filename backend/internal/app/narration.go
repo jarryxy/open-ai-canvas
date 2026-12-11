@@ -44,6 +44,7 @@ type NarrationState struct {
 	NeedsReview    bool                            `json:"needsReview"`
 }
 type NarrationPatch struct {
+	Rewrite           *NarrationRewrite  `json:"rewrite,omitempty"`
 	VoiceSamples      map[string]string  `json:"voiceSamples,omitempty"`
 	AssetSource       string             `json:"-"`
 	VideoSource       string             `json:"-"`
@@ -71,18 +72,20 @@ type NarrationDetail struct {
 	Tasks []NarrationTaskView `json:"tasks"`
 }
 type NarrationGenerationRequest struct {
-	Preview           bool           `json:"-"`
-	FillMissing       bool           `json:"fillMissing,omitempty"`
-	Instruction       string         `json:"instruction,omitempty"`
-	ExpectedStateHash string         `json:"expectedStateHash,omitempty"`
-	Revision          int64          `json:"revision"`
-	Kind              string         `json:"kind"`
-	TargetID          string         `json:"targetId"`
-	LogicalModelID    string         `json:"logicalModelId"`
-	Provider          string         `json:"provider"`
-	Model             string         `json:"model"`
-	Config            map[string]any `json:"config"`
-	IdempotencyKey    string         `json:"idempotencyKey"`
+	RewriteMode         string `json:"rewriteMode,omitempty"`
+	checkReferencesOnly bool
+	Preview             bool           `json:"-"`
+	FillMissing         bool           `json:"fillMissing,omitempty"`
+	Instruction         string         `json:"instruction,omitempty"`
+	ExpectedStateHash   string         `json:"expectedStateHash,omitempty"`
+	Revision            int64          `json:"revision"`
+	Kind                string         `json:"kind"`
+	TargetID            string         `json:"targetId"`
+	LogicalModelID      string         `json:"logicalModelId"`
+	Provider            string         `json:"provider"`
+	Model               string         `json:"model"`
+	Config              map[string]any `json:"config"`
+	IdempotencyKey      string         `json:"idempotencyKey"`
 }
 
 func narrationError(err error) error {
@@ -470,6 +473,30 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 		return nil, &AppError{Status: 409, Code: 409, Reason: "narration_state_conflict", Message: "本集素材已更新，请重新载入后保存"}
 	}
 	state := narrationState(e)
+	if req.Rewrite != nil {
+		if err := req.validateRewrite(); err != nil {
+			return nil, err
+		}
+		p, err := s.narrationOwnedProject(user, e.ProjectID)
+		if err != nil {
+			return nil, err
+		}
+		if _, err = s.checkNarrationRewrite(user, p, e, &state, *req.Rewrite); err != nil {
+			return nil, err
+		}
+		detail, err := s.NarrationEpisode(user, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range narrationLatestTasks(detail) {
+			if row.Applied {
+				continue
+			}
+			if row.Task == nil || row.Task.Status == model.TaskStatusQueued || row.Task.Status == model.TaskStatusRunning || row.Task.Status == model.TaskStatusSucceeded {
+				return nil, NewAppError(409, "本集仍有生成结果待写入，请稍后再采用候选")
+			}
+		}
+	}
 	if req.Title != nil {
 		title := strings.TrimSpace(*req.Title)
 		if title == "" || utf8.RuneCountInString(title) > 160 {
@@ -536,7 +563,9 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 		state.Cut = *req.Cut
 	}
 	previousState := narrationState(e)
-	if (req.Assets != nil && narrationJSON(narration.VisualAssets(previousState.Assets)) != narrationJSON(narration.VisualAssets(state.Assets))) || (req.Shots != nil && narrationJSON(previousState.Shots) != narrationJSON(state.Shots)) {
+	visualsChanged := req.Assets != nil && narrationJSON(narration.VisualAssets(previousState.Assets)) != narrationJSON(narration.VisualAssets(state.Assets))
+	shotsChanged := (req.Shots != nil || req.Rewrite != nil) && narrationJSON(previousState.Shots) != narrationJSON(state.Shots)
+	if visualsChanged || shotsChanged {
 		if narrationPlanChanged(previousState, state) {
 			e.Released = false
 			state.Approved, state.MediaReleased = false, false
@@ -557,6 +586,8 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 		return nil, err
 	}
 	e.StateJSON = narrationJSON(state)
+	// A local rewrite only marks the adopted take stale. Its actual tail is
+	// unchanged until the user replaces the video, so leave neighbors alone.
 	if req.Shots != nil || req.Assets != nil {
 		project, projectErr := s.narrationOwnedProject(user, e.ProjectID)
 		if projectErr != nil {

@@ -119,7 +119,7 @@ func narrationPrioritizedAssets(state NarrationState) []narration.Asset {
 }
 
 func narrationWorkflowPrompt(settings model.NarrationSettings, kind, prompt string) string {
-	if kind == "plan" || kind == "prompts" || kind == "video" {
+	if kind == "plan" || kind == "prompts" || kind == "video" || kind == "rewrite" {
 		prompt += narrationStoryboardPrompt(settings.Storyboard, kind)
 	}
 	if strings.TrimSpace(settings.WorldNotes) != "" {
@@ -127,7 +127,7 @@ func narrationWorkflowPrompt(settings model.NarrationSettings, kind, prompt stri
 	}
 	if rules := strings.TrimSpace(settings.StoryboardRules); rules != "" {
 		switch kind {
-		case "plan", "prompts":
+		case "plan", "prompts", "rewrite":
 			prompt += "\n分镜补充要求（不得改变字幕、时间、静音策略及输出格式）：" + rules
 		case "video":
 			prompt += "\n仅采用与拍摄正文和静音要求一致的视觉偏好：" + rules
@@ -171,9 +171,13 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 			if !profile.supportsTailFrame() {
 				return "", nil, BadAuthRequest("当前模型不支持同场景续接")
 			}
-			frame, err := s.extractDramaTailFrame(user, prev.ResourceID, prev.SourceInMs+prev.EndMs-prev.StartMs)
-			if err != nil {
-				return "", nil, narrationTailFrameError(err)
+			var frame string
+			// Checking a text candidate only needs the reference slot and role.
+			if !req.checkReferencesOnly {
+				frame, err = s.extractDramaTailFrame(user, prev.ResourceID, prev.SourceInMs+prev.EndMs-prev.StartMs)
+				if err != nil {
+					return "", nil, narrationTailFrameError(err)
+				}
 			}
 			operation = profile.tailFrameOperation(len(refs) > 0 && profile.video.maxImagesFor("reference_to_video") > 1)
 			role := "first_frame"

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { App, Button, Popconfirm, Popover, Select } from "antd";
 import { Check, Info, AlertTriangle, Copy, Play, Pencil, RefreshCw } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { generateNarrationTask, prepareNarrationVideo, type NarrationDetail, type NarrationModelChoice, type NarrationShot } from "@/services/api/narration";
+import { generateNarrationTask, prepareNarrationVideo, type NarrationDetail, type NarrationModelChoice, type NarrationShot, type NarrationRewritePatch } from "@/services/api/narration";
 import { useUserStore } from "@/stores/use-user-store";
 import { modelOptionName, resolveModelChannel, useEffectiveConfig } from "@/stores/use-config-store";
 import { narrationChoiceToModel } from "@/lib/narration/model-choice";
@@ -44,7 +44,7 @@ export function NarrationVideoControls({
     editingDisabled: boolean;
     dirty: boolean;
     onShotChange: (shot: NarrationShot) => void;
-    onSave: (shot?: NarrationShot) => Promise<void>;
+    onSave: (shot?: NarrationShot, rewrite?: NarrationRewritePatch) => Promise<void>;
     onOpenAssets?: (assetId?: string) => void;
 }) {
     const { message } = App.useApp();
@@ -76,10 +76,10 @@ export function NarrationVideoControls({
     const usage = narrationPromptUsage(shot.videoPrompt, prepared?.references.length || 0);
     const overLimit = !!maxChars && sentChars > maxChars;
     const unmentioned = prepared?.references.filter((_, index) => !usage.used.has(index + 1)) || [];
-    async function commit(next?: string) {
+    async function commit() {
         if (saving || editingDisabled) throw new Error("当前无法保存，请稍后重试");
-        if (!dirty && next === undefined) return;
-        const body = next === undefined ? shot.videoPrompt : next;
+        if (!dirty) return;
+        const body = shot.videoPrompt;
         if ((maxChars && Array.from(narrationSentPrompt(prepared, body)).length > maxChars) || (prepared && narrationPromptUsage(body, prepared.references.length).unknown.length)) {
             const error = new Error("请先修正提示词字数和引用编号");
             setSaveError(error.message);
@@ -88,7 +88,7 @@ export function NarrationVideoControls({
         setSaving(true);
         setSaveError("");
         try {
-            await onSave(next === undefined ? undefined : { ...shot, videoPrompt: next });
+            await onSave();
         } catch (error) {
             setSaveError(error instanceof Error ? error.message : "保存失败，请重试");
             throw error;
@@ -286,7 +286,7 @@ export function NarrationVideoControls({
                     ))}
                     <small>默认固定机位，换景别可选“重新起幅”。连续动作需要跟拍时请在正文中写明。仅画内发言者需要无声嘴型。</small>
                 </div>
-                <NarrationPromptRewrite detail={detail} shot={shot} prepared={prepared} model={promptModel} applyDisabled={editingDisabled || pending || saving || promptState.busy} onApply={commit} />
+                <NarrationPromptRewrite detail={detail} shot={shot} prepared={prepared} model={promptModel} applyDisabled={editingDisabled || pending || saving || promptState.busy} onApply={(candidate) => onSave(candidate.shot, candidate.patch)} />
                 {(promptState.busy || promptState.error) && (
                     <div className={`drama-sd-notice is-${promptState.error ? "failed" : "running"}`} role="status">
                         {promptState.label}

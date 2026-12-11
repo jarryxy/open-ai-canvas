@@ -9,7 +9,7 @@ import { StoryboardThumbnail, useStoryboardThumbnailVisibility, type ObserveStor
 import { AppModal } from "@/components/ui/product/app-modal";
 import { WorkspaceState, WorkspaceNoResultsState } from "@/components/layout/workspace-state";
 import { resourceFileUrl } from "@/services/api/resources";
-import type { NarrationDetail, NarrationModelChoice, NarrationSettings, NarrationShot, NarrationVideoTake } from "@/services/api/narration";
+import type { NarrationDetail, NarrationModelChoice, NarrationSettings, NarrationShot, NarrationVideoTake, NarrationRewritePatch } from "@/services/api/narration";
 import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
 import { narrationChoiceKey, narrationModelOptions } from "@/lib/narration/model-choice";
 import { useNarrationModels } from "./narration-model-picker";
@@ -43,7 +43,7 @@ export type NarrationStudioViewProps = {
     onOpenCanvas: (shot: NarrationShot, target?: NarrationCanvasEditor) => Promise<void>;
     planningControls?: ReactNode;
     canGenerate: boolean;
-    onSave: (shot: NarrationShot, revision: number) => Promise<void>;
+    onSave: (shot: NarrationShot, revision: number, rewrite?: NarrationRewritePatch) => Promise<void>;
     onGenerate: (shot: NarrationShot, revision: number) => Promise<void>;
     onUpload: (shot: NarrationShot, file: File, revision: number) => Promise<void>;
     onOpenAssets?: (assetId?: string) => void;
@@ -629,9 +629,9 @@ export default function NarrationStudioView({
                                     dirty={dirty}
                                     onShotChange={(draft) => setEditor({ ...editor, draft })}
                                     onOpenAssets={onOpenAssets}
-                                    onSave={(draft = editor.draft) =>
+                                    onSave={(draft = editor.draft, rewrite) =>
                                         perform(async () => {
-                                            await onSave(draft, editor.revision);
+                                            await onSave(draft, editor.revision, rewrite);
                                             setEditor((value) => (value ? { ...value, draft, original: draft } : value));
                                         }, true)
                                     }
@@ -687,7 +687,7 @@ export default function NarrationStudioView({
                                                 })
                                             }
                                         >
-                                            <Button size="small" disabled={locked || dirty || stale || detail.needsReview || !editor.draft.frames?.length}>
+                                            <Button size="small" disabled={locked || dirty || stale || detail.needsReview || (editor.draft.frames?.length ?? 0) < 2}>
                                                 按分镜拆段
                                             </Button>
                                         </Popconfirm>

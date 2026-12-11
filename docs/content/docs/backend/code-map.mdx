@@ -13,7 +13,9 @@ description: 从产品功能快速定位主要代码入口
 
 `app/narration.go` 组装任务，仅对实际出镜的道具附加按剧情展示的拍摄要求。`app/narration_storyboard.go` 和 `app/narration_workflow.go` 按步骤区分拆镜规划和拍摄要求。写作文件来自 `backend/builtin/yingce-narration-workflow/` 或作品选择的技能。片场 `services/narration-prompt-rewrite.ts` 通过 `app/narration_studio.go` 获取同一套撰写规则，再带上当前底稿、修改要求与实际参考图编号生成候选。
 
-两种制作台的公共交互位于 `web/src/components/production/`：`episode-rail.tsx` 提供分集搜索、筛选、列表内容与操作菜单，业务页面传入各自进度和操作限制；`prompt-rewrite.tsx` 维护候选、过期检查、生成和保存锁，两个业务的改写 service 继续负责请求内容与引用校验；`jianying-export-panel.tsx` 共用预检、确认和下载状态，文案解说适配器不开放跳过缺段。
+文案解说独立使用 `pages/narration/narration-prompt-rewrite.tsx` 管理三种修改范围、镜头对比和继续修改。`app/narration_rewrite.go` 组装联动修改要求、校验实际请求限制，预览和采用都通过 `internal/narration/rewrite.go` 重建单段镜头、时码与字幕映射。
+
+两种制作台的公共交互位于 `web/src/components/production/`。`episode-rail.tsx` 提供分集搜索、筛选、列表内容与操作菜单，业务页面传入各自进度和操作限制。`prompt-rewrite.tsx` 继续用于短剧提示词候选。`jianying-export-panel.tsx` 共用预检、确认和下载状态，文案解说适配器不开放跳过缺段。
 
 五个工序共用组件：`production/overview.tsx` 提供制作地图、统计与作品信息；`production/script-controls.tsx` 提供场景、镜头选择、景别／运镜／转场、文字字段和原文对照面板；`production/storyboard-card.tsx` 与 `storyboard-thumbnail.tsx` 提供镜头卡片、24 段分页、编辑导航和可见缩略图；`production/segment-status.tsx` 与 `take-list.tsx` 提供状态和版本展示。页面负责传入自己的进度、请求与操作限制。
 

@@ -41,6 +41,12 @@ func (s *Service) PrepareNarrationPromptRewrite(user, id string, req NarrationGe
 	if req.TargetID == "" {
 		return nil, BadAuthRequest("请选择要修改的目标段")
 	}
+	if req.RewriteMode == "smart" || req.RewriteMode == "redesign" {
+		return s.prepareNarrationDirectionRewrite(user, p, e, req)
+	}
+	if req.RewriteMode != "" && req.RewriteMode != "prompt" {
+		return nil, BadAuthRequest("请选择有效的本段修改范围")
+	}
 	prepared, err := s.prepareNarrationGeneration(user, p, e, narrationState(e), NarrationGenerationRequest{
 		Kind: "prompts", TargetID: req.TargetID, Preview: true,
 	})

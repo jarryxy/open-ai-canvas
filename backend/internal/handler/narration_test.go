@@ -55,6 +55,8 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 		{"POST", "/episodes/owned/final", `{}`, false, 401, ""},
 		{"POST", "/episodes/owned/video-prepare", `{}`, false, 401, ""},
 		{"POST", "/episodes/owned/prompt-rewrite-prepare", `{}`, false, 401, ""},
+		{"POST", "/episodes/owned/prompt-rewrite-preview", `{}`, false, 401, ""},
+		{"POST", "/episodes/foreign/prompt-rewrite-preview", `{"rewrite":{"targetId":"a","mode":"smart"}}`, true, 404, "not_found"},
 		{"POST", "/episodes/foreign/prompt-rewrite-prepare", `{}`, true, 404, "not_found"},
 		{"POST", "/episodes/owned/prompt-rewrite-prepare", `{"revision":2,"expectedStateHash":"stale","targetId":"shot"}`, true, 400, ""},
 		{"POST", "/episodes/foreign/video-prepare", `{}`, true, 404, "not_found"},
@@ -116,6 +118,42 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 		if err != nil || current.StateHash != d.StateHash || len(current.Tasks) != 0 {
 			t.Fatalf("unexpected write on preview: %+v %v", current, err)
 		}
+	})
+	t.Run("preview a redesign and adopt exactly once", func(t *testing.T) {
+		e := &model.NarrationEpisode{ID: "linked", ProjectID: "owned-project", UserID: "narration-user", Revision: 1, SRT: "1\n00:00:00,000 --> 00:00:01,000\n抬眼", DurationMs: 1000,
+			StateJSON: `{"shots":[{"id":"shot","startMs":0,"endMs":1000,"cueIds":["cue-1"],"action":"抬眼","videoPrompt":"原稿"}]}`}
+		if err := db.Create(e).Error; err != nil {
+			t.Fatal(err)
+		}
+		d, err := svc.NarrationEpisode("narration-user", e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		candidate := `{"frames":[{"startMs":0,"endMs":1000,"assetIds":[],"shotSize":"特写","action":"抬眼","imagePrompt":"眼神特写","camera":"固定","movement":"缓慢抬眼"}],"videoPrompt":"固定特写，缓慢抬眼。"}`
+		send := func(method, suffix, result string, status int) {
+			t.Helper()
+			body, _ := json.Marshal(map[string]any{"revision": 1, "expectedStateHash": d.StateHash, "rewrite": map[string]string{"mode": "redesign", "targetId": "shot", "candidate": result}})
+			r := httptest.NewRequest(method, "/api/narration/episodes/linked"+suffix, strings.NewReader(string(body)))
+			r.Header.Set("Content-Type", "application/json")
+			r.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "narration-session.test-token"})
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			var envelope struct {
+				Code int
+				Msg  string
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || w.Code != status || (envelope.Code == 0) != (status == 200) || status != 200 && envelope.Msg == "" || status == 200 && !strings.Contains(w.Body.String(), "固定特写，缓慢抬眼。") {
+				t.Fatalf("%s%s: %d %s", method, suffix, w.Code, w.Body.String())
+			}
+		}
+		send("POST", "/prompt-rewrite-preview", candidate, 200)
+		current, err := svc.NarrationEpisode("narration-user", e.ID)
+		if err != nil || current.StateHash != d.StateHash || len(current.Tasks) != 0 {
+			t.Fatal("preview changed episode or tasks")
+		}
+		send("PATCH", "", strings.Replace(candidate, `"frames"`, `"resourceId":"other","frames"`, 1), 400)
+		send("PATCH", "", candidate, 200)
+		send("PATCH", "", candidate, 409)
 	})
 	t.Run("final persistence round trip", func(t *testing.T) {
 		for _, id := range []string{"shot-video", "saved-final"} {

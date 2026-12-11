@@ -278,7 +278,7 @@ func (scope narrationWritingContext) videoWritingPrompt(p *model.NarrationProjec
 	}
 	format := `只返回目标段的 JSON：{"shots":[{"id":"原目标ID","videoPrompt":"完整拍摄正文"}]}。每个目标恰好一次，禁止增加其他段或字段。`
 	if req.Preview {
-		format = "片场修改候选只返回当前目标段的完整纯正文，不输出 JSON、解释或代码围栏。以 currentPrompt 为本次底稿，若有 draft 则按其中尚未保存的分镜设计，时间或字幕有变时按 draft 重新换算秒数。遵循 instruction 和 maxChars，只可使用 references 列出的实发编号。"
+		format = "片场修改候选只返回当前目标段的完整纯正文，不输出 JSON、解释或代码围栏。以 currentPrompt 为本次底稿，保留已确认的镜头和切点。遵循 instruction 和 maxChars，只可使用 references 列出的实发编号。"
 	}
 	prompt := narrationWritingDirection + "\n" + format + "\n画面风格：" + p.Style + "，画幅：" + p.AspectRatio +
 		"\n字幕：" + narrationJSON(cues) + "\n视觉资产：" + narrationJSON(narrationVisuals(state.Assets, selected)) +

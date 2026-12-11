@@ -1307,6 +1307,39 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}:
+    parameters:
+      - name: episodeId
+        in: path
+        required: true
+        schema: { type: string }
+    patch:
+      tags: [narration]
+      summary: 编辑文案解说分集或单独采用本段修改候选
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/NarrationRewritePatch"
+                - type: object
+                  required: [revision]
+                  not: { required: [rewrite] }
+                  properties:
+                    revision: { type: integer, format: int64 }
+                    expectedStateHash: { type: string }
+                    title: { type: string }
+                    shots: { type: array, items: { type: object } }
+                    assets: { type: array, items: { type: object } }
+                    cut: { type: object }
+                    voiceSamples: { type: object, additionalProperties: { type: string } }
+      responses:
+        "200": { description: 返回保存后的分集详情 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { description: 分集版本或内容摘要已变化，或仍有任务待写入 }
   /narration/episodes/{episodeId}/prompt-rewrite-prepare:
     parameters:
       - name: episodeId
@@ -1315,7 +1348,7 @@ paths:
         schema: { type: string }
     post:
       tags: [narration]
-      summary: 准备片场单段提示词修改上下文，不提交任务或保存候选
+      summary: 准备片场单段分镜及提示词修改上下文，不提交任务或保存候选
       requestBody:
         required: true
         content:
@@ -1327,11 +1360,32 @@ paths:
                 revision: { type: integer, format: int64 }
                 expectedStateHash: { type: string }
                 targetId: { type: string }
+                rewriteMode: { type: string, enum: [prompt, smart, redesign], default: prompt, description: 片场默认显式提交 smart，省略时仅修改提示词 }
       responses:
         "200": { description: "成功信封，data.prompt 包含本次写作规则、目标段及只读接戏参考，data.thinkingLevel 为作品提示词步骤的思考档位" }
         "400": { description: 本集已变化、目标段无效或分镜待确认 }
         "401": { description: 尚未登录 }
         "404": { description: 本集不存在或无权访问 }
+  /narration/episodes/{episodeId}/prompt-rewrite-preview:
+    parameters:
+      - name: episodeId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [narration]
+      summary: 校验单段候选并返回绝对时间的目标段预览，不写入分集或提交生成任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NarrationRewritePatch"
+      responses:
+        "200": { description: 返回校验后的目标段及其内部镜头 }
+        "400": { description: 分集已变化、候选无效或分镜待确认 }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /narration/episodes/{episodeId}/video-prepare:
     parameters:
       - name: episodeId
@@ -6620,6 +6674,27 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    NarrationRewritePatch:
+      type: object
+      additionalProperties: false
+      required: [revision, expectedStateHash, rewrite]
+      properties:
+        revision: { type: integer, format: int64 }
+        expectedStateHash: { type: string, minLength: 1 }
+        rewrite:
+          type: object
+          required: [mode, targetId, candidate]
+          properties:
+            mode: { type: string, enum: [prompt, smart, redesign] }
+            targetId: { type: string }
+            video: { type: object, description: 当前视频模型选择，用于核对字数和参考图 }
+            referenceIds: { type: array, items: { type: string }, description: 原始参考图编号顺序 }
+            candidate:
+              type: string
+              description: >-
+                prompt 传完整纯正文。smart 和 redesign 传序列化 JSON，顶层只含 videoPrompt 和 frames。
+                每镜包含段内相对整数毫秒 startMs、endMs 以及 shotSize、camera、transition、imagePrompt、action、movement、assetIds。
+                必须无间隙、无重叠地覆盖原时长，出镜人物身份不变。采用时重新校验同一份请求。
     ExternalWorkflowPlan:
       type: object
       additionalProperties: false

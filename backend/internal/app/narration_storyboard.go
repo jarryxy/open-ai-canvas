@@ -53,6 +53,9 @@ func narrationStoryboardPrompt(value *model.NarrationStoryboard, kind string) st
 	}
 	direction := "\n镜头节奏：" + narrationPacing[r.Pacing] + "，服从实际动作和反应。" + performance + camera +
 		"对白、心理反应、情绪加强和道具揭示均不构成推拉理由。需要换景别时直接切镜，保持视线、动作方向和持物连续。确需移动时写清跟随对象、动作原因和停止位置。转场在剪辑层处理，不添加黑白闪场。"
+	if kind == "rewrite" {
+		return direction
+	}
 	if kind == "prompts" {
 		return direction + "保留已定镜头、段内切点和实际采用时长，不重新拆镜。"
 	}

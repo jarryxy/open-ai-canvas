@@ -791,13 +791,15 @@ function Episode({
                     }}
                     planningControls={planningControls}
                     onOpenAssets={(assetId) => setTab("资产", assetId)}
-                    onSave={(shot, revision) =>
+                    onSave={(shot, revision, rewrite) =>
                         run(
                             () =>
-                                save({
-                                    revision,
-                                    shots: applyNarrationShotEdit(data.shots, shot, data.cues),
-                                }),
+                                rewrite
+                                    ? api.updateNarrationEpisode(id, rewrite)
+                                    : save({
+                                          revision,
+                                          shots: applyNarrationShotEdit(data.shots, shot, data.cues),
+                                      }),
                             { throwOnError: true },
                         )
                     }

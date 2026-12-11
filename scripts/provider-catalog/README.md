@@ -16,15 +16,15 @@
 
 ## OpenAI 官方
 
-长期展示 `gpt-6-astra`、`gpt-6-sol`、`gpt-6.1-sol`、`gpt-6.2-astra` 和 `gpt-image-2.6-sunburst`。Base URL 为 `https://api.openai.com/v1`，使用 [OpenAI 项目 API Key](https://platform.openai.com/api-keys)。文本复用 `openai-response` 协议调用 `POST /v1/responses`；图片复用 `openai-image`，文生图调用 `POST /v1/images/generations`，参考图和蒙版编辑调用 multipart `POST /v1/images/edits`。不强制发送 `response_format`，使用上游默认 Base64 PNG 响应。
+长期展示 `gpt-6-astra`、`gpt-6-sol`、`gpt-6.1-sol`、`gpt-6.2-astra`、`gpt-6.2-sol`、`gpt-image-2.6-sunburst` 和 `gpt-image-2.6-flare`。Base URL 为 `https://api.openai.com/v1`，使用 [OpenAI 项目 API Key](https://platform.openai.com/api-keys)。文本复用 `openai-response` 协议调用 `POST /v1/responses`；图片复用 `openai-image`，文生图调用 `POST /v1/images/generations`，参考图和蒙版编辑调用 multipart `POST /v1/images/edits`。不强制发送 `response_format`，使用上游默认 Base64 PNG 响应。
 
 文本模型均配置 1050000 上下文和 128000 最大输出 token，支持流式及图像输入。思考默认 medium，提供 low / medium / high / max；只有 GPT-6 Sol 提供 off（映射为 none）。当前产品没有独立 xhigh 思考档位，因此不伪造该档位或把 max 映射到 xhigh。提示词 1000000 字符、16 张参考图和单图 20 MiB 是本预设的应用限制，不代表官方上限。
 
-价格采用 Standard 短上下文标价，按固定 **1 美元 = 7 元**折算人民币。文本每百万 token 的输入／输出／缓存命中价分别为：GPT-6 Astra 70／350／7，GPT-6 Sol 14／70／1.4，GPT-6.1 Sol 14／70／0.7，GPT-6.2 Astra 56／280／2.8。目录不自动计算超过 272K 输入的长上下文加价、缓存写入、加速／批量／区域差异和工具费用；安装后须按实际使用调整。
+价格采用 Standard 短上下文标价，按固定 **1 美元 = 7 元**折算人民币。文本每百万 token 的输入／输出／缓存命中价分别为：GPT-6 Astra 70／350／7，GPT-6 Sol 14／70／1.4，GPT-6.1 Sol 14／70／0.7，GPT-6.2 Astra 56／280／2.8，GPT-6.2 Sol 14／70／0.7。目录不自动计算超过 272K 输入的长上下文加价、缓存写入、加速／批量／区域差异和工具费用；安装后须按实际使用调整。
 
-图片使用官方当前的 GPT Image 2.6 Sunburst，替代已弃用的 GPT Image 2。本预设开放 1024×1024、1536×1024、1024×1536 和 low / medium / high / xhigh / max，共 15 个价格档，默认方图 medium、单次一张。价格逐档取自官方图片计算器的输出估算，按美元 1:7 折算；方图美元价为 0.02472／0.04347／0.05268／0.09366／0.21072，横图与竖图均为 0.01992／0.03396／0.04116／0.07377／0.16464。当前项目图片不支持 Token 计费，因此使用按次输出估算，未包含文本输入和参考图输入费用，不是完整上游账单。未开放自定义尺寸、自动质量、SVG、GIF 或 markup 参数。
+图片提供 GPT Image 2.6 Sunburst 和 Flare。官方计算器对两者使用相同的 2.6 输出估算。本预设开放 1024×1024、1536×1024、1024×1536 和 low / medium / high / xhigh / max，共 15 个价格档，默认方图 medium、单次一张。价格逐档取自官方图片计算器的输出估算，按美元 1:7 折算；方图美元价为 0.02472／0.04347／0.05268／0.09366／0.21072，横图与竖图均为 0.01992／0.03396／0.04116／0.07377／0.16464。当前项目图片不支持 Token 计费，因此使用按次输出估算，未包含文本输入和参考图输入费用，不是完整上游账单。未开放自定义尺寸、自动质量、SVG、GIF 或 markup 参数。
 
-官方依据：[GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra)、[GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)、[GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)、[GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)、[GPT Image 2.6 Sunburst](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst)、[图片生成与价格计算器](https://developers.openai.com/api/docs/guides/image-generation#calculating-costs)、[官方价格](https://developers.openai.com/api/docs/pricing)。发布静态目录后才会影响目录展示，不自动修改已安装渠道。真实 Key、流式、生成／编辑、媒体保存和账单待联调。
+官方依据：[GPT-6 Astra](https://developers.openai.com/api/docs/models/gpt-6-astra)、[GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol)、[GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)、[GPT-6.2 Astra](https://developers.openai.com/api/docs/models/gpt-6.2-astra)、[GPT-6.2 Sol](https://developers.openai.com/api/docs/models/gpt-6.2-sol)、[GPT Image 2.6 Flare](https://developers.openai.com/api/docs/models/gpt-image-2.6-flare)、[GPT Image 2.6 Sunburst](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst)、[图片生成与价格计算器](https://developers.openai.com/api/docs/guides/image-generation#calculating-costs)、[官方价格](https://developers.openai.com/api/docs/pricing)。发布静态目录后才会影响目录展示，不自动修改已安装渠道。真实 Key、流式、生成／编辑、媒体保存和账单待联调。
 
 ## ApiMart
 

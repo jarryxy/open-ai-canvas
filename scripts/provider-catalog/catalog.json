@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-06T00:00:00+08:00",
+  "updatedAt": "2026-12-12T00:00:00+08:00",
   "tags": [
     {
       "id": "official",
@@ -165,7 +165,7 @@
         "text",
         "image"
       ],
-      "summary": "官方直连，4 个文本模型与 GPT Image 2.6 Sunburst 图片生成、编辑预设",
+      "summary": "官方直连，5 个文本模型与 GPT Image 2.6 Sunburst、Flare 图片生成和编辑预设",
       "website": "https://platform.openai.com",
       "rank": 10,
       "startsAt": "2026-12-06T00:00:00+08:00",
@@ -384,10 +384,270 @@
           ]
         },
         {
+          "modelKey": "gpt-6.2-sol",
+          "providerModelKey": "gpt-6.2-sol",
+          "displayName": "GPT-6.2 Sol",
+          "channelLabel": "gpt-6.2-sol",
+          "icon": "openai",
+          "description": "OpenAI 官方 Responses API；105 万上下文、最大输出 128000 token。价格为 Standard 短上下文按美元 1:7 折算，不含长上下文加价、缓存写入和工具费。",
+          "capability": "text",
+          "protocol": "openai-response",
+          "capabilityConfig": {
+            "version": 1,
+            "text": {
+              "streaming": true,
+              "contextWindowTokens": 1050000,
+              "maxOutputTokens": 128000,
+              "references": {
+                "promptMaxChars": 1000000,
+                "maxImages": 16,
+                "maxImageBytes": 20971520,
+                "maxVideos": 0,
+                "maxVideoBytes": 0
+              },
+              "thinking": {
+                "mode": "always",
+                "levels": [
+                  "low",
+                  "medium",
+                  "high",
+                  "max"
+                ],
+                "default": "medium",
+                "switch": {
+                  "kind": "none"
+                },
+                "intensity": {
+                  "kind": "effort",
+                  "field": "reasoning.effort"
+                }
+              }
+            }
+          },
+          "priceTiers": [
+            {
+              "billingMode": "token",
+              "inputPerMillion": 14,
+              "outputPerMillion": 70,
+              "cachedPerMillion": 0.7
+            }
+          ]
+        },
+        {
           "modelKey": "gpt-image-2.6-sunburst",
           "providerModelKey": "gpt-image-2.6-sunburst",
           "displayName": "GPT Image 2.6 Sunburst",
           "channelLabel": "gpt-image-2.6-sunburst",
+          "icon": "openai",
+          "description": "OpenAI 官方图片生成与编辑。价格来自官方计算器的单张输出估算（美元 1:7），不含文本及参考图输入费用，不代表实际 Token 账单。",
+          "capability": "image",
+          "protocol": "openai-image",
+          "capabilityConfig": {
+            "version": 1,
+            "image": {
+              "references": {
+                "promptMaxChars": 32000,
+                "maxImages": 16,
+                "maxImageBytes": 20971520,
+                "maskSupported": true
+              },
+              "parameters": [
+                {
+                  "name": "size",
+                  "label": "画幅 / 尺寸",
+                  "type": "string",
+                  "binding": "aspectRatio",
+                  "encoding": "pixels",
+                  "pricing": true,
+                  "values": [
+                    "1024x1024",
+                    "1536x1024",
+                    "1024x1536"
+                  ],
+                  "default": "1024x1024"
+                },
+                {
+                  "name": "quality",
+                  "label": "图片质量",
+                  "type": "string",
+                  "binding": "quality",
+                  "pricing": true,
+                  "values": [
+                    "low",
+                    "medium",
+                    "high",
+                    "xhigh",
+                    "max"
+                  ],
+                  "default": "medium"
+                },
+                {
+                  "name": "count",
+                  "label": "生成数量",
+                  "type": "integer",
+                  "binding": "imageCount",
+                  "min": 1,
+                  "max": 1,
+                  "step": 1,
+                  "default": 1
+                }
+              ],
+              "size": {
+                "parameter": "size",
+                "values": [
+                  "1024x1024",
+                  "1536x1024",
+                  "1024x1536"
+                ],
+                "default": "1024x1024",
+                "allowCustom": false
+              },
+              "quality": {
+                "supported": true,
+                "values": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
+                "default": "medium"
+              },
+              "responseFormat": {
+                "supported": false,
+                "default": "auto"
+              },
+              "maxOutputs": 1
+            }
+          },
+          "priceTiers": [
+            {
+              "selector": {
+                "size": "1024x1024",
+                "quality": "low"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.17304
+            },
+            {
+              "selector": {
+                "size": "1024x1024",
+                "quality": "medium"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.30429
+            },
+            {
+              "selector": {
+                "size": "1024x1024",
+                "quality": "high"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.36876
+            },
+            {
+              "selector": {
+                "size": "1024x1024",
+                "quality": "xhigh"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.65562
+            },
+            {
+              "selector": {
+                "size": "1024x1024",
+                "quality": "max"
+              },
+              "billingMode": "fixed_request",
+              "cost": 1.47504
+            },
+            {
+              "selector": {
+                "size": "1536x1024",
+                "quality": "low"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.13944
+            },
+            {
+              "selector": {
+                "size": "1536x1024",
+                "quality": "medium"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.23772
+            },
+            {
+              "selector": {
+                "size": "1536x1024",
+                "quality": "high"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.28812
+            },
+            {
+              "selector": {
+                "size": "1536x1024",
+                "quality": "xhigh"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.51639
+            },
+            {
+              "selector": {
+                "size": "1536x1024",
+                "quality": "max"
+              },
+              "billingMode": "fixed_request",
+              "cost": 1.15248
+            },
+            {
+              "selector": {
+                "size": "1024x1536",
+                "quality": "low"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.13944
+            },
+            {
+              "selector": {
+                "size": "1024x1536",
+                "quality": "medium"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.23772
+            },
+            {
+              "selector": {
+                "size": "1024x1536",
+                "quality": "high"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.28812
+            },
+            {
+              "selector": {
+                "size": "1024x1536",
+                "quality": "xhigh"
+              },
+              "billingMode": "fixed_request",
+              "cost": 0.51639
+            },
+            {
+              "selector": {
+                "size": "1024x1536",
+                "quality": "max"
+              },
+              "billingMode": "fixed_request",
+              "cost": 1.15248
+            }
+          ]
+        },
+        {
+          "modelKey": "gpt-image-2.6-flare",
+          "providerModelKey": "gpt-image-2.6-flare",
+          "displayName": "GPT Image 2.6 Flare",
+          "channelLabel": "gpt-image-2.6-flare",
           "icon": "openai",
           "description": "OpenAI 官方图片生成与编辑。价格来自官方计算器的单张输出估算（美元 1:7），不含文本及参考图输入费用，不代表实际 Token 账单。",
           "capability": "image",

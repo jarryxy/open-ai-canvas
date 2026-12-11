@@ -21,11 +21,15 @@ export function latestNarrationTask(detail: NarrationDetail, kind: string, targe
     return detail.tasks.find((task) => task.revision === detail.episode.revision && task.kind === kind && (task.targetId || "") === (targetId || ""));
 }
 
+export function narrationAwaitingWriteback(task: NarrationTask) {
+    return !task.applied && !task.applyError && task.task?.status === "succeeded";
+}
+
 export function narrationEpisodeProgress(detail: NarrationDetail) {
     const tasks = latestNarrationTasks(detail);
     const active = tasks.filter((item) => !item.applied && ["pending", "queued", "running"].includes(item.task?.status || ""));
     const failed = tasks.filter((item) => !item.applied && (!!item.applyError || ["failed", "cancelled"].includes(item.task?.status || "")));
-    const applying = tasks.filter((item) => !item.applied && item.task?.status === "succeeded");
+    const applying = tasks.filter(narrationAwaitingWriteback);
     const videos = detail.shots.filter(narrationVideoReady).length;
     const staleVideos = detail.shots.filter((shot) => shot.resourceId && !narrationVideoReady(shot)).length;
     const images = detail.assets.filter((asset) => asset.resourceId).length;

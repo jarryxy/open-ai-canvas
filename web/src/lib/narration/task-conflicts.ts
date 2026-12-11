@@ -1,8 +1,8 @@
 import type { NarrationDetail, NarrationShot } from "@/services/api/narration";
-import { latestNarrationTasks } from "./progress";
+import { latestNarrationTasks, narrationAwaitingWriteback } from "./progress";
 
 export function narrationPendingWrites(detail: NarrationDetail) {
-    return latestNarrationTasks(detail).filter((binding) => !binding.applied && ["pending", "queued", "running", "succeeded"].includes(binding.task?.status || ""));
+    return latestNarrationTasks(detail).filter((binding) => (!binding.applied && ["pending", "queued", "running"].includes(binding.task?.status || "")) || narrationAwaitingWriteback(binding));
 }
 
 export function narrationShotGenerationBlocked(detail: NarrationDetail, shot: NarrationShot): boolean {

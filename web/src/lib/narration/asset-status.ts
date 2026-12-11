@@ -1,11 +1,12 @@
 import type { NarrationAsset, NarrationDetail } from "@/services/api/narration";
-import { latestNarrationTask, latestNarrationTasks } from "./progress";
+import { latestNarrationTask } from "./progress";
+import { narrationPendingWrites } from "./task-conflicts";
 
 export type NarrationAssetStatus = "draft" | "busy" | "failed" | "pending" | "ready";
 
 export function narrationAssetEditingBlocked(detail: NarrationDetail): boolean {
     // 图片任务按资产限制；其他任务继续保护整集结构与引用。
-    return latestNarrationTasks(detail).some((binding) => binding.kind !== "image" && !binding.applied && ["pending", "queued", "running", "succeeded"].includes(binding.task?.status || ""));
+    return narrationPendingWrites(detail).some((binding) => binding.kind !== "image");
 }
 
 export function narrationAssetStatus(detail: NarrationDetail, asset: NarrationAsset): NarrationAssetStatus {

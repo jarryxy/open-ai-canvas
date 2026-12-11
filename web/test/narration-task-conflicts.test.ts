@@ -42,3 +42,18 @@ test("内容写入保持整集保护，已应用、旧版本及结束任务不�
         expect(narrationShotGenerationBlocked(value, shot)).toBe(false);
     }
 });
+
+test("分镜与提示词回写失败后释放操作，其他未结束的任务继续占用", () => {
+    for (const [kind, target] of [["plan", ""], ["prompts", ""], ["prompts", "a"]]) {
+        const data = detail(kind, target, "succeeded");
+        expect(narrationPlanGenerationBlocked(data)).toBe(true);
+        expect(narrationShotGenerationBlocked(data, shot)).toBe(true);
+        data.tasks[0].applyError = "结果保存失败";
+        expect(narrationPendingWrites(data)).toHaveLength(0);
+        expect(narrationPlanGenerationBlocked(data)).toBe(false);
+        expect(narrationShotGenerationBlocked(data, shot)).toBe(false);
+        data.tasks.unshift(...detail(kind, target, "queued").tasks);
+        expect(narrationPlanGenerationBlocked(data)).toBe(true);
+        expect(narrationShotGenerationBlocked(data, shot)).toBe(true);
+    }
+});

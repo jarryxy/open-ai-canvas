@@ -40,6 +40,21 @@ test("latest task status applies only to its production stage and target", () =>
     expect(narrationStageProgress(data, "copy").state).toBe("done");
 });
 
+test("资产提取回写失败后可重新提取，新任务提交后继续防止重复操作", () => {
+    const extraction = { kind: "assets", targetId: "" };
+    const failed = task("succeeded", { ...extraction, applyError: "资产结果格式无效" });
+    const previous = narrationEpisodeProgress(detail([failed]));
+    expect(previous.failed).toEqual([failed]);
+    expect(previous.active).toHaveLength(0);
+    expect(previous.applying).toHaveLength(0);
+
+    const retry = task("queued", extraction);
+    expect(narrationEpisodeProgress(detail([retry, failed])).active).toEqual([retry]);
+    const saving = task("succeeded", extraction);
+    expect(narrationEpisodeProgress(detail([saving, failed])).applying).toEqual([saving]);
+    expect(narrationEpisodeProgress(detail([failed, task("running")])).active).toHaveLength(1);
+});
+
 test("cancelled current attempts remain actionable, without polling forever", () => {
     const data = detail([task("cancelled")]);
     expect(narrationEpisodeProgress(data).status).toBe("attention");

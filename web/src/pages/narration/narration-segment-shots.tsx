@@ -1,8 +1,8 @@
 import { ShotSelectFields, ShotTextField } from "@/components/production/script-controls";
 import { useState } from "react";
-import { App, Button, Tooltip } from "antd";
+import { App, Button, Tooltip, Select } from "antd";
 import { Pencil, Plus, Trash2, MessageCircle } from "lucide-react";
-import { narrationFrames, insertNarrationFrame, deleteNarrationFrame } from "@/lib/narration/segments";
+import { narrationSceneIds, summarizeNarrationFrames, narrationFrames, insertNarrationFrame, deleteNarrationFrame } from "@/lib/narration/segments";
 import type { NarrationDetail, NarrationShot, NarrationFrame } from "@/services/api/narration";
 import { selectNarrationFrameCues } from "@/lib/narration/cue-editing";
 import { NarrationCueEditor } from "./narration-cue-editor";
@@ -25,35 +25,36 @@ export function NarrationSegmentShots({
     const { modal } = App.useApp();
     const [error, setError] = useState("");
     const [editing, setEditing] = useState<string>();
-    function patch(frame: NarrationFrame, key: "action" | "imagePrompt" | "videoPrompt" | "shotSize" | "camera" | "transition", value: string) {
-        if (!shot.frames?.length) {
-            onChange({ ...shot, [key]: value });
-            return;
-        }
-        const frames = shot.frames.map((item) => (item.id === frame.id ? { ...item, [key]: value } : item));
-        const { shotSize, camera, transition, imagePrompt } = frames[0];
-        onChange({ ...shot, frames, shotSize, camera, transition, imagePrompt, action: frames.map((item) => item.action).join("；") });
+    const position = detail.shots.findIndex((item) => item.id === shot.id);
+    const frameOffset = detail.shots.slice(0, Math.max(0, position)).reduce((count, item) => count + narrationFrames(item).length, 0);
+    function patchFrame(frame: NarrationFrame, change: Partial<NarrationFrame>) {
+        const frames = narrationFrames(shot).map((item) => (item.id === frame.id ? { ...item, ...change } : item));
+        onChange(summarizeNarrationFrames(shot, frames));
+    }
+    function patch(frame: NarrationFrame, key: "action" | "imagePrompt" | "movement" | "shotSize" | "camera" | "transition", value: string) {
+        patchFrame(frame, { [key]: value });
     }
     return (
         <section className="drama-sdx-section" aria-label="本段镜头">
             <div className="drama-sdx-section-head">
                 <strong>本段镜头</strong>
-                <small>使用上方「让 AI 按要求修改」可联动更新镜头和正文。手动调整分镜后请核对正文，原 SRT 保持不变。</small>
+                <small>使用「让 AI 按要求修改」可联动更新镜头和正文。手动调整分镜后请核对正文，原 SRT 保持不变。</small>
             </div>
             <ol className="drama-sdx-shots">
                 {narrationFrames(shot).map((frame, index) => {
                     const rows: [string, string][] = [
                         ["景别", [frame.shotSize, frame.camera ? `运镜 ${frame.camera}` : "", frame.transition ? `转场 ${frame.transition}` : ""].filter(Boolean).join(" · ")],
                         [
-                            "场景",
-                            frame.assetIds
+                            "场景归属",
+                            narrationSceneIds(frame, detail.assets, narrationSceneIds(shot, detail.assets))
                                 .map((id) => detail.assets.find((asset) => asset.id === id && asset.kind === "scene")?.name)
                                 .filter(Boolean)
                                 .join("、"),
                         ],
                         ["画面", frame.imagePrompt],
                         ["动作", frame.action],
-                        ["运动", frame.videoPrompt],
+                        ["运动", frame.movement || ""],
+                        ["出镜资产", frame.assetIds.map((id) => detail.assets.find((a) => a.id === id)?.name ?? id).join("、")],
                         [
                             "文案",
                             frame.cueIds
@@ -66,7 +67,7 @@ export function NarrationSegmentShots({
                         <li key={frame.id} className={`drama-sdx-shot ${editing === frame.id ? "is-editing" : ""}`}>
                             <div className="drama-sdx-shot-head">
                                 <b className="drama-sdx-shot-index">{index + 1}</b>
-                                <span className="drama-sdx-chip">解说镜头</span>
+                                <span className="drama-sdx-chip">全集第 {frameOffset + index + 1} 镜</span>
                                 <span className="drama-sdx-shot-time">
                                     {(frame.startMs - shot.startMs) / 1000}s–{(frame.endMs - shot.startMs) / 1000}s
                                 </span>
@@ -133,6 +134,28 @@ export function NarrationSegmentShots({
                             {editing === frame.id ? (
                                 <div className="drama-sd-form">
                                     <NarrationCueEditor cueIds={frame.cueIds} cues={detail.cues} disabled={disabled} onApply={(ids) => onChange(selectNarrationFrameCues(detail.shots, shot, frame.id, ids, detail.cues))} />
+                                    <label>
+                                        场景归属
+                                        <Select
+                                            mode="multiple"
+                                            disabled={disabled}
+                                            aria-label={`镜头 ${index + 1} 场景归属`}
+                                            value={narrationSceneIds(frame, detail.assets, narrationSceneIds(shot, detail.assets))}
+                                            options={detail.assets.filter((a) => a.kind === "scene").map((a) => ({ value: a.id, label: a.name }))}
+                                            onChange={(sceneIds) => patchFrame(frame, { sceneIds })}
+                                        />
+                                    </label>
+                                    <label>
+                                        出镜资产
+                                        <Select
+                                            mode="multiple"
+                                            disabled={disabled}
+                                            aria-label={`镜头 ${index + 1} 出镜资产`}
+                                            value={frame.assetIds}
+                                            options={detail.assets.map((a) => ({ value: a.id, label: [detail.assets.find((p) => p.id === a.parentId)?.name, a.name].filter(Boolean).join(" · ") }))}
+                                            onChange={(assetIds) => patchFrame(frame, { assetIds })}
+                                        />
+                                    </label>
                                     <ShotSelectFields
                                         shotSize={frame.shotSize}
                                         camera={frame.camera}
@@ -148,10 +171,10 @@ export function NarrationSegmentShots({
                                         [
                                             ["action", "动作"],
                                             ["imagePrompt", "画面"],
-                                            ["videoPrompt", "运动"],
+                                            ["movement", "运动"],
                                         ] as const
                                     ).map(([key, label]) => (
-                                        <ShotTextField key={key} label={label} ariaLabel={`镜头 ${index + 1} ${label}`} value={frame[key]} rows={2} disabled={disabled} onChange={(value) => patch(frame, key, value)} />
+                                        <ShotTextField key={key} label={label} ariaLabel={`镜头 ${index + 1} ${label}`} value={frame[key] || ""} rows={2} disabled={disabled} onChange={(value) => patch(frame, key, value)} />
                                     ))}
                                 </div>
                             ) : (

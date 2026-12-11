@@ -13,6 +13,18 @@ import (
 var ErrNarrationSettingsRevision = errors.New("作品设置已更新，请重新载入后保存")
 var ErrNarrationPaused = errors.New("作品已暂停，请先继续制作")
 
+// Review annotations do not advance creative revisions or resume production.
+func (r *Repository) UpdateNarrationReview(e *model.NarrationEpisode, previous string) error {
+	res := r.db.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND revision = ? AND state_json = ?", e.ID, e.UserID, e.Revision, previous).Updates(map[string]any{"state_json": e.StateJSON, "updated_at": time.Now()})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected != 1 {
+		return ErrNarrationRevision
+	}
+	return nil
+}
+
 // Resume the scheduler and release only this episode in the same transaction.
 func (r *Repository) ApplyNarrationWorkflow(v *model.NarrationEpisode, previous string, projectRevision int64) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
@@ -122,7 +134,7 @@ func (r *Repository) ReleaseNarrationProjectLease(id, owner string) error {
 		Updates(map[string]any{"lease_owner": "", "lease_until": nil}).Error
 }
 
-func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, project string, runWhilePaused bool) error {
+func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, project string, runWhilePaused bool, expectedState ...string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		// Serialize automatic admission with pause; explicit single-shot work
 		// may proceed without resuming the project's automatic scheduler.
@@ -137,7 +149,11 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 		if gate.RowsAffected != 1 {
 			return ErrNarrationPaused
 		}
-		episode := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND project_id = ? AND revision = ?", v.EpisodeID, user, project, v.Revision).UpdateColumn("updated_at", gorm.Expr("updated_at"))
+		episode := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND project_id = ? AND revision = ?", v.EpisodeID, user, project, v.Revision)
+		if len(expectedState) > 0 {
+			episode = episode.Where("state_json = ?", expectedState[0])
+		}
+		episode = episode.UpdateColumn("updated_at", gorm.Expr("updated_at"))
 		if episode.Error != nil {
 			return episode.Error
 		}
@@ -148,6 +164,21 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 			var count int64
 			err := tx.Table("narration_tasks AS n").Joins("JOIN narration_episodes e ON e.id = n.episode_id").Joins("LEFT JOIN tasks t ON t.id = n.task_id").Where("e.project_id = ? AND e.user_id = ? AND n.kind = ? AND n.target_id = ? AND n.revision = e.revision AND n.applied = ? AND (n.task_id = ? OR t.status IN ?)", project, user, "image", v.TargetID, false, "", []string{"queued", "running"}).Count(&count).Error
 			if err != nil {
+				return err
+			}
+			if count > 0 {
+				return ErrNarrationRevision
+			}
+		}
+		if v.Kind == "video" || v.Kind == "prompts" {
+			// A writing result advances the whole episode revision. Two concurrent
+			// writing requests cannot both be adopted even for distinct segments.
+			q := tx.Table("narration_tasks AS n").Joins("LEFT JOIN tasks t ON t.id = n.task_id").Where("n.episode_id = ? AND n.revision = ? AND n.kind = ? AND n.applied = ? AND (n.task_id = ? OR t.status IN ? OR (t.status = ? AND COALESCE(n.apply_error,'') = ''))", v.EpisodeID, v.Revision, v.Kind, false, "", []string{"queued", "running"}, "succeeded")
+			if v.Kind == "video" {
+				q = q.Where("n.target_id = ?", v.TargetID)
+			}
+			var count int64
+			if err := q.Count(&count).Error; err != nil {
 				return err
 			}
 			if count > 0 {

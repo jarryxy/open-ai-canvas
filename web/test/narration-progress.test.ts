@@ -67,7 +67,7 @@ test("stale footage is retained but is not counted as ready in any production st
     data.shots[0].assetsStale = true;
     expect(narrationEpisodeProgress(data)).toMatchObject({ videos: 0, staleVideos: 1, status: "attention" });
     for (const stage of ["studio", "final"] as const) {
-        expect(narrationStageProgress(data, stage)).toEqual({ state: "attention", label: "1 镜视频待更新" });
+        expect(narrationStageProgress(data, stage)).toEqual({ state: "attention", label: "1 段视频待核对" });
     }
     expect(narrationStageProgress(data, "assets").state).toBe("done");
     expect(data.shots[0].resourceId).toBe("video");

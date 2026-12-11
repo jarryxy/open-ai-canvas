@@ -186,6 +186,7 @@ func cloudAgentNarrationRead(repo *repository.Repository, user string, state *cl
 type narrationAgentShotArgs struct {
 	EpisodeID         string `json:"episodeId"`
 	ShotID            string `json:"shotId"`
+	FrameID           string `json:"frameId"`
 	ExpectedRevision  int64  `json:"expectedRevision"`
 	ExpectedStateHash string `json:"expectedStateHash"`
 	Fields            struct {
@@ -217,12 +218,27 @@ func prepareNarrationAgentShot(repo *repository.Repository, user string, page *C
 	if d.NeedsReview {
 		return nil, args, preview, BadAuthRequest("SRT 已变化，请先重新规划分镜")
 	}
+	var frame narration.Frame
+	if args.Fields.Action != nil || args.Fields.ImagePrompt != nil || args.FrameID != "" {
+		if args.FrameID == "" && len(shot.Frames) == 1 {
+			args.FrameID = shot.Frames[0].ID
+		}
+		for _, f := range shot.Frames {
+			if f.ID == args.FrameID {
+				frame = f
+				break
+			}
+		}
+		if frame.ID == "" {
+			return nil, args, preview, BadAuthRequest("请从本段 frames 中指定要修改的镜头 frameId")
+		}
+	}
 	fields, details := []string{}, []string{}
 	for _, v := range []struct {
 		label  string
 		before string
 		after  *string
-	}{{"动作", shot.Action, args.Fields.Action}, {"起幅画面", shot.ImagePrompt, args.Fields.ImagePrompt}, {"视频提示词", shot.VideoPrompt, args.Fields.VideoPrompt}} {
+	}{{"动作", frame.Action, args.Fields.Action}, {"镜头画面", frame.ImagePrompt, args.Fields.ImagePrompt}, {"整段视频提示词", shot.VideoPrompt, args.Fields.VideoPrompt}} {
 		if v.after != nil {
 			if strings.TrimSpace(*v.after) == "" || len(*v.after) > 24000 {
 				return nil, args, preview, BadAuthRequest("镜头内容不能为空且不得超过 24000 字节")
@@ -237,6 +253,9 @@ func prepareNarrationAgentShot(repo *repository.Repository, user string, page *C
 	args.EpisodeID = d.Episode.ID
 	args.ShotID = shot.ID
 	preview = cloudAgentApprovalPreview{Kind: "narration_shot", Title: "修改文案解说分镜", Description: "更新分镜动作与提示词。SRT、镜头时间和已选媒体保持不变。", Items: []cloudAgentApprovalPreviewItem{{Operation: "update_narration_shot", NodeTitle: p.Name + " · " + d.Episode.Title + " · " + shot.ID, NodeTypeLabel: "文案解说分镜", Fields: fields, Details: details, Summary: "修改" + strings.Join(fields, "、")}}}
+	if frame.ID != "" {
+		preview.Items[0].NodeTitle += " · 镜头 " + frame.ID
+	}
 	return d, args, preview, nil
 }
 func previewNarrationAgentShot(repo *repository.Repository, user string, page *CloudAgentPageContext, call cloudAgentCall, _ *Service) (cloudAgentApprovalPreview, error) {
@@ -253,11 +272,17 @@ func applyNarrationAgentShot(repo *repository.Repository, user string, page *Clo
 		if shot.ID != args.ShotID {
 			continue
 		}
-		if args.Fields.Action != nil {
-			shot.Action = *args.Fields.Action
-		}
-		if args.Fields.ImagePrompt != nil {
-			shot.ImagePrompt = *args.Fields.ImagePrompt
+		for j := range shot.Frames {
+			f := &shot.Frames[j]
+			if f.ID != args.FrameID {
+				continue
+			}
+			if args.Fields.Action != nil {
+				f.Action = *args.Fields.Action
+			}
+			if args.Fields.ImagePrompt != nil {
+				f.ImagePrompt = *args.Fields.ImagePrompt
+			}
 		}
 		if args.Fields.VideoPrompt != nil {
 			shot.VideoPrompt = *args.Fields.VideoPrompt
@@ -374,7 +399,7 @@ func narrationAgentToolSchemas() []map[string]any {
 	return []map[string]any{
 		add(agenttool.NarrationAssetUpdate, "经审批修改文案解说资产；先读取 projectAssets，传入完整资产及其 version。遵守锁定和版本校验，不生成付费任务。", map[string]any{"episodeId": str("当前作品的分集ID"), "asset": map[string]any{"type": "object", "description": "完整资产，保留id、kind、name、description、imagePrompt、version及未修改字段"}}, "episodeId", "asset"),
 		add(agenttool.NarrationStudioRead, "读取当前文案解说作品的最新设置、集、只读SRT、资产和分镜。每页最多40项；修改前必须读取revision。", map[string]any{"episodeId": str("可选，限定在本轮项目/集内"), "shotId": str("可选镜头ID"), "offset": map[string]any{"type": "integer", "minimum": 0}, "limit": map[string]any{"type": "integer", "minimum": 1, "maximum": 40}}),
-		add(agenttool.NarrationShotUpdate, "审批后修改文案解说分镜的动作与画面/视频提示词；不修改SRT、时码或已选媒体。", map[string]any{"episodeId": str("所属集ID"), "shotId": str("镜头ID"), "expectedRevision": map[string]any{"type": "integer", "minimum": 1}, "expectedStateHash": str("读取时返回的 stateHash"), "fields": map[string]any{"type": "object", "properties": map[string]any{"action": str("动作与表情"), "imagePrompt": str("起幅画面"), "videoPrompt": str("视频提示词")}, "additionalProperties": false}}, "episodeId", "shotId", "expectedRevision", "expectedStateHash", "fields"),
+		add(agenttool.NarrationShotUpdate, "审批后修改本段的指定镜头或整段视频提示词。SRT、时码和已选媒体保持不变。", map[string]any{"episodeId": str("所属集ID"), "shotId": str("生成段ID"), "frameId": str("段内镜头ID，多镜头段编辑动作或画面时必填"), "expectedRevision": map[string]any{"type": "integer", "minimum": 1}, "expectedStateHash": str("读取时返回的 stateHash"), "fields": map[string]any{"type": "object", "properties": map[string]any{"action": str("该镜动作与表情"), "imagePrompt": str("该镜画面"), "videoPrompt": str("整段完整视频提示词")}, "additionalProperties": false}}, "episodeId", "shotId", "expectedRevision", "expectedStateHash", "fields"),
 		add(agenttool.NarrationOpenView, "请求浏览器打开当前文案解说作品的工序，收到浏览器回执后确认到达。", map[string]any{"view": map[string]any{"type": "string", "enum": []string{"overview", "copy", "assets", "studio", "final", "inbox", "settings"}}, "episodeId": str("打开指定集，项目级页面可省略"), "episodeNumber": map[string]any{"type": "integer", "minimum": 1}}, "view"),
 		add(agenttool.NarrationModelList, "查询当前用户可用的文案解说文本、图片、视频模型与能力和价格。", map[string]any{}),
 		add(agenttool.NarrationSettingsUpdate, "经审批保存文案解说项目设置；先读取最新项目revision和完整settings，换模型先查目录，未修改的设置需保留。", map[string]any{"expectedRevision": map[string]any{"type": "integer", "minimum": 1}, "name": str("可选作品名"), "style": str("可选视觉风格"), "aspectRatio": map[string]any{"type": "string", "enum": []string{"16:9", "9:16", "1:1"}}, "settings": map[string]any{"type": "object", "properties": map[string]any{"reviewMode": map[string]any{"type": "string", "enum": []string{"step", "every", "sample", "auto"}}, "mediaMode": map[string]any{"type": "string", "enum": []string{"manual", "auto"}}, "worldNotes": str("作品世界锚卡"), "storyboard": map[string]any{"type": "object", "description": "结构化规则：segmentMode(auto/fixed/range)、segmentSeconds、segmentMinSeconds、segmentMaxSeconds、pacing、performance、cameraMotion、transition、transitionMs；保留完整对象"}, "storyboardRules": str("分镜规则，不改写 SRT"), "videoContinuity": map[string]any{"type": "string", "enum": []string{"parallel", "scene_tail"}}, "videoResolution": str("视频分辨率"), "referenceLimit": map[string]any{"type": "integer", "minimum": 0, "maximum": 20}, "skills": map[string]any{"type": "object", "description": "bible/script/prompt 的技能引用，各包含 skillId、path、skillName"}, "textThinking": map[string]any{"type": "object", "description": "bible/script/prompt 的思考等级"}, "assets": map[string]any{"type": "object", "description": "完整参考图方案，保留 mode/characterPrompt/scenePrompt/propPrompt/characterRatio/resolution/sceneResolution/propResolution"}, "concurrency": map[string]any{"type": "integer", "minimum": 1, "maximum": 4}, "models": map[string]any{"type": "object", "description": "text/bibleText/scriptText/promptText/image/video/characterImage/sceneImage/propImage，值是目录选项对应的logicalModelId或provider=system,model,config.channelId/config.model，可带label。", "additionalProperties": map[string]any{"type": "object", "properties": map[string]any{"logicalModelId": str("逻辑模型ID"), "provider": str("system"), "model": str("渠道模型键"), "label": str("模型名称"), "config": map[string]any{"type": "object", "additionalProperties": true}}, "additionalProperties": false}}}, "required": []string{"concurrency", "models"}, "additionalProperties": false}}, "expectedRevision", "settings"),

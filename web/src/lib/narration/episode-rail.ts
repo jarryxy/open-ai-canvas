@@ -24,6 +24,8 @@ export function narrationEpisodeRailState(detail?: NarrationDetail, failed = fal
                         : "正在保存结果";
         return { status: "running", tone: "active", label } as const;
     }
+    if (progress.reviewPrompts) return { status: "attention", tone: "review", label: `${progress.reviewPrompts} 段提示词待核对` } as const;
+    if (progress.staleVideos) return { status: "attention", tone: "review", label: `${progress.staleVideos} 段视频待核对` } as const;
     if (detail.final && !detail.finalStale) return { status: "done", tone: "done", label: `已完成 · ${formatDuration(detail.final.durationMs ?? detail.episode.durationMs)}` } as const;
     if (detail.finalStale) return { status: "attention", tone: "review", label: "已修改 · 待重新合成" } as const;
     if (progress.status === "ready") return { status: "attention", tone: "review", label: "待本机合成" } as const;

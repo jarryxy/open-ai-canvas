@@ -2,7 +2,7 @@ import { BoardLayoutControl, PipelineTableHead, previewBoxStyle, useBoardLayout 
 import "../projects/studio/pipeline-board.css";
 import { ProductionSegmentStatus } from "@/components/production/segment-status";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { App, Button, Dropdown, Input, Popconfirm, Popover } from "antd";
+import { App, Button, Checkbox, Dropdown, Input, Popconfirm, Popover } from "antd";
 import { AlertCircle, Box, ChevronDown, Brush, Check, ChevronLeft, ChevronRight, FileText, Film, Library, Settings, ListFilter, Image as ImageIcon, Pencil, Play, Search, Upload, Video } from "lucide-react";
 import { SegmentNavigation, StoryboardCard, StoryboardPagination, storyboardPage, STORYBOARD_PAGE_SIZE } from "@/components/production/storyboard-card";
 import { StoryboardThumbnail, useStoryboardThumbnailVisibility, type ObserveStoryboardCard } from "@/components/production/storyboard-thumbnail";
@@ -13,12 +13,13 @@ import type { NarrationDetail, NarrationModelChoice, NarrationSettings, Narratio
 import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
 import { narrationChoiceKey, narrationModelOptions } from "@/lib/narration/model-choice";
 import { useNarrationModels } from "./narration-model-picker";
-import { mergeNarrationSegments, narrationFrames, splitNarrationSegment } from "@/lib/narration/segments";
+import { mergeNarrationSegments, narrationFrames, narrationSceneIds, splitNarrationSegment } from "@/lib/narration/segments";
 
 import { NarrationSegmentShots } from "./narration-segment-shots";
 import { NarrationStudioReview, useNarrationReview } from "./narration-studio-review";
 import { ProductionTakeList } from "@/components/production/take-list";
 import { NarrationVideoControls } from "./narration-video-controls";
+import { narrationPromptReady, narrationPromptStatus } from "@/lib/narration/review";
 import { narrationPromptState } from "@/lib/narration/prompt";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import type { NarrationCanvasEditor } from "@/services/narration-canvas";
@@ -34,6 +35,7 @@ export type NarrationStudioViewProps = {
     aspectRatio: string;
     videoModelControl: ReactNode;
     onSettings?: () => void;
+    referenceLimit?: number;
     onBatchGenerate?: (shots: NarrationShot[], revision: number) => Promise<void>;
     defaultVideoModel?: NarrationModelChoice;
     promptModel?: NarrationModelChoice;
@@ -46,16 +48,19 @@ export type NarrationStudioViewProps = {
     onSave: (shot: NarrationShot, revision: number, rewrite?: NarrationRewritePatch) => Promise<void>;
     onGenerate: (shot: NarrationShot, revision: number) => Promise<void>;
     onUpload: (shot: NarrationShot, file: File, revision: number) => Promise<void>;
+    onOpenCopy?: (shot: NarrationShot) => void;
+    onDirtyChange?: (dirty: boolean) => void;
     onOpenAssets?: (assetId?: string) => void;
 };
 
-type StateId = "pending" | "busy" | "ready" | "review" | "failed";
+type StateId = "pending" | "busy" | "ready" | "review" | "stale" | "failed";
 const FILTERS: { id: "all" | StateId; label: string }[] = [
     { id: "all", label: "全部" },
     { id: "pending", label: "待生成视频" },
     { id: "busy", label: "生成中" },
     { id: "ready", label: "视频已生成" },
     { id: "review", label: "待核对" },
+    { id: "stale", label: "旧版视频" },
     { id: "failed", label: "失败" },
 ];
 
@@ -76,8 +81,16 @@ function shotState(detail: NarrationDetail, shot: NarrationShot): { id: StateId;
     if (status === "failed") return { id: "failed", label: "生成失败", error: binding?.task?.error };
     if (status === "cancelled") return { id: "failed", label: "已取消，可重试" };
     if (status === "succeeded" && !binding?.applied) return { id: "busy", label: "正在保存结果" };
-    if (shot.assetsStale) return { id: "review", label: "视频需重新生成" };
+    if (narrationPromptStatus(shot) === "review") return { id: "review", label: "提示词待核对" };
+    if (shot.videoStatus === "review") return { id: "review", label: "视频待核对" };
+    if (shot.videoStatus === "stale" || (!shot.videoStatus && shot.assetsStale)) return { id: "stale", label: "旧版视频" };
     return shot.resourceId ? { id: "ready", label: "视频已生成" } : { id: "pending", label: "待生成视频" };
+}
+
+function matchesState(filter: "all" | StateId, detail: NarrationDetail, shot: NarrationShot, state: ReturnType<typeof shotState>) {
+    if (filter === "review") return state.id === filter || detail.needsReview || narrationPromptStatus(shot) === "review" || shot.videoStatus === "review";
+    if (filter === "stale") return shot.videoStatus === "stale" || (!shot.videoStatus && !!shot.assetsStale);
+    return filter === "all" || state.id === filter;
 }
 
 function Status({ state }: { state: ReturnType<typeof shotState> }) {
@@ -93,6 +106,7 @@ export default function NarrationStudioView({
     onSettings,
     onBatchGenerate,
     defaultVideoModel,
+    referenceLimit,
     promptModel,
     storyboard,
     planningControls,
@@ -104,6 +118,8 @@ export default function NarrationStudioView({
     onGenerate,
     onUpload,
     onOpenAssets,
+    onOpenCopy,
+    onDirtyChange,
 }: NarrationStudioViewProps) {
     const [searchParams] = useSearchParams();
     const requestedShot = searchParams.get("shot");
@@ -123,7 +139,8 @@ export default function NarrationStudioView({
     const [focusedId, setFocusedId] = useState(detail.shots[0]?.id || "");
     const [search, setSearch] = useState("");
     const [filter, setFilter] = useState<"all" | StateId>("all");
-    const [editor, setEditor] = useState<{ draft: NarrationShot; original: NarrationShot; revision: number } | null>(null);
+    const [editor, setEditor] = useState<{ draft: NarrationShot; original: NarrationShot; revision: number; hash: string } | null>(null);
+    const [includeExisting, setIncludeExisting] = useState(false);
     const [pending, setPending] = useState(false);
     const [error, setError] = useState("");
     const [mediaError, setMediaError] = useState(false);
@@ -137,7 +154,12 @@ export default function NarrationStudioView({
     const focused = detail.shots.find((shot) => shot.id === focusedId) || detail.shots[0];
     const current = editor ? detail.shots.find((shot) => shot.id === editor.draft.id) : undefined;
     const dirty = !!editor && JSON.stringify(editor.draft) !== JSON.stringify(editor.original);
-    const stale = !!editor && (editor.revision !== detail.episode.revision || !current || JSON.stringify(current) !== JSON.stringify(editor.original));
+    useEffect(() => {
+        onDirtyChange?.(dirty);
+        return () => onDirtyChange?.(false);
+    }, [dirty, onDirtyChange]);
+    useEffect(() => setIncludeExisting(false), [detail.episode.id]);
+    const stale = !!editor && (editor.revision !== detail.episode.revision || editor.hash !== detail.stateHash || !current || JSON.stringify(current) !== JSON.stringify(editor.original));
     const operationBusy = busy || pending;
     // 内容保存会递增整集版本；生成与查看不应继承此写入锁。
     const locked = operationBusy || narrationPendingWrites(detail).length > 0;
@@ -149,7 +171,7 @@ export default function NarrationStudioView({
     const visible = rows.filter(
         ({ shot, index, state }) =>
             review.matches(index) &&
-            (filter === "all" || state.id === filter) &&
+            matchesState(filter, detail, shot, state) &&
             `${index + 1} ${shot.action} ${shot.videoPrompt} ${shot.assetIds.map((id) => assetsById.get(id)?.name || "").join(" ")}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
     );
     const {
@@ -178,7 +200,7 @@ export default function NarrationStudioView({
         },
     };
     const ready = rows.filter(({ state }) => state.id === "ready").length;
-    const promptReady = detail.shots.filter((shot) => shot.videoPrompt.trim()).length;
+    const promptReady = detail.shots.filter((shot) => narrationPromptReady(detail, shot)).length;
 
     useEffect(() => {
         setFocusedId(detail.shots[0]?.id || "");
@@ -193,7 +215,7 @@ export default function NarrationStudioView({
         const shot = detail.shots.find((s) => s.id === requestedShot);
         if (shot) {
             setFocusedId(shot.id);
-            setEditor({ draft: { ...shot, assetIds: [...shot.assetIds], cueIds: [...shot.cueIds] }, original: shot, revision: detail.episode.revision });
+            setEditor({ draft: { ...shot, assetIds: [...shot.assetIds], cueIds: [...shot.cueIds] }, original: shot, revision: detail.episode.revision, hash: detail.stateHash });
         }
     }, [requestedShot, detail.episode.id]);
 
@@ -205,9 +227,9 @@ export default function NarrationStudioView({
 
     useEffect(() => {
         if (!editor || dirty || pending || !current) return;
-        if (editor.revision === detail.episode.revision && JSON.stringify(current) === JSON.stringify(editor.original)) return;
-        setEditor({ draft: { ...current, assetIds: [...current.assetIds], cueIds: [...current.cueIds] }, original: current, revision: detail.episode.revision });
-    }, [current, detail.episode.revision, dirty, pending, editor]);
+        if (editor.revision === detail.episode.revision && editor.hash === detail.stateHash && JSON.stringify(current) === JSON.stringify(editor.original)) return;
+        setEditor({ draft: { ...current, assetIds: [...current.assetIds], cueIds: [...current.cueIds] }, original: current, revision: detail.episode.revision, hash: detail.stateHash });
+    }, [current, detail.episode.revision, detail.stateHash, dirty, pending, editor]);
 
     function guardDraft() {
         if (!dirty) return true;
@@ -218,7 +240,7 @@ export default function NarrationStudioView({
     function openShot(shot: NarrationShot) {
         if (pending || !guardDraft()) return;
         setFocusedId(shot.id);
-        setEditor({ draft: { ...shot, assetIds: [...shot.assetIds], cueIds: [...shot.cueIds] }, original: shot, revision: detail.episode.revision });
+        setEditor({ draft: { ...shot, assetIds: [...shot.assetIds], cueIds: [...shot.cueIds] }, original: shot, revision: detail.episode.revision, hash: detail.stateHash });
         setError("");
     }
 
@@ -248,12 +270,46 @@ export default function NarrationStudioView({
     }
 
     const cueText = (shot: NarrationShot) => (detail.needsReview ? "SRT 已替换，本镜头的文案关联待核对。" : shot.cueIds.map((id) => cuesById.get(id)?.text || "（未匹配的字幕）").join("\n") || "未关联文案");
-    const shotTitle = (shot: NarrationShot) => shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.kind === "scene")?.name || `第 ${detail.shots.findIndex((item) => item.id === shot.id) + 1} 段`;
-    const available = rows.filter(({ shot, state }) => state.id !== "busy" && (!shot.resourceId || shot.assetsStale) && shot.videoPrompt.trim() && !narrationShotGenerationBlocked(detail, shot)).map((row) => row.shot);
+    const shotTitle = (shot: NarrationShot) =>
+        narrationSceneIds(shot, detail.assets)
+            .map((id) => assetsById.get(id)?.name)
+            .filter(Boolean)
+            .join(" / ") || `第 ${detail.shots.findIndex((item) => item.id === shot.id) + 1} 段`;
+    const available = rows
+        .filter(
+            ({ shot, state }) =>
+                state.id !== "busy" &&
+                (!shot.resourceId || (includeExisting && (shot.videoStatus === "review" || shot.videoStatus === "stale" || (!shot.videoStatus && shot.assetsStale)))) &&
+                narrationPromptReady(detail, shot) &&
+                !narrationShotGenerationBlocked(detail, shot),
+        )
+        .map((row) => row.shot);
+    const batchVideos = onBatchGenerate && (
+        <>
+            <Checkbox checked={includeExisting} onChange={(event) => setIncludeExisting(event.target.checked)}>
+                重拍需核对或旧版的视频
+            </Checkbox>
+            <Popconfirm
+                title={`批量生成 ${available.length} 段视频？`}
+                description={`将生成 ${available.filter((s) => !s.resourceId).length} 段缺失视频，重拍 ${available.filter((s) => s.resourceId).length} 段已有视频。仅使用已就绪的提示词，按实际模型用量计费。`}
+                onConfirm={() => perform(() => onBatchGenerate(available, detail.episode.revision))}
+            >
+                <Button type="primary" size="small" icon={<Play size={13} />} disabled={operationBusy || !canGenerate || detail.needsReview || !available.length}>
+                    一键批产{available.length ? " · " + available.length : ""}
+                </Button>
+            </Popconfirm>
+        </>
+    );
     function generationButton(shot: NarrationShot, revision: number, extraDisabled = false) {
         const state = shotState(detail, shot);
+        if (narrationPromptStatus(shot) === "review")
+            return (
+                <Button size="small" disabled={pending || extraDisabled} onClick={() => openShot(shot)}>
+                    核对提示词
+                </Button>
+            );
         return (
-            <Popconfirm title={`生成镜头 ${detail.shots.findIndex((item) => item.id === shot.id) + 1} 视频？`} description="将调用所选视频模型并按渠道规则计费，生成素材按镜头时长裁切使用。" onConfirm={() => perform(() => onGenerate(shot, revision))}>
+            <Popconfirm title={`生成第 ${detail.shots.findIndex((item) => item.id === shot.id) + 1} 段视频？`} description="将调用所选视频模型并按渠道规则计费，生成素材按镜头时长裁切使用。" onConfirm={() => perform(() => onGenerate(shot, revision))}>
                 <Button
                     size="small"
                     type={shot.resourceId ? "default" : "primary"}
@@ -266,6 +322,11 @@ export default function NarrationStudioView({
         );
     }
 
+    const nextSegment = detail.shots[shotIndex + 1];
+    const crossesScenes = !!current && !!nextSegment && new Set([...narrationSceneIds(current, detail.assets), ...narrationSceneIds(nextSegment, detail.assets)]).size > 1;
+    const mergeTooLong = !!current && !!nextSegment && requestSeconds({ ...current, endMs: nextSegment.endMs }) === "超出当前档位";
+    const mergedRefCount = current && nextSegment ? new Set([...(current.referenceAssetIds ?? current.assetIds), ...(nextSegment.referenceAssetIds ?? nextSegment.assetIds)]).size : 0;
+    const referenceWarning = referenceLimit && mergedRefCount > referenceLimit ? `两段共关联 ${mergedRefCount} 个参考资产，作品设置上限为 ${referenceLimit}，请核对合并后的参考顺序。` : "";
     function references(shot: NarrationShot) {
         return (
             <div className="narration-studio-references">
@@ -301,11 +362,11 @@ export default function NarrationStudioView({
                             trigger={["click"]}
                             menu={{
                                 selectedKeys: [filter],
-                                items: FILTERS.map(({ id, label }) => ({ key: id, label: label + " · " + (id === "all" ? rows.length : rows.filter((r) => r.state.id === id).length) })),
+                                items: FILTERS.map(({ id, label }) => ({ key: id, label: label + " · " + (id === "all" ? rows.length : rows.filter((r) => matchesState(id, detail, r.shot, r.state)).length) })),
                                 onClick: ({ key }) => setFilter(key as typeof filter),
                             }}
                         >
-                            <button type="button" className="drama-sheet-tool" aria-label="筛选镜头状态">
+                            <button type="button" className="drama-sheet-tool" aria-label="筛选生成段状态">
                                 <ListFilter size={14} />
                                 {FILTERS.find((f) => f.id === filter)?.label}
                             </button>
@@ -321,7 +382,7 @@ export default function NarrationStudioView({
                             trigger="click"
                             content={
                                 <div className="narration-asset-options">
-                                    <Input aria-label="搜索镜头" placeholder="镜号、动作或场景" value={search} onChange={(e) => setSearch(e.target.value)} allowClear />
+                                    <Input aria-label="搜索镜头" placeholder="段号、动作或场景" value={search} onChange={(e) => setSearch(e.target.value)} allowClear />
                                     {videoModelControl}
                                 </div>
                             }
@@ -337,20 +398,14 @@ export default function NarrationStudioView({
                             <Library size={14} />
                             资产库
                         </button>
-                        {onBatchGenerate && (
-                            <Popconfirm title={"批量生成 " + available.length + " 个镜头？"} description="仅提交已就绪且缺少视频或需要更新的镜头，按实际模型用量计费。" onConfirm={() => perform(() => onBatchGenerate(available, detail.episode.revision))}>
-                                <Button type="primary" size="small" icon={<Play size={13} />} disabled={operationBusy || !canGenerate || detail.needsReview || !available.length}>
-                                    一键批产{available.length ? " · " + available.length : ""}
-                                </Button>
-                            </Popconfirm>
-                        )}
+                        {batchVideos}
                     </div>
                 ) : (
                     <>
                         <div className="narration-studio-toolbar">
                             <BoardLayoutControl value={layout} onChange={setLayout} />
                             <span>
-                                <b>{detail.shots.length}</b> 镜
+                                <b>{detail.shots.length}</b> 段 · {detail.shots.reduce((n, s) => n + narrationFrames(s).length, 0)} 镜
                             </span>
                             <span>{(detail.episode.durationMs / 1000).toFixed(1)} 秒</span>
                             <span className="narration-studio-meter">
@@ -360,15 +415,16 @@ export default function NarrationStudioView({
                                 视频 <progress value={ready} max={Math.max(1, detail.shots.length)} /> {ready}/{detail.shots.length}
                             </span>
                             <div className="narration-studio-model">{videoModelControl}</div>
+                            {batchVideos}
                             <StoryboardPagination page={page} count={pageCount} onPage={(next) => setFocusedId(visible[next * STORYBOARD_PAGE_SIZE].shot.id)} />
                         </div>
                         <div className="narration-studio-filters">
-                            <Input aria-label="搜索镜头" placeholder="镜号、动作或场景" prefix={<Search size={14} />} value={search} onChange={(event) => setSearch(event.target.value)} allowClear />
+                            <Input aria-label="搜索镜头" placeholder="段号、动作或场景" prefix={<Search size={14} />} value={search} onChange={(event) => setSearch(event.target.value)} allowClear />
                             {review.selector}
-                            <div role="group" aria-label="镜头状态筛选">
+                            <div role="group" aria-label="生成段状态筛选">
                                 {FILTERS.map(({ id, label }) => (
                                     <button type="button" className="drama-filter" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
-                                        {label} <b>{id === "all" ? rows.length : rows.filter(({ state }) => state.id === id).length}</b>
+                                        {label} <b>{id === "all" ? rows.length : rows.filter(({ shot, state }) => matchesState(id, detail, shot, state)).length}</b>
                                     </button>
                                 ))}
                             </div>
@@ -399,7 +455,7 @@ export default function NarrationStudioView({
                         <div className="drama-sheet-list" aria-label="分镜流水线">
                             <PipelineTableHead scriptLabel="动作与原字幕" />
                             {pageRows.map(({ shot, index, state }) => (
-                                <article className="drama-sheet-row" key={shot.id} data-active={focused?.id === shot.id} onFocus={() => setFocusedId(shot.id)} onClick={() => setFocusedId(shot.id)} aria-label={`镜 ${index + 1}`}>
+                                <article className="drama-sheet-row" key={shot.id} data-active={focused?.id === shot.id} onFocus={() => setFocusedId(shot.id)} onClick={() => setFocusedId(shot.id)} aria-label={`第 ${index + 1} 段`}>
                                     <div className="drama-sheet-id">
                                         <strong>{String(index + 1).padStart(2, "0")}</strong>
                                         <small>{((shot.endMs - shot.startMs) / 1000).toFixed(1)} 秒</small>
@@ -433,7 +489,7 @@ export default function NarrationStudioView({
                                     </div>
                                     <div className="drama-sheet-actions">
                                         {generationButton(shot, detail.episode.revision)}
-                                        <button type="button" className="drama-sheet-tool" aria-label={`编辑镜头 ${index + 1}`} onClick={() => openShot(shot)}>
+                                        <button type="button" className="drama-sheet-tool" aria-label={`编辑第 ${index + 1} 段`} onClick={() => openShot(shot)}>
                                             <Pencil size={14} />
                                             详情
                                         </button>
@@ -470,11 +526,11 @@ export default function NarrationStudioView({
                 </div>
             </div>
             {layout === "grid" && (
-                <aside className="narration-studio-inspector" aria-label="镜头检查器">
+                <aside className="narration-studio-inspector" aria-label="生成段检查器">
                     <header>
                         <div>
-                            <span>镜头检查器</span>
-                            <h3>{focused ? `第 ${focusedIndex + 1} 镜` : "当前工作"}</h3>
+                            <span>生成段检查器</span>
+                            <h3>{focused ? `第 ${focusedIndex + 1} 段` : "当前工作"}</h3>
                         </div>
                         {focused && <Status state={shotState(detail, focused)} />}
                     </header>
@@ -567,7 +623,7 @@ export default function NarrationStudioView({
                         <header className="drama-sd-head">
                             <div className="min-w-0">
                                 <div className="drama-eyebrow">
-                                    第 {episodeNumber} 集 · 第 {shotIndex + 1} / {detail.shots.length} 段 · 镜头 {detail.shots.slice(0, shotIndex).reduce((sum, shot) => sum + narrationFrames(shot).length, 0) + 1}–
+                                    第 {episodeNumber} 集 · 第 {shotIndex + 1} / {detail.shots.length} 段 · 全集镜头 {detail.shots.slice(0, shotIndex).reduce((sum, shot) => sum + narrationFrames(shot).length, 0) + 1}–
                                     {detail.shots.slice(0, shotIndex).reduce((sum, shot) => sum + narrationFrames(shot).length, 0) + narrationFrames(editor.draft).length}
                                 </div>
                                 <div className="drama-sd-title">
@@ -577,6 +633,11 @@ export default function NarrationStudioView({
                                 </div>
                             </div>
                             <div className="drama-sd-nav">
+                                {onOpenCopy && current && (
+                                    <Button disabled={dirty || stale || operationBusy} onClick={() => onOpenCopy(current)}>
+                                        定位文案
+                                    </Button>
+                                )}
                                 <Dropdown
                                     trigger={["click"]}
                                     menu={{
@@ -664,22 +725,26 @@ export default function NarrationStudioView({
                                     <summary>调整生成段</summary>{" "}
                                     <div className="narration-video-actions">
                                         <Popconfirm
-                                            title="与下一段合并生成？"
-                                            description="保留各镜头的 SRT 时间与内容，已有视频进入历史，合并后需要重新生成。"
+                                            title={crossesScenes ? "跨场合并这两段？" : "与下一段合并生成？"}
+                                            description={`${crossesScenes ? "这两段涉及不同场景，合并后请核对切镜和场景参考。" : ""}${referenceWarning}保留逐镜内容与 SRT 时间。已有视频解除采用，原提示词可在新段恢复。合并后请重新生成或核对提示词。`}
                                             onConfirm={() =>
                                                 perform(async () => {
-                                                    await onSaveSegments(mergeNarrationSegments(detail.shots, shotIndex), editor.revision);
+                                                    await onSaveSegments(mergeNarrationSegments(detail.shots, shotIndex, detail.assets), editor.revision);
                                                     setEditor(null);
                                                 })
                                             }
                                         >
-                                            <Button size="small" disabled={locked || dirty || stale || detail.needsReview || shotIndex >= detail.shots.length - 1}>
+                                            <Button
+                                                size="small"
+                                                title={mergeTooLong ? "合并后的时长超出当前模型档位" : undefined}
+                                                disabled={locked || dirty || stale || detail.needsReview || mergeTooLong || !nextSegment || editor.draft.endMs !== nextSegment.startMs}
+                                            >
                                                 与下一段合并
                                             </Button>
                                         </Popconfirm>
                                         <Popconfirm
                                             title="按原分镜拆开本段？"
-                                            description="每个镜头独立生成视频，时间轴不变，已有段视频保留在历史中。"
+                                            description="每镜拆为一个生成段。SRT 时间轴不变，原段视频解除采用，新段可恢复原段提示词后核对，或重新生成提示词。"
                                             onConfirm={() =>
                                                 perform(async () => {
                                                     await onSaveSegments(splitNarrationSegment(detail.shots, shotIndex), editor.revision);
@@ -898,17 +963,18 @@ const NarrationStoryboardCard = memo(function NarrationStoryboardCard({
     generationDisabled: boolean;
 }) {
     const state = { id: stateId, label: stateLabel, error: stateError };
-    const cover = shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.kind === "scene" && asset.resourceId) || shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.resourceId);
+    const sceneAssets = (shot.sceneIds ?? shot.assetIds).map((id) => assetsById.get(id)).filter((a) => a?.kind === "scene");
+    const cover = sceneAssets.find((asset) => asset?.resourceId) || shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.resourceId);
     return (
         <StoryboardCard
             observeCard={observeCard}
             classes={NARRATION_CARD_CLASSES}
             number={String(index + 1).padStart(2, "0")}
-            title={shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.kind === "scene")?.name || `第 ${index + 1} 段`}
+            title={sceneAssets.map((a) => a?.name).join(" / ") || `第 ${index + 1} 段`}
             article={{
                 role: "listitem",
                 tabIndex: 0,
-                "aria-label": `镜头 ${index + 1}，${state.label}`,
+                "aria-label": `第 ${index + 1} 段，${state.label}`,
                 className: `narration-studio-card is-${state.id}`,
                 "data-current": focused,
                 "data-shot-id": shot.id,
@@ -925,13 +991,13 @@ const NarrationStoryboardCard = memo(function NarrationStoryboardCard({
                 },
             }}
             trailing={
-                <button className="narration-studio-inspect-button" type="button" aria-label={`查看镜头 ${index + 1} 检查器`} aria-pressed={focused} onClick={() => actions.current.setFocusedId(shot.id)}>
+                <button className="narration-studio-inspect-button" type="button" aria-label={`查看第 ${index + 1} 段检查器`} aria-pressed={focused} onClick={() => actions.current.setFocusedId(shot.id)}>
                     检查
                 </button>
             }
             coverResourceId={cover?.resourceId}
             coverAlt="镜头参考图"
-            openLabel={`打开镜头 ${index + 1}`}
+            openLabel={`打开第 ${index + 1} 段`}
             onOpen={() => actions.current.openShot(shot)}
             aspectRatio={aspectRatio}
             hasVideo={Boolean(shot.resourceId)}

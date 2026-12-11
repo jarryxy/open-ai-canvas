@@ -226,7 +226,11 @@ func (s *Service) planNarrationJianyingDraft(user, id string, req NarrationJiany
 	if plan.Preview.StaleSegments > 0 {
 		plan.Preview.Warnings = append(plan.Preview.Warnings, "部分镜头使用旧版本视频，下载前需要确认")
 	}
-	payload, err := json.Marshal([]any{user, id, p.AspectRatio, e.Title, e.SRT, e.DurationMs, root, req.Mode, req.Captions, state.Shots, plan.Preview.Segments, plan.Captions, fingerprints})
+	shots := make([]narration.Shot, len(state.Shots))
+	for i, shot := range state.Shots {
+		shots[i] = narration.WithoutReview(shot)
+	}
+	payload, err := json.Marshal([]any{user, id, p.AspectRatio, e.Title, e.SRT, e.DurationMs, root, req.Mode, req.Captions, shots, plan.Preview.Segments, plan.Captions, fingerprints})
 	if err != nil {
 		return nil, err
 	}

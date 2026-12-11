@@ -50,6 +50,7 @@ function DirectionChanges({ detail, before, after }: { detail: NarrationDetail; 
                 <Difference label="镜头数量" before={old.length + " 镜"} after={frames.length + " 镜"} />
                 <Difference label="段内切点" before={cuts(before)} after={cuts(after)} />
                 <Difference label="出镜资产" before={assets(before.assetIds)} after={assets(after.assetIds)} />
+                <Difference label="所属场景" before={assets(before.sceneIds || [])} after={assets(after.sceneIds || [])} />
                 {before.continuity !== after.continuity && <Difference label="起幅" before="跟随作品" after="重新起幅" />}
             </dl>
             <p className="text-muted-foreground">本段 {seconds(after.endMs - after.startMs)} 秒，原 SRT 和本段起止时间不变。时间从本段开头算起。</p>
@@ -70,9 +71,10 @@ function DirectionChanges({ detail, before, after }: { detail: NarrationDetail; 
                             <Difference label="运镜" before={prior?.camera} after={frame?.camera} />
                             <Difference label="转场" before={prior?.transition} after={frame?.transition} />
                             <Difference label="出镜资产" before={prior && assets(prior.assetIds)} after={frame && assets(frame.assetIds)} />
+                            <Difference label="所属场景" before={prior && assets(prior.sceneIds || [])} after={frame && assets(frame.sceneIds || [])} />
                             <Difference label="画面" before={prior?.imagePrompt} after={frame?.imagePrompt} />
                             <Difference label="动作" before={prior?.action} after={frame?.action} />
-                            <Difference label="运动" before={before.frames?.length ? prior?.videoPrompt : undefined} after={frame?.videoPrompt} />
+                            <Difference label="运动" before={prior?.movement} after={frame?.movement} />
                         </dl>
                     </details>
                 );
@@ -88,7 +90,11 @@ function rewriteBlockReason(detail: NarrationDetail, shot: NarrationShot, linked
     if (!original) return "本段已变化，请重新打开。";
     if (original.startMs !== shot.startMs || original.endMs !== shot.endMs) return "本段边界有未保存的变化，请先保存或撤销字幕调整。";
     if (!prepared) return "请等待本段视频设置与参考素材准备完成。";
-    if (!linked && JSON.stringify({ ...shot, videoPrompt: original.videoPrompt }) !== JSON.stringify(original)) return "仅修改提示词前，请先保存或撤销分镜草稿。";
+    if (!linked) {
+        const design = (s: NarrationShot) =>
+            JSON.stringify([s.continuity, s.referenceAssetIds, narrationFrames(s).map((f) => [f.id, f.startMs, f.endMs, f.cueIds, f.sceneIds, f.assetIds, f.action, f.imagePrompt, f.shotSize, f.camera, f.transition, f.movement])]);
+        if (design(shot) !== design(original)) return "仅修改提示词前，请先保存或撤销分镜草稿。";
+    }
     if (!linked && !shot.videoPrompt.trim()) return "请先填写视频提示词。";
     return "";
 }

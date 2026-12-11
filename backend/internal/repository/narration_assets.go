@@ -118,9 +118,11 @@ func markNarrationAssetShots(doc map[string]json.RawMessage, visual map[string]b
 	stale := false
 	for i, shot := range shots {
 		for _, id := range narration.ShotAssetIDs(shot) {
-			if visual[id] && shot.ResourceID != "" {
-				shots[i].AssetsStale = true
-				stale = true
+			if visual[id] {
+				if markNarrationVisualChange(&shots[i]) {
+					stale = true
+				}
+				break
 			}
 		}
 	}
@@ -128,6 +130,21 @@ func markNarrationAssetShots(doc map[string]json.RawMessage, visual map[string]b
 		doc["shots"] = json.RawMessage(assetJSON(shots))
 		doc["sampleApproved"] = json.RawMessage("false")
 	}
+}
+
+// A legacy episode has no saved review basis. Mark the affected body before
+// its first read can initialize a baseline from the already changed catalogue.
+func markNarrationVisualChange(s *narration.Shot) bool {
+	if s.VideoPrompt != "" && s.PromptSourceHash == "" {
+		s.PromptSourceHash = "changed-asset"
+	}
+	if s.ResourceID != "" {
+		s.AssetsStale = true
+		if s.VideoReviewHash == "" {
+			s.VideoReviewHash = "changed-asset"
+		}
+	}
+	return s.ResourceID != "" || s.VideoPrompt != ""
 }
 
 func (r *Repository) NarrationAssetCatalogue(user, project string) ([]narration.Asset, error) {
@@ -205,9 +222,7 @@ func (r *Repository) DeleteNarrationAsset(user, project, id string, version int6
 							return fmt.Errorf("资产仍被镜头引用，请先解除引用")
 						}
 						narration.RemapShotAsset(&shots[i], id, parent.ID)
-						if shots[i].ResourceID != "" {
-							shots[i].AssetsStale = true
-						}
+						markNarrationVisualChange(&shots[i])
 						remapped = true
 						break
 					}
@@ -361,8 +376,8 @@ func (r *Repository) MergeNarrationAsset(user, project string, source, target na
 			}
 			for i, shot := range shots {
 				for _, id := range narration.ShotAssetIDs(shot) {
-					if id == source.ID && shot.ResourceID != "" {
-						shots[i].AssetsStale = true
+					if id == source.ID {
+						markNarrationVisualChange(&shots[i])
 					}
 				}
 				narration.RemapShotAsset(&shots[i], source.ID, target.ID)

@@ -6,11 +6,16 @@ import { ShotTextField } from "@/components/production/script-controls";
 import { narrationNeedsPolling, narrationEpisodeProgress, narrationStageProgress } from "@/lib/narration/progress";
 import { narrationAssetEditingBlocked } from "@/lib/narration/asset-status";
 import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
+import { NarrationReviewActions } from "./narration-review-actions";
+import { NarrationSegmentShots } from "./narration-segment-shots";
+import { NarrationPromptBatchButton } from "./narration-prompt-batch";
+import { NarrationPromptRewrite } from "./narration-prompt-rewrite";
+import { narrationPromptStatus } from "@/lib/narration/review";
 import { NarrationCueEditor } from "./narration-cue-editor";
 import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { App, Button, Input, InputNumber, Popconfirm, Select, Upload as AntUpload } from "antd";
 import { ArrowLeft, CheckCheck, Clapperboard, Film, LayoutDashboard, Pencil, ScrollText, Brush, Upload, UsersRound } from "lucide-react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useBlocker, useParams, useSearchParams } from "react-router";
 import { narrationWorkflow } from "@/lib/narration/workflow";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppModal } from "@/components/ui/product/app-modal";
@@ -76,18 +81,26 @@ export default function NarrationPage() {
     const stage = stages.some((item) => item.id === search.get("stage")) ? search.get("stage")! : "overview";
     const view = search.get("view") === "inbox" ? "inbox" : search.get("view") === "settings" ? "settings" : undefined;
     const tab = stages.find((item) => item.id === stage)!.label;
+    const [editorDirty, setEditorDirty] = useState(false);
+    const blocker = useBlocker(editorDirty);
+    useEffect(() => {
+        if (blocker.state === "blocked") {
+            void message.warning("当前段有未保存的修改，请先保存或取消编辑。");
+            blocker.reset();
+        }
+    }, [blocker]);
     const [batchSettings, setBatchSettings] = useState(false);
     const [mobilePane, setMobilePane] = useState<"episodes" | "production">("production");
     const [railCollapsed, setRailCollapsed] = useState(false);
-    function openStage(label: string, assetId?: string) {
+    function openStage(label: string, targetId?: string) {
         setMobilePane("production");
         const next = new URLSearchParams(search);
         next.set("stage", stages.find((item) => item.label === label)?.id || "overview");
         next.delete("view");
         next.delete("shot");
         next.delete("assets");
-        if (assetId) next.set("asset", assetId);
-        else next.delete("asset");
+        next.delete("asset");
+        if (targetId) next.set(label === "资产" ? "asset" : "shot", targetId);
         setSearch(next);
     }
     function openView(view: "inbox" | "settings") {
@@ -178,6 +191,7 @@ export default function NarrationPage() {
                 tab={tab}
                 onSettings={() => setBatchSettings(true)}
                 setTab={openStage}
+                onDirtyChange={setEditorDirty}
                 railCollapsed={railCollapsed}
                 onToggleRail={() => setRailCollapsed((previous) => !previous)}
                 run={run}
@@ -485,6 +499,7 @@ function Episode({
     onSettings,
     railCollapsed,
     onToggleRail,
+    onDirtyChange,
 }: {
     id: string;
     episodeNumber: number;
@@ -492,6 +507,7 @@ function Episode({
     tab: string;
     onSettings: () => void;
     setTab: (tab: string, assetId?: string) => void;
+    onDirtyChange: (dirty: boolean) => void;
     railCollapsed: boolean;
     onToggleRail: () => void;
     run: Runner;
@@ -504,7 +520,17 @@ function Episode({
     const [renaming, setRenaming] = useState(false);
     const [title, setTitle] = useState("");
     const [shotEdit, setShotEdit] = useState<api.NarrationShot | null>(null);
+    const [originalEdit, setOriginalEdit] = useState<api.NarrationShot | null>(null);
+    const [prepareForId, setPrepareForId] = useState("");
+    const copyDirty = !!shotEdit && JSON.stringify(shotEdit) !== JSON.stringify(originalEdit);
+    useEffect(() => {
+        if (tab !== "文案") return;
+        onDirtyChange(copyDirty);
+        return () => onDirtyChange(false);
+    }, [copyDirty, tab, onDirtyChange]);
     const [editorRevision, setEditorRevision] = useState(0);
+    const [editorHash, setEditorHash] = useState("");
+    const [searchParams] = useSearchParams();
     useEffect(() => {
         setShotEdit(null);
     }, [tab]);
@@ -515,6 +541,27 @@ function Episode({
     });
     const catalog = useNarrationModels();
     const data = query.data;
+    const savedCopyShot = data?.shots.find((s) => s.id === shotEdit?.id);
+    useEffect(() => {
+        if (tab !== "文案" || copyDirty || !data || !savedCopyShot || !shotEdit || busy || (editorHash === data.stateHash && editorRevision === data.episode.revision)) return;
+        setOriginalEdit(savedCopyShot);
+        setShotEdit({ ...savedCopyShot });
+        setEditorRevision(data.episode.revision);
+        setEditorHash(data.stateHash);
+    }, [tab, copyDirty, data, savedCopyShot, shotEdit, busy, editorHash, editorRevision]);
+    const copyVideo = project.settings.models.video;
+    const copyPreparation = useQuery({
+        queryKey: ["narration", userId, "copy-video-prepare", id, shotEdit?.id, data?.stateHash, copyVideo],
+        queryFn: ({ signal }) =>
+            api.prepareNarrationVideo(
+                id,
+                { revision: data!.episode.revision, expectedStateHash: data!.stateHash, kind: "video", targetId: shotEdit!.id, logicalModelId: copyVideo?.logicalModelId, provider: copyVideo?.provider, model: copyVideo?.model, config: copyVideo?.config },
+                signal,
+            ),
+        enabled: tab === "文案" && prepareForId === shotEdit?.id && !!userId && !!shotEdit && !!data && !data.needsReview,
+        retry: false,
+        staleTime: 30000,
+    });
     const active = data && (narrationEpisodeProgress(data).active.length > 0 || narrationEpisodeProgress(data).applying.length > 0);
     const locked = busy || active;
     const models = narrationModelOptions(catalog.data);
@@ -587,28 +634,34 @@ function Episode({
                 [
                     { kind: "assets", key: "bibleText", label: "提取资产" },
                     { kind: "plan", key: "scriptText", label: "拆分分镜" },
-                    { kind: "prompts", key: "promptText", label: "生成视频提示词" },
                 ] as const
             ).map(({ kind, key, label }) => (
                 <Popconfirm key={kind} title={`${label}？`} description="使用该步骤的模型、技能和思考等级，按渠道规则计费。生成成功并通过校验后自动采用。" onConfirm={() => run(() => generate(kind))}>
-                    <Button disabled={locked || paused || !(modelIds[key] || modelIds.text) || (kind === "plan" && !data.assetsPrepared) || (kind === "prompts" && (!data.shots.length || data.needsReview))}>{label}</Button>
+                    <Button disabled={locked || paused || !(modelIds[key] || modelIds.text) || (kind === "plan" && !data.assetsPrepared)}>{label}</Button>
                 </Popconfirm>
             ))}
+            <NarrationPromptBatchButton detail={data} model={modelIds.promptText || modelIds.text} disabled={!!locked || paused} />
         </>
     );
+    const staleEdit = !!shotEdit && (editorRevision !== data.episode.revision || editorHash !== data.stateHash);
     const saveShot = () =>
-        run(async () => {
-            if (shotEdit)
-                await save({
-                    revision: editorRevision,
-                    shots: applyNarrationShotEdit(data.shots, shotEdit, data.cues),
-                });
-            setShotEdit(null);
-        });
+        run(
+            async () => {
+                if (staleEdit) throw new Error("分镜已更新，请取消后重新打开。");
+                if (shotEdit && copyDirty)
+                    await save({
+                        expectedStateHash: editorHash,
+                        revision: editorRevision,
+                        shots: applyNarrationShotEdit(data.shots, shotEdit, data.cues),
+                    });
+                setShotEdit(null);
+            },
+            { throwOnError: true },
+        );
     const shotFields = shotEdit && (
         <div className="narration-fields">
             <p className="narration-muted">调整切点时，相邻镜头边界同步移动，字幕时间不变。</p>
-            <NarrationCueEditor key={shotEdit.id} cueIds={shotEdit.cueIds} cues={data.cues} disabled={!!locked} onApply={(ids) => setShotEdit(selectNarrationShotCues(data.shots, shotEdit, ids, data.cues))} />
+            <NarrationCueEditor key={shotEdit.id} cueIds={shotEdit.cueIds} cues={data.cues} disabled={!!locked || staleEdit} onApply={(ids) => setShotEdit(selectNarrationShotCues(data.shots, shotEdit, ids, data.cues))} />
             <div className="narration-shot-times">
                 <label>
                     开始时间（秒）
@@ -635,20 +688,51 @@ function Episode({
                     />
                 </label>
             </div>
-            <ShotTextField label="动作与表情" value={shotEdit.action} disabled={locked} rows={3} onChange={(action) => setShotEdit({ ...shotEdit, action })} />
-            <ShotTextField label="起始画面" value={shotEdit.imagePrompt} disabled={locked} rows={3} onChange={(imagePrompt) => setShotEdit({ ...shotEdit, imagePrompt })} />
-            <ShotTextField label="视频提示词" value={shotEdit.videoPrompt} disabled={locked} rows={5} onChange={(videoPrompt) => setShotEdit({ ...shotEdit, videoPrompt })} />
-            <label>
-                关联资产
-                <Select aria-label="关联资产" disabled={locked} mode="multiple" value={shotEdit.assetIds} options={data.assets.map((asset) => ({ label: asset.name, value: asset.id }))} onChange={(assetIds) => setShotEdit({ ...shotEdit, assetIds })} />
-            </label>
+            <NarrationSegmentShots detail={data} shot={shotEdit} disabled={!!locked || staleEdit} onChange={setShotEdit} onSave={saveShot} />
+            <details className="border-t border-border pt-2">
+                <summary className="cursor-pointer">完整视频提示词 · {{ ready: "已同步", missing: "未撰写", review: "待核对" }[narrationPromptStatus(shotEdit)]}</summary>
+                <NarrationReviewActions detail={data} shot={shotEdit} disabled={!!locked || staleEdit || copyDirty || data.needsReview} />
+                <ShotTextField label="视频提示词" value={shotEdit.videoPrompt} disabled={!!locked || staleEdit} rows={5} onChange={(videoPrompt) => setShotEdit({ ...shotEdit, videoPrompt })} />
+            </details>
+            <div
+                onClickCapture={(event) => {
+                    if ((event.target as Element).closest("summary")) setPrepareForId(shotEdit.id);
+                }}
+            >
+                <NarrationPromptRewrite
+                    key={shotEdit.id}
+                    detail={data}
+                    shot={shotEdit}
+                    model={modelIds.promptText || modelIds.text}
+                    prepared={copyPreparation.data}
+                    applyDisabled={!!locked || staleEdit}
+                    onApply={(candidate) =>
+                        run(
+                            async () => {
+                                await api.updateNarrationEpisode(id, candidate.patch);
+                                setShotEdit(null);
+                            },
+                            { throwOnError: true },
+                        )
+                    }
+                />
+                {copyPreparation.isError && prepareForId === shotEdit.id && (
+                    <p role="alert">
+                        {copyPreparation.error.message}{" "}
+                        <Button size="small" onClick={() => void copyPreparation.refetch()}>
+                            重新读取参考素材
+                        </Button>
+                    </p>
+                )}
+            </div>
+            {staleEdit && <p role="alert">分镜已更新，请取消后重新打开。</p>}
         </div>
     );
     const shotEditor = (
         <div className="narration-copy-editor" aria-label="编辑镜头">
             {shotFields}
             <div className="narration-actions">
-                <Button type="primary" disabled={locked} loading={busy} onClick={() => void saveShot()}>
+                <Button type="primary" disabled={locked || staleEdit} loading={busy} onClick={() => void saveShot().catch((err) => message.error(err instanceof Error ? err.message : "保存失败"))}>
                     保存镜头
                 </Button>
                 <Button disabled={busy} onClick={() => setShotEdit(null)}>
@@ -695,7 +779,7 @@ function Episode({
                             }}
                         />
                         <p className="narration-episode-heading-meta">
-                            {data.shots.length} 镜 · {(data.episode.durationMs / 1000).toFixed(1)} 秒
+                            {data.shots.length} 段 · {data.shots.reduce((n, s) => n + (s.frames?.length || 1), 0)} 镜 · {(data.episode.durationMs / 1000).toFixed(1)} 秒
                         </p>
                     </div>
                     <Button
@@ -753,14 +837,25 @@ function Episode({
                 <NarrationCopyView
                     detail={data}
                     busy={!!locked}
-                    replacingDisabled={busy}
+                    requestedShot={searchParams.get("shot") || undefined}
+                    onOpenStudio={(shot) => {
+                        if (copyDirty) {
+                            void message.warning("当前段有未保存的修改，请先保存或取消。");
+                            return;
+                        }
+                        setTab("片场", shot.id);
+                    }}
+                    replacingDisabled={busy || copyDirty}
                     onEditShot={(shot) => {
                         if (shotEdit?.id !== shot.id) {
-                            if (shotEdit && JSON.stringify(shotEdit) !== JSON.stringify(data.shots.find((item) => item.id === shotEdit.id))) {
+                            if (copyDirty) {
                                 void message.warning("当前镜头有未保存的修改，请先保存或取消。");
                                 return false;
                             }
                             setEditorRevision(data.episode.revision);
+                            setOriginalEdit(shot);
+                            setEditorHash(data.stateHash);
+                            setPrepareForId("");
                             setShotEdit({ ...shot });
                         }
                         return true;
@@ -780,6 +875,7 @@ function Episode({
                     aspectRatio={project.aspectRatio}
                     canGenerate={!!modelIds.video}
                     videoModelControl={modelSelect("video")}
+                    referenceLimit={project.settings.referenceLimit}
                     defaultVideoModel={modelIds.video}
                     promptModel={modelIds.promptText || modelIds.text}
                     storyboard={project.settings.storyboard}
@@ -790,6 +886,8 @@ function Episode({
                         navigate(path);
                     }}
                     planningControls={planningControls}
+                    onDirtyChange={onDirtyChange}
+                    onOpenCopy={(shot) => setTab("文案", shot.id)}
                     onOpenAssets={(assetId) => setTab("资产", assetId)}
                     onSave={(shot, revision, rewrite) =>
                         run(

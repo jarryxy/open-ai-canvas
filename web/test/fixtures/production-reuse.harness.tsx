@@ -480,17 +480,22 @@ test("文案真实组件共用场景与原文面板，选择镜头不会改写 S
     const source = {
         episode: { id: "copy", fileName: "source.srt", durationMs: 1000 },
         cues: [{ id: "cue", startMs: 0, endMs: 1000, text: "原始字幕\n保留换行" }],
-        shots: [{ id: "shot", startMs: 0, endMs: 1000, assetIds: ["scene"], cueIds: ["cue"], action: "开门" }],
+        shots: [{ id: "shot", startMs: 0, endMs: 1000, assetIds: ["scene"], cueIds: ["cue"], action: "开门", imagePrompt: "门口", videoPrompt: "开门" }],
         assets: [{ id: "scene", kind: "scene", name: "客厅" }],
         needsReview: false,
         warnings: [],
     };
     const before = JSON.stringify(source),
+        goToStudio = mock(() => {}),
         select = mock(() => {});
-    await act(async () => root.render(<CopyView detail={source as unknown as NarrationDetail} busy={false} onEditShot={select} onReplace={() => {}} onDownload={() => {}} planningControls={null} />));
+    await act(async () => root.render(<CopyView detail={source as unknown as NarrationDetail} busy={false} onOpenStudio={goToStudio} onEditShot={select} onReplace={() => {}} onDownload={() => {}} planningControls={null} />));
     expect(host.querySelector(".narration-screenplay-scene")?.textContent).toContain("场 1客厅");
-    await act(async () => host.querySelector<HTMLElement>('[aria-label="选择镜头 1，有原文出处"]')!.click());
+    await act(async () => host.querySelector<HTMLElement>('[aria-label="选择第 1 段，有原文出处"]')!.click());
     expect(select).toHaveBeenCalledWith(source.shots[0]);
+    expect(host.textContent).toContain("1 场 · 1 段 · 1 镜");
+    expect(host.querySelector(".narration-copy-frame-list")?.textContent).toContain("开门");
+    await act(async () => button("前往片场").click());
+    expect(goToStudio).toHaveBeenCalledWith(source.shots[0]);
     expect(host.querySelector('[aria-label="SRT 原文对照"] [aria-pressed="true"]')?.textContent).toContain("原始字幕\n保留换行");
     await act(async () => button("收起原文").click());
     expect(host.querySelector(".narration-copy-view")?.classList.contains("is-source-hidden")).toBe(true);

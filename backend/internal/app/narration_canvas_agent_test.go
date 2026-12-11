@@ -93,6 +93,50 @@ func TestCloudAgentNarrationApprovedShotPreservesSRTAndRejectsStale(t *testing.T
 	}
 }
 
+func TestCloudAgentNarrationMultiFrameRequiresExactTarget(t *testing.T) {
+	s, db := narrationTestService(t)
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.User{ID: "owner", Username: "review-owner", Status: model.UserStatusActive}).Error; err != nil {
+		t.Fatal(err)
+	}
+	d := narrationTestEpisode(t, s)
+	frames := []narration.Frame{{ID: "open", StartMs: 0, EndMs: 1000, CueIDs: []string{"cue-1"}, Action: "推门", ImagePrompt: "门前"}, {ID: "close", StartMs: 1000, EndMs: d.Episode.DurationMs, CueIDs: []string{"cue-1"}, Action: "停住", ImagePrompt: "走廊"}}
+	shots := []narration.Shot{{ID: "target", Frames: frames, EndMs: d.Episode.DurationMs, CueIDs: []string{"cue-1"}, VideoPrompt: "原有正文"}}
+	d, err := s.PatchNarrationEpisode("owner", d.Episode.ID, NarrationPatch{Revision: d.Episode.Revision, ExpectedStateHash: d.StateHash, Shots: &shots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := &CloudAgentPageContext{Kind: "narration", ProjectID: d.Episode.ProjectID, EpisodeID: d.Episode.ID, View: "copy"}
+	args := map[string]any{"episodeId": d.Episode.ID, "shotId": "target", "expectedRevision": d.Episode.Revision, "expectedStateHash": d.StateHash, "fields": map[string]string{"action": "回头", "imagePrompt": "人物近景"}}
+	call := cloudAgentCall{ID: "edit"}
+	for _, id := range []string{"", "foreign"} {
+		args["frameId"] = id
+		call.Function.Arguments = narrationJSON(args)
+		if _, err := applyNarrationAgentShot(s.repo, "owner", page, call, s); err == nil {
+			t.Fatalf("accepted invalid frame %q", id)
+		}
+	}
+	args["frameId"] = "close"
+	call.Function.Arguments = narrationJSON(args)
+	preview, err := previewNarrationAgentShot(s.repo, "owner", page, call, s)
+	if err != nil || !strings.Contains(narrationJSON(preview), "停住") {
+		t.Fatal(preview, err)
+	}
+	if _, err := applyNarrationAgentShot(s.repo, "owner", page, call, s); err != nil {
+		t.Fatal(err)
+	}
+	d, err = s.NarrationEpisode("owner", d.Episode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := d.Shots[0]
+	if v.Action != "推门；回头" || v.ImagePrompt != "门前" || v.Frames[1].ImagePrompt != "人物近景" || v.VideoPrompt != "原有正文" || v.PromptStatus != "review" {
+		t.Fatalf("wrong approved edit: %+v", v)
+	}
+}
+
 func TestNarrationCanvasOwnershipAdoptionAndDuration(t *testing.T) {
 	s, db := narrationTestService(t)
 	if err := db.AutoMigrate(&model.CanvasProject{}, &model.Asset{}, &model.NarrationJob{}); err != nil {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mergeNarrationSegments, splitNarrationSegment, insertNarrationFrame, deleteNarrationFrame } from "../src/lib/narration/segments";
+import { mergeNarrationSegments, splitNarrationSegment, insertNarrationFrame, deleteNarrationFrame, narrationFrames, narrationSceneIds, summarizeNarrationFrames } from "../src/lib/narration/segments";
 import type { NarrationShot } from "../src/services/api/narration";
 
 const shots: NarrationShot[] = [
@@ -39,6 +39,31 @@ describe("SRT 生成段", () => {
         const split = splitNarrationSegment(mergeNarrationSegments(shots, 0), 0);
         expect(split.map((shot) => [shot.id, shot.startMs, shot.endMs, shot.action])).toEqual(shots.map((shot) => [shot.id, shot.startMs, shot.endMs, shot.action]));
         expect(split.every((shot) => !shot.resourceId)).toBe(true);
+    });
+    test("从逐镜重算摘要、场景和出镜资产，不改精修正文或手动参考顺序", () => {
+        const shot = { ...shots[0], sceneIds: ["room"], referenceAssetIds: ["offscreen", "actor"] };
+        const [original] = narrationFrames(shot);
+        expect(original.movement).toBe("");
+        const first = { ...original, assetIds: ["phone", "actor"], sceneIds: ["room"], endMs: 600, action: "抬手", imagePrompt: "手机正面", movement: "停稳" };
+        const second = { ...original, id: "cut", startMs: 600, assetIds: ["cup"], sceneIds: [], action: "转身", imagePrompt: "门口背影", movement: "放手" };
+        const edited = summarizeNarrationFrames(shot, [first, second]);
+        expect(edited).toMatchObject({ action: "抬手；转身", imagePrompt: "手机正面", assetIds: ["actor", "phone", "cup"], sceneIds: ["room"], referenceAssetIds: ["offscreen", "actor"], videoPrompt: "推进" });
+        const remaining = deleteNarrationFrame(edited, 0, []);
+        expect(remaining).toMatchObject({ imagePrompt: "门口背影", action: "转身", assetIds: ["cup"], sceneIds: [], referenceAssetIds: ["offscreen", "actor"], videoPrompt: "推进" });
+        const split = splitNarrationSegment([edited], 0);
+        expect(split.map((s) => [s.videoPrompt, s.frames?.[0].movement, s.referenceAssetIds])).toEqual([
+            ["", "停稳", ["offscreen", "actor"]],
+            ["", "放手", ["offscreen", "actor"]],
+        ]);
+    });
+    test("明确清空的场景不再从出镜布景继承，近景可以继承段场景", () => {
+        const assets = [
+            { id: "room", kind: "scene" },
+            { id: "phone", kind: "prop" },
+        ];
+        expect(narrationSceneIds({ assetIds: ["room"], sceneIds: [] }, assets, ["outside"])).toEqual([]);
+        expect(narrationSceneIds({ assetIds: ["phone"] }, assets, ["room"])).toEqual(["room"]);
+        expect(narrationSceneIds({ assetIds: ["room"] }, assets, ["outside"])).toEqual(["room"]);
     });
     test("不允许跨时间空隙合并", () => {
         expect(() => mergeNarrationSegments([shots[0], { ...shots[1], startMs: 1400 }], 0)).toThrow("连续");

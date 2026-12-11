@@ -1340,6 +1340,63 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { description: 分集版本或内容摘要已变化，或仍有任务待写入 }
+  /narration/episodes/{episodeId}/review:
+    parameters:
+      - { name: episodeId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 核对单段提示词或视频，或恢复上一版提示词
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, expectedStateHash, targetId, action]
+              properties:
+                revision: { type: integer, format: int64 }
+                expectedStateHash: { type: string, minLength: 1 }
+                targetId: { type: string }
+                action: { type: string, enum: [confirm-prompt, confirm-video, restore-prompt] }
+      responses:
+        "200": { description: 返回更新后的分集详情。三种操作均不创建生成任务。 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/tasks:
+    parameters:
+      - { name: episodeId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 提交文案解说制作任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, revision]
+              properties:
+                revision: { type: integer, format: int64 }
+                expectedStateHash: { type: string }
+                kind: { type: string, enum: [assets, plan, prompts, image, video] }
+                targetId: { type: string }
+                targetIds: { type: array, items: { type: string }, uniqueItems: true, description: 批量撰写提示词时明确选择的段 ID }
+                includeProtected: { type: boolean, default: false, description: 允许改写所选段中人工编辑、采用或导入的正文 }
+                useCurrentPrompt: { type: boolean, default: false, description: 用户同意仅本次手动视频任务使用待核对正文 }
+                fillMissing: { type: boolean }
+                idempotencyKey: { type: string }
+                logicalModelId: { type: string }
+                provider: { type: string }
+                model: { type: string }
+                config: { type: object }
+      responses:
+        "200": { description: 返回已受理的制作任务 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /narration/episodes/{episodeId}/prompt-rewrite-prepare:
     parameters:
       - name: episodeId
@@ -6694,7 +6751,7 @@ components:
               description: >-
                 prompt 传完整纯正文。smart 和 redesign 传序列化 JSON，顶层只含 videoPrompt 和 frames。
                 每镜包含段内相对整数毫秒 startMs、endMs 以及 shotSize、camera、transition、imagePrompt、action、movement、assetIds。
-                必须无间隙、无重叠地覆盖原时长，出镜人物身份不变。采用时重新校验同一份请求。
+                可用 sceneIds 标明所属场景。必须无间隙、无重叠地覆盖原时长，出镜人物身份不变。采用时重新校验同一份请求。
     ExternalWorkflowPlan:
       type: object
       additionalProperties: false

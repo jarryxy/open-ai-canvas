@@ -53,6 +53,9 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 		{"POST", "/projects/foreign-project/assets/image-prompt", `{"asset":{"id":"missing"}}`, true, 404, "not_found"},
 		{"POST", "/projects/owned-project/assets/image-prompt", `{"asset":{"id":"missing"}}`, true, 400, ""},
 		{"POST", "/episodes/owned/final", `{}`, false, 401, ""},
+		{"POST", "/episodes/owned/review", `{}`, false, 401, ""},
+		{"POST", "/episodes/foreign/review", `{"revision":1,"expectedStateHash":"hash","targetId":"shot","action":"confirm-prompt"}`, true, 404, "not_found"},
+		{"POST", "/episodes/owned/review", `{"revision":2,"expectedStateHash":"stale","targetId":"shot","action":"confirm-prompt"}`, true, 409, ""},
 		{"POST", "/episodes/owned/video-prepare", `{}`, false, 401, ""},
 		{"POST", "/episodes/owned/prompt-rewrite-prepare", `{}`, false, 401, ""},
 		{"POST", "/episodes/owned/prompt-rewrite-preview", `{}`, false, 401, ""},
@@ -154,6 +157,26 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 		send("PATCH", "", strings.Replace(candidate, `"frames"`, `"resourceId":"other","frames"`, 1), 400)
 		send("PATCH", "", candidate, 200)
 		send("PATCH", "", candidate, 409)
+		current, err = svc.NarrationEpisode("narration-user", e.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]any{"revision": current.Episode.Revision, "expectedStateHash": current.StateHash, "targetId": "shot", "action": "restore-prompt"})
+		r := httptest.NewRequest("POST", "/api/narration/episodes/linked/review", strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/json")
+		r.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "narration-session.test-token"})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		var restored struct {
+			Code int
+			Data struct {
+				Shots []struct{ VideoPrompt string }
+				Tasks []json.RawMessage
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &restored); err != nil || w.Code != 200 || restored.Code != 0 || len(restored.Data.Shots) != 1 || restored.Data.Shots[0].VideoPrompt != "原稿" || len(restored.Data.Tasks) != 0 {
+			t.Fatalf("restore: %d %s", w.Code, w.Body.String())
+		}
 	})
 	t.Run("final persistence round trip", func(t *testing.T) {
 		for _, id := range []string{"shot-video", "saved-final"} {

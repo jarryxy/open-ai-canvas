@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"yingce/backend/internal/model"
+	"yingce/backend/internal/narration"
 )
 
 func TestNarrationExportDurationProvenance(t *testing.T) {
@@ -75,7 +76,9 @@ func TestNarrationJianyingMissingDurationUsesGenerationRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := narrationState(d.Episode)
+	state.Shots[0] = narration.WithoutReview(state.Shots[0])
 	state.Shots[0].EndMs = 5407
+	state.Shots[0].Frames[0].EndMs = 5407
 	state.VideoTakes = map[string][]NarrationVideoTake{"shot": {{ResourceID: "shot-video", TaskID: "task", Source: "generated", ContentDurationMs: 5407}}}
 	if err := db.Model(d.Episode).Updates(map[string]any{"duration_ms": 5407, "srt": "1\n00:00:00,000 --> 00:00:05,407\n测试", "state_json": narrationJSON(state)}).Error; err != nil {
 		t.Fatal(err)

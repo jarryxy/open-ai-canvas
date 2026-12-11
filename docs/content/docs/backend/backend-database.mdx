@@ -13,9 +13,13 @@ description: 影策后端核心持久化表与状态边界
 
 `state_json.shots[].continuity` 保存镜头衔接覆盖：省略跟随作品，`scene_tail` 同场景续接，`restart` 重新起幅。沿用 JSON 列，无新增表或列。
 
-片场生成段沿用 `state_json.shots` 的视频任务目标；可选 `frames` 保存段内各镜头的原始 ID、SRT 区间、字幕与资产引用、动作和提示词。合并与拆分不改写 SRT。`state_json.videoTakes` 按段 ID 保存服务端登记的视频版本（资源、来源、任务 ID、实长与创建时间）；生成、上传采用及画布采用均保留旧资源，版本记录参与资源删除保护。恢复版本需要归属、内容版本、状态摘要和视频时长校验，不生成新任务。均使用现有 JSON 列，不新增表或列。
+片场每个生成段对应 `state_json.shots` 中的一个视频任务目标。单镜头与多镜头段统一从 `frames` 读取画面、动作、单镜运动 `movement`、SRT 区间和出镜资产。场景归属 `sceneIds` 独立于出镜资产。段级 `videoPrompt` 保存完整正文。合并与拆分不改写 SRT。
 
-段和段内镜头支持 `shotSize`、`camera`、`transition`；这些字段参与生成提示词，修改后已有视频标记为需重新生成。段内插镜划分原镜时间，删镜将时间交给相邻镜头，均保持本段与 SRT 边界。新视频版本另记 `model` 和默认正片时长 `contentDurationMs`，来源区分 `generated`、`uploaded`、`canvas` 与 `existing`；这些也是现有 JSON 列的字段，不新增数据库结构。
+正文记录来源和分镜依据，发生替换时保留上一版正文。已有项目首次读取时保留原稿，来源未知的旧稿默认受批量改写保护。`state_json.videoTakes` 按段 ID 保存服务端登记的视频版本、资源、来源、任务、实长与创建时间。核对当前视频不会删除历史资源。恢复视频版本仍需归属、内容版本、状态摘要和视频时长校验。以上均使用现有 JSON 列，无需新增表或列。
+
+每镜的 `shotSize`、`camera`、`transition` 参与分镜依据判断，已有素材保留供审片确认。段内插镜划分原镜时间，删镜将时间交给相邻镜头，均保持本段与 SRT 边界。新视频版本另记 `model` 和默认正片时长 `contentDurationMs`，来源区分 `generated`、`uploaded`、`canvas` 与 `existing`。
+
+生成版本的 `sourceHash` 对应实发请求，`tailDependency` 记录实际使用的前段视频及取帧位置。后续切换模型选择不会撤销已有视频。旧生成版本缺少记录时可从原任务核对，上传或画布采用的版本不推断尾帧依赖。
 
 段的可选 `referenceAssetIds` 保存手动参考图选择与编号顺序；省略时沿用镜头关联 `assetIds`，空数组表示手动清空。删除保护、合并重映射、素材变更失效和任务输入版本校验均包含手动参考及段内镜头引用。
 

@@ -1,7 +1,8 @@
 import type { NarrationDetail, NarrationSettings } from "@/services/api/narration";
+import { narrationEpisodeTextReady } from "./review";
 
 export function narrationWorkflow(detail: NarrationDetail, settings: NarrationSettings, firstEpisode: boolean) {
-    const ready = !detail.needsReview && detail.shots.length > 0 && detail.shots.every((shot) => shot.videoPrompt.trim());
+    const ready = narrationEpisodeTextReady(detail);
     const finished = detail.shots.length > 0 && detail.shots.every((shot) => shot.resourceId);
     const needsApproval = (!settings.reviewMode || settings.reviewMode === "step" || settings.reviewMode === "every") && !detail.approved;
     return {

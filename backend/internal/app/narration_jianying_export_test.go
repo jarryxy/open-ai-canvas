@@ -112,6 +112,7 @@ func TestNarrationJianyingServerPreviewAndArchive(t *testing.T) {
 	state := narrationState(d.Episode)
 	state.Shots[0].SourceInMs = 800
 	state.VideoTakes = map[string][]NarrationVideoTake{"shot": {{ResourceID: "shot-video", ContentDurationMs: 2700}}}
+	state.Shots[0].VideoReviewHash = "unconfirmed"
 	state.Shots[0].AssetsStale = true
 	if err := db.Model(d.Episode).Update("state_json", narrationJSON(state)).Error; err != nil {
 		t.Fatal(err)
@@ -123,6 +124,14 @@ func TestNarrationJianyingServerPreviewAndArchive(t *testing.T) {
 	}
 	if preview.AvailableSegments != 1 || preview.StaleSegments != 1 || preview.MediaBytes != 14 {
 		t.Fatalf("preview: %+v", preview)
+	}
+	state.Shots[0].PreviousPrompt = "保留的历史正文"
+	if err := db.Model(d.Episode).Update("state_json", narrationJSON(state)).Error; err != nil {
+		t.Fatal(err)
+	}
+	same, err := s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req)
+	if err != nil || same.Revision != preview.Revision {
+		t.Fatal("prompt history invalidated an unchanged export", err)
 	}
 	if _, err = s.PrepareNarrationJianyingDraft("owner", d.Episode.ID, req); err == nil {
 		t.Fatal("unchecked export accepted")

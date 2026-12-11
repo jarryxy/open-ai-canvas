@@ -47,13 +47,13 @@ func TestNarrationAutomaticLooksExtractionPlanAndImage(t *testing.T) {
 		{ID: "battle", Kind: "character", ParentID: "base", Name: "战损", Description: "破损盔甲"},
 	}, Shots: []narration.Shot{
 		{ID: "s1", StartMs: 0, EndMs: 1200, CueIDs: []string{"cue-1"}, AssetIDs: []string{"base", "model-wedding"}, Action: "进门", VideoPrompt: "误写的正文",
-			Frames: []narration.Frame{{ID: "f1", StartMs: 0, EndMs: 1200, CueIDs: []string{"cue-1"}, AssetIDs: []string{"model-wedding"}, Action: "进门", VideoPrompt: "误写的镜头正文"}}},
+			Frames: []narration.Frame{{ID: "f1", StartMs: 0, EndMs: 1200, CueIDs: []string{"cue-1"}, AssetIDs: []string{"model-wedding"}, Action: "进门", Movement: "误写的镜头正文"}}},
 		{ID: "s2", StartMs: 1200, EndMs: 2700, CueIDs: []string{"cue-1"}, AssetIDs: []string{"base", "battle"}, Action: "回忆战场"},
 	}})
 	if len(d.Assets) != 3 || d.Assets[0].Name != "林舟" || len(d.Shots[0].AssetIDs) != 1 || d.Shots[0].AssetIDs[0] != "wedding" || d.Shots[1].AssetIDs[0] != "battle" {
 		t.Fatalf("wrong look adoption: %+v", d.NarrationState)
 	}
-	if d.Shots[0].VideoPrompt != "" || len(d.Shots[0].Frames) != 1 || d.Shots[0].Frames[0].VideoPrompt != "" {
+	if d.Shots[0].VideoPrompt != "" || len(d.Shots[0].Frames) != 1 || d.Shots[0].Frames[0].Movement != "" {
 		t.Fatal("planning filled the segment or frame body before the writing step")
 	}
 	if d.Episode.SRT != narrationTestSRT || d.Shots[1].EndMs != 2700 {

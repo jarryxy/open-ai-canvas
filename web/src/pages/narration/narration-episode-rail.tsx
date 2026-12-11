@@ -8,6 +8,7 @@ import { narrationStageProgress } from "@/lib/narration/progress";
 import { matchesNarrationEpisodeSearch, narrationEpisodeRailState } from "@/lib/narration/episode-rail";
 import { deleteNarrationEpisode, generateNarrationTask, updateNarrationEpisode, type NarrationDetail, type NarrationEpisode, type NarrationProject } from "@/services/api/narration";
 import { AppModal } from "@/components/ui/product/app-modal";
+import { NarrationPromptBatchModal } from "./narration-prompt-batch";
 
 const filters = [
     { id: "all", label: "全部" },
@@ -170,50 +171,54 @@ export default function NarrationEpisodeRail({
                     </button>
                 ) : null}
             </div>
-            <AppModal
-                title={action ? { rename: "修改名称", plan: "重做分镜及视频提示词", prompts: "仅重写本集视频提示词", delete: "删除本集" }[action.kind] : "分集操作"}
-                open={!!action}
-                onCancel={() => {
-                    if (!busy) setAction(null);
-                }}
-                confirmLoading={busy}
-                okText={action?.kind === "delete" ? "删除" : "确定"}
-                okButtonProps={{
-                    danger: action?.kind === "delete",
-                    disabled:
-                        !action ||
-                        (action.kind === "rename" && !title.trim()) ||
-                        ((action.kind === "plan" || action.kind === "prompts") && !(project.settings.models[action?.kind === "prompts" ? "promptText" : "scriptText"] || project.settings.models.text)),
-                }}
-                onOk={() =>
-                    run(async () => {
-                        if (!action) return;
-                        const { kind, detail } = action;
-                        if (kind === "rename") await updateNarrationEpisode(detail.episode.id, { revision: detail.episode.revision, title: title.trim() });
-                        else if (kind === "delete") {
-                            await deleteNarrationEpisode(detail.episode.id);
-                            onDeleted(detail.episode.id);
-                        } else {
-                            if (!(project.settings.models[action?.kind === "prompts" ? "promptText" : "scriptText"] || project.settings.models.text)) throw new Error("请先在顶部模型设置中选择文本模型");
-                            await generateNarrationTask(detail.episode.id, { revision: detail.episode.revision, kind, idempotencyKey: crypto.randomUUID() });
-                        }
-                        setAction(null);
-                    })
-                }
-            >
-                {action?.kind === "rename" ? (
-                    <Input aria-label="集名称" autoFocus value={title} maxLength={120} disabled={busy} onChange={(event) => setTitle(event.target.value)} onFocus={(event) => event.currentTarget.select()} />
-                ) : action?.kind === "delete" ? (
-                    <p>确定删除“{action.detail.episode.title}”？本集文案、分镜及任务关联将被移除，此操作不可撤销。</p>
-                ) : (
-                    <div className="narration-fields">
-                        <p>
-                            {action?.kind === "prompts" ? "仅更新视频提示词，保留分镜时间、动作、资产与已生成视频。" : "使用已确认资产重新拆分分镜，采用后需要重新生成视频提示词。"}将调用作品设置中的文本模型，按渠道规则计费；生成成功并通过校验后自动采用。
-                        </p>
-                        {!(project.settings.models[action?.kind === "prompts" ? "promptText" : "scriptText"] || project.settings.models.text) && <p role="alert">请先在顶部模型设置中选择文本模型。</p>}
-                    </div>
-                )}
-            </AppModal>
+            {action?.kind === "prompts" ? (
+                <NarrationPromptBatchModal
+                    detail={items.find((item) => item.episode.id === action.detail.episode.id)?.detail ?? action.detail}
+                    disabled={busy || project.status === "paused"}
+                    model={project.settings.models.promptText || project.settings.models.text}
+                    onClose={() => setAction(null)}
+                />
+            ) : (
+                <AppModal
+                    title={action ? { rename: "修改名称", plan: "重做分镜及视频提示词", delete: "删除本集" }[action.kind] : "分集操作"}
+                    open={!!action}
+                    onCancel={() => {
+                        if (!busy) setAction(null);
+                    }}
+                    confirmLoading={busy}
+                    okText={action?.kind === "delete" ? "删除" : "确定"}
+                    okButtonProps={{
+                        danger: action?.kind === "delete",
+                        disabled: !action || (action.kind === "rename" && !title.trim()) || (action.kind === "plan" && !(project.settings.models.scriptText || project.settings.models.text)),
+                    }}
+                    onOk={() =>
+                        run(async () => {
+                            if (!action) return;
+                            const { kind, detail } = action;
+                            if (kind === "rename") await updateNarrationEpisode(detail.episode.id, { revision: detail.episode.revision, title: title.trim() });
+                            else if (kind === "delete") {
+                                await deleteNarrationEpisode(detail.episode.id);
+                                onDeleted(detail.episode.id);
+                            } else {
+                                if (!(project.settings.models.scriptText || project.settings.models.text)) throw new Error("请先在顶部模型设置中选择文本模型");
+                                await generateNarrationTask(detail.episode.id, { revision: detail.episode.revision, kind, idempotencyKey: crypto.randomUUID() });
+                            }
+                            setAction(null);
+                        })
+                    }
+                >
+                    {action?.kind === "rename" ? (
+                        <Input aria-label="集名称" autoFocus value={title} maxLength={120} disabled={busy} onChange={(event) => setTitle(event.target.value)} onFocus={(event) => event.currentTarget.select()} />
+                    ) : action?.kind === "delete" ? (
+                        <p>确定删除“{action.detail.episode.title}”？本集文案、分镜及任务关联将被移除，此操作不可撤销。</p>
+                    ) : (
+                        <div className="narration-fields">
+                            <p>使用已确认资产重新拆分分镜，采用后需要重新生成视频提示词。将调用作品设置中的文本模型，按渠道规则计费，生成成功并通过校验后自动采用。</p>
+                            {!(project.settings.models.scriptText || project.settings.models.text) && <p role="alert">请先在顶部模型设置中选择文本模型。</p>}
+                        </div>
+                    )}
+                </AppModal>
+            )}
         </aside>
     );
 }

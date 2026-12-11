@@ -79,9 +79,9 @@ func TestNarrationPromptRewritePreservesShotAndRejectsInvalidResult(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		expected := shots[0]
+		expected := d.Shots[0]
 		expected.VideoPrompt = "新提示词"
-		if !reflect.DeepEqual(got.Shots[0], expected) || !reflect.DeepEqual(got.Assets, d.Assets) || got.Episode.Revision != d.Episode.Revision+1 {
+		if !reflect.DeepEqual(narration.WithoutReview(got.Shots[0]), narration.WithoutReview(expected)) || got.Shots[0].PromptSource != "ai" || !reflect.DeepEqual(got.Assets, d.Assets) || got.Episode.Revision != d.Episode.Revision+1 {
 			t.Fatalf("unexpected rewrite: %+v", got)
 		}
 	}

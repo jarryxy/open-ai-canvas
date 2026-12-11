@@ -35,7 +35,10 @@ func (s *Service) ActNarrationEpisode(user, id string, req NarrationWorkflowActi
 		return nil, BadAuthRequest("请先核对当前 SRT 与分镜")
 	}
 	for _, shot := range d.Shots {
-		if strings.TrimSpace(shot.VideoPrompt) == "" {
+		if shot.PromptStatus == "review" {
+			return nil, BadAuthRequest("请先核对变更分镜的视频提示词")
+		}
+		if strings.TrimSpace(shot.VideoPrompt) == "" && shot.ResourceID == "" {
 			return nil, BadAuthRequest("请先完成本集全部视频提示词")
 		}
 	}

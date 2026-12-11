@@ -43,7 +43,7 @@ export function buildNarrationPrevisDraft(detail: NarrationDetail, shot: Narrati
                 .join("\n")}`,
             `动作：${frame.action}`,
             `画面：${frame.imagePrompt}`,
-            `运镜：${frame.camera || ""} ${frame.videoPrompt}`,
+            `运镜：${frame.camera || ""} ${frame.movement || ""}`,
             `转场：${frame.transition || "切"}`,
             `【完整段视频提示词】\n${source.metadata?.prompt || shot.videoPrompt}`,
         ].join("\n"),

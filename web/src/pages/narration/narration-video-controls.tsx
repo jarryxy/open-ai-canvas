@@ -17,6 +17,8 @@ import { formatVideoResolutionLabel } from "@/lib/video-generation-options";
 import { NarrationSegmentAssets } from "./narration-segment-assets";
 import { CachedResourceImage } from "@/components/cached-resource-image";
 import { NarrationModelPicker } from "./narration-model-picker";
+import { NarrationReviewActions } from "./narration-review-actions";
+import { narrationPromptStatus } from "@/lib/narration/review";
 
 export function NarrationVideoControls({
     detail,
@@ -59,6 +61,7 @@ export function NarrationVideoControls({
     const [saving, setSaving] = useState(false);
     const [saveError, setSaveError] = useState("");
     const promptState = narrationPromptState(detail, shot);
+    const reviewPrompt = narrationPromptStatus(shot) === "review";
     const choice = override || defaultModel;
     const input = { revision: detail.episode.revision, expectedStateHash: detail.stateHash, kind: "video" as const, targetId: shot.id, logicalModelId: choice?.logicalModelId, provider: choice?.provider, model: choice?.model, config: choice?.config };
     const preview = useQuery({
@@ -155,7 +158,7 @@ export function NarrationVideoControls({
         { label: "画面", value: `${aspectRatio}${prepared?.config.videoResolution || prepared?.config.vquality ? `（按 ${prepared.config.videoResolution || prepared.config.vquality} 出片）` : ""}`, tone: "info" },
         { label: "声音", value: "静音画面，解说配音在成片中导入", tone: "info" },
         { label: "视频模型", value: choice?.label || choice?.model || "作品默认", tone: "info" },
-        { label: "提示词", value: dirty ? "修改未保存" : promptState.label, tone: dirty || promptState.busy || promptState.error || detail.needsReview || !shot.videoPrompt.trim() ? "warn" : "ok" },
+        { label: "提示词", value: dirty ? "修改未保存" : promptState.label, tone: dirty || promptState.busy || promptState.error || detail.needsReview || narrationPromptStatus(shot) !== "ready" ? "warn" : "ok" },
     ];
     async function submit(kind: "video" | "prompts") {
         if (pending || disabled) return;
@@ -163,7 +166,9 @@ export function NarrationVideoControls({
         try {
             await generateNarrationTask(
                 detail.episode.id,
-                kind === "video" ? { ...input, idempotencyKey: crypto.randomUUID() } : { revision: detail.episode.revision, expectedStateHash: detail.stateHash, kind, targetId: shot.id, idempotencyKey: crypto.randomUUID() },
+                kind === "video"
+                    ? { ...input, ...(reviewPrompt ? { useCurrentPrompt: true } : {}), idempotencyKey: crypto.randomUUID() }
+                    : { revision: detail.episode.revision, expectedStateHash: detail.stateHash, kind, targetId: shot.id, idempotencyKey: crypto.randomUUID() },
             );
             await client.invalidateQueries({ queryKey: ["narration", userId] });
             void message.success(kind === "video" ? "已提交本段视频" : "已提交本段提示词重写");
@@ -214,7 +219,7 @@ export function NarrationVideoControls({
                 <div className="drama-sdx-toolbar-row">
                     <Popconfirm title="AI 重新撰写本段提示词？" description="仅修改本段，按文本模型计费，成功后自动保存。" onConfirm={() => submit("prompts")}>
                         <Button size="small" icon={<Pencil size={13} />} loading={promptState.busy} disabled={disabled || pending || running || promptState.busy || !promptModel}>
-                            {shot.videoPrompt.trim() ? "AI 重新撰写（可选）" : "AI 撰写提示词"}
+                            {reviewPrompt ? "按最新分镜更新提示词" : shot.videoPrompt.trim() ? "AI 重新撰写（可选）" : "AI 撰写提示词"}
                         </Button>
                     </Popconfirm>
                     <Button
@@ -231,7 +236,11 @@ export function NarrationVideoControls({
                         复制提示词
                     </Button>
                     <span className="drama-sdx-spacer" />
-                    <Popconfirm title="生成本段视频？" description="按当前模型和请求规格计费，不修改作品默认模型。" onConfirm={() => submit("video")}>
+                    <Popconfirm
+                        title={reviewPrompt ? "提示词待核对，仍按现有正文生成本段视频？" : "生成本段视频？"}
+                        description={reviewPrompt ? "本次将使用保留的正文，按实际用量计费，提示词仍保持待核对。也可取消后根据最新分镜更新正文。" : "按当前模型和请求规格计费，不修改作品默认模型。"}
+                        onConfirm={() => submit("video")}
+                    >
                         <Button
                             size="small"
                             type="primary"
@@ -278,6 +287,7 @@ export function NarrationVideoControls({
                     <strong>完整视频提示词</strong>
                     <small>输入 @ 按名称引用资产，双击引用查看原图；资产名称对应当前参考图编号</small>
                 </div>
+                <NarrationReviewActions detail={detail} shot={shot} disabled={dirty || editingDisabled || saving || pending || promptState.busy || detail.needsReview} />
                 <div className="drama-asset-legend">
                     {Object.entries({ character: "角色", scene: "环境", prop: "道具", image: "素材" }).map(([kind, label]) => (
                         <span key={kind} className="drama-asset-kind" data-asset-kind={kind}>

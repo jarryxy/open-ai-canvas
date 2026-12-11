@@ -67,7 +67,7 @@ func TestNarrationRewriteLocksAndReferenceOrder(t *testing.T) {
 	}
 	want := d.Shots[0]
 	want.VideoPrompt = body
-	if !reflect.DeepEqual(got.Shots[0], want) {
+	if !reflect.DeepEqual(narration.WithoutReview(got.Shots[0]), narration.WithoutReview(want)) || got.Shots[0].PromptSource != "rewrite" || got.Shots[0].PreviousPrompt != "原稿" {
 		t.Fatalf("prompt-only modified shot fields: %+v", got.Shots[0])
 	}
 }

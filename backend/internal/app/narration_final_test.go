@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"errors"
 	"gorm.io/gorm"
 	"strings"
@@ -8,6 +9,37 @@ import (
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
 )
+
+func TestNarrationHistoricalFinalAndReviewOnlyChanges(t *testing.T) {
+	const legacyShots = `[{"id":"s","cueIds":["cue-1"],"assetIds":[],"startMs":0,"endMs":2700,"action":"回头","imagePrompt":"门前","videoPrompt":"手工精修","resourceId":"video","sourceInMs":100}]`
+	e := &model.NarrationEpisode{SRT: narrationTestSRT, DurationMs: 2700, StateJSON: `{"shots":` + legacyShots + `}`}
+	p := &model.NarrationProject{AspectRatio: "9:16"}
+	before := narrationState(e)
+	oldHash := narrationRenderWithShots(p, e, before, json.RawMessage(legacyShots))
+	e.StateJSON = narrationJSON(map[string]any{"shots": json.RawMessage(legacyShots), "final": NarrationFinal{ResourceID: "published", RenderHash: oldHash}})
+	current := narrationState(e)
+	narrationUpgradeFinal(p, e, &current)
+	currentHash := narrationRenderHash(p, e, current)
+	if currentHash == oldHash || current.Final.RenderHash != currentHash || len(current.Shots[0].Frames) != 1 {
+		t.Fatal("旧成片未认可新格式等价镜头")
+	}
+	current.Shots[0].PromptSourceHash = "accepted"
+	current.Shots[0].PreviousPrompt = "更早的正文"
+	current.Shots[0].VideoReviewHash = "confirmed"
+	current.Shots[0].AssetsStale = true
+	if narrationRenderHash(p, e, current) != currentHash || narrationPlanChanged(before, current) {
+		t.Fatal("复核元数据变动使成片或分镜过期")
+	}
+	current.Shots[0].SourceInMs++
+	if narrationRenderHash(p, e, current) == currentHash || narrationPlanChanged(before, current) {
+		t.Fatal("入点改动应使成片过期并保留分镜审批")
+	}
+	current.Final.RenderHash = strings.Repeat("1", 64)
+	narrationUpgradeFinal(p, e, &current)
+	if current.Final.RenderHash == narrationRenderHash(p, e, current) {
+		t.Fatal("旧成片已过期却被自动认可")
+	}
+}
 
 func narrationReadyFinal(t *testing.T) (*Service, *gorm.DB, *NarrationDetail, NarrationFinalRequest) {
 	t.Helper()

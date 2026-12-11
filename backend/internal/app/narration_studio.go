@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"time"
 	"yingce/backend/internal/model"
@@ -9,14 +10,18 @@ import (
 )
 
 type NarrationVideoTake struct {
-	Model             string `json:"model,omitempty"`
-	ContentDurationMs int64  `json:"contentDurationMs,omitempty"`
-	ID                string `json:"id"`
-	ResourceID        string `json:"resourceId"`
-	Source            string `json:"source"`
-	TaskID            string `json:"taskId,omitempty"`
-	DurationMs        int64  `json:"durationMs"`
-	CreatedAt         string `json:"createdAt"`
+	TailDependency    *string `json:"tailDependency,omitempty"`
+	SourceHash        string  `json:"sourceHash,omitempty"`
+	IntentHash        string  `json:"intentHash,omitempty"`
+	ReviewHash        string  `json:"reviewHash,omitempty"`
+	Model             string  `json:"model,omitempty"`
+	ContentDurationMs int64   `json:"contentDurationMs,omitempty"`
+	ID                string  `json:"id"`
+	ResourceID        string  `json:"resourceId"`
+	Source            string  `json:"source"`
+	TaskID            string  `json:"taskId,omitempty"`
+	DurationMs        int64   `json:"durationMs"`
+	CreatedAt         string  `json:"createdAt"`
 }
 
 func (s *Service) narrationStudioSource(user, id string, req NarrationGenerationRequest) (*model.NarrationProject, *model.NarrationEpisode, error) {
@@ -109,15 +114,24 @@ func (s *Service) recordNarrationVideoTakes(user string, before NarrationState, 
 				takeSource, takeTask = "existing", ""
 			}
 		}
-		modelName := ""
+		var tailDependency *string
+		modelName, sourceHash := "", ""
 		if takeTask != "" {
 			task, err := s.repo.TaskForUser(user, takeTask)
 			if err != nil {
 				return err
 			}
 			modelName = task.Model
+			var input struct {
+				Source string `json:"narrationVideoSourceHash"`
+				Tail   string `json:"narrationPredecessor"`
+			}
+			_ = json.Unmarshal([]byte(task.InputJSON), &input)
+			sourceHash = input.Source
+			input.Tail = narrationCompactTailDependency(input.Tail)
+			tailDependency = &input.Tail
 		}
-		after.VideoTakes[shot.ID] = append(after.VideoTakes[shot.ID], NarrationVideoTake{ID: newID(), ResourceID: r.ID, Source: takeSource, TaskID: takeTask, DurationMs: r.DurationMs, ContentDurationMs: shot.EndMs - shot.StartMs, Model: modelName, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+		after.VideoTakes[shot.ID] = append(after.VideoTakes[shot.ID], NarrationVideoTake{ID: newID(), ResourceID: r.ID, Source: takeSource, TaskID: takeTask, DurationMs: r.DurationMs, ContentDurationMs: shot.EndMs - shot.StartMs, Model: modelName, IntentHash: shot.VideoSourceHash, ReviewHash: shot.VideoReviewHash, SourceHash: sourceHash, TailDependency: tailDependency, CreatedAt: time.Now().UTC().Format(time.RFC3339Nano)})
 	}
 	return nil
 }

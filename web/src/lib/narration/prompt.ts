@@ -1,5 +1,5 @@
 import type { NarrationDetail, NarrationShot, NarrationVideoPreparation } from "@/services/api/narration";
-import { latestNarrationTask } from "./progress";
+import { narrationPromptStatus } from "./review";
 
 export function narrationPromptUsage(prompt: string, count: number) {
     const used = new Set<number>();
@@ -8,13 +8,13 @@ export function narrationPromptUsage(prompt: string, count: number) {
 }
 
 export function narrationPromptState(detail: NarrationDetail, shot: NarrationShot) {
-    const task = latestNarrationTask(detail, "prompts", shot.id) || latestNarrationTask(detail, "prompts");
+    const task = detail.tasks.find((t) => t.kind === "prompts" && t.revision === detail.episode.revision && (t.targetId ? t.targetId === shot.id : !t.targetIds || t.targetIds.includes(shot.id)));
     if (task && !task.applied) {
         if (task.applyError) return { busy: false, label: "提示词回写失败", error: task.applyError };
         if (["pending", "queued", "running", "succeeded"].includes(task.task?.status || "")) return { busy: true, label: task.task?.status === "running" ? "正在撰写本段视频提示词…" : task.task?.status === "succeeded" ? "正在保存提示词…" : "排队撰写中…" };
         if (task.task?.status === "failed") return { busy: false, label: "提示词撰写失败", error: task.task.error };
     }
-    return { busy: false, label: detail.needsReview ? "需要核对" : shot.videoPrompt.trim() ? "已就绪" : "未撰写" };
+    return { busy: false, label: detail.needsReview ? "需核对字幕" : { missing: "未撰写", ready: "已同步", review: "提示词待核对" }[narrationPromptStatus(shot)] };
 }
 
 export function narrationSentPrompt(prepared: NarrationVideoPreparation | undefined, body: string) {

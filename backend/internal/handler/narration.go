@@ -31,6 +31,13 @@ func narrationBind(c *gin.Context, v any) error {
 }
 func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 	r := api.Group("/narration")
+	r.POST("/episodes/:episodeId/review", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		var req service.NarrationReviewRequest
+		if err := narrationBind(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.ReviewNarrationShot(u, c.Param("episodeId"), req)
+	}))
 	r.POST("/episodes/:episodeId/prompt-rewrite-preview", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationPatch
 		if err := narrationBind(c, &req); err != nil {

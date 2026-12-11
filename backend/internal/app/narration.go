@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 	"math"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +57,7 @@ type NarrationPatch struct {
 	Cut               *map[string]any    `json:"cut"`
 }
 type NarrationTaskView struct {
+	TargetIDs []string `json:"targetIds,omitempty"`
 	model.NarrationTask
 	Task    *model.Task         `json:"task,omitempty"`
 	Billing *TaskBillingSummary `json:"billing"`
@@ -72,7 +74,10 @@ type NarrationDetail struct {
 	Tasks []NarrationTaskView `json:"tasks"`
 }
 type NarrationGenerationRequest struct {
-	RewriteMode         string `json:"rewriteMode,omitempty"`
+	TargetIDs           []string `json:"targetIds,omitempty"`
+	IncludeProtected    bool     `json:"includeProtected,omitempty"`
+	UseCurrentPrompt    bool     `json:"useCurrentPrompt,omitempty"`
+	RewriteMode         string   `json:"rewriteMode,omitempty"`
 	checkReferencesOnly bool
 	Preview             bool           `json:"-"`
 	FillMissing         bool           `json:"fillMissing,omitempty"`
@@ -129,6 +134,9 @@ func narrationState(e *model.NarrationEpisode) NarrationState {
 	if state.Cut == nil {
 		state.Cut = map[string]any{}
 	}
+	cues, _, _ := narration.ParseSRT(e.SRT)
+	normalizeNarrationShots(&state, cues)
+	refreshNarrationReviews(&state, cues)
 	return state
 }
 func narrationJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
@@ -179,6 +187,8 @@ func (s *Service) NarrationProjects(user string) ([]NarrationProjectListItem, er
 			if err := json.Unmarshal([]byte(episode.StateJSON), &state); err != nil {
 				return nil, err
 			}
+			state = narrationState(&episode)
+			narrationUpgradeFinal(&projects[i], &episode, &state)
 			if state.Final != nil && state.Final.ResourceID != "" && !state.NeedsReview && state.Final.RenderHash == narrationRenderHash(&projects[i], &episode, state) {
 				item.DoneCount++
 			}
@@ -320,6 +330,7 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 	if err != nil {
 		return nil, err
 	}
+	narrationUpgradeFinal(project, e, &out.NarrationState)
 	out.RenderHash = narrationRenderHash(project, e, out.NarrationState)
 	out.FinalStale = out.Final != nil && (out.NeedsReview || out.Final.RenderHash != out.RenderHash)
 	billableTaskIDs := []string{}
@@ -332,8 +343,31 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 				}
 			}
 		}
-		task, _ := s.Task(user, row.TaskID)
-		out.Tasks = append(out.Tasks, NarrationTaskView{NarrationTask: row, Task: task})
+		view := NarrationTaskView{NarrationTask: row}
+		var raw *model.Task
+		if row.TaskID != "" {
+			raw, err = s.repo.TaskForUser(user, row.TaskID)
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, err
+			}
+			if err == nil {
+				s.hydrateTaskProviderRequestID(raw)
+				view.Task = taskForOutput(*raw)
+			}
+		}
+		task := view.Task
+		if task != nil && row.Kind == "prompts" && row.TargetID == "" {
+			var snapshot struct {
+				Targets map[string]bool `json:"narrationPromptTargets"`
+			}
+			if json.Unmarshal([]byte(raw.InputJSON), &snapshot) == nil {
+				for id := range snapshot.Targets {
+					view.TargetIDs = append(view.TargetIDs, id)
+				}
+				sort.Strings(view.TargetIDs)
+			}
+		}
+		out.Tasks = append(out.Tasks, view)
 		if task != nil && task.BillingOrderID != "" {
 			billableTaskIDs = append(billableTaskIDs, task.ID)
 		}
@@ -472,7 +506,12 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 	if req.ExpectedStateHash != "" && req.ExpectedStateHash != fmt.Sprintf("%x", sha256.Sum256([]byte(previous))) {
 		return nil, &AppError{Status: 409, Code: 409, Reason: "narration_state_conflict", Message: "本集素材已更新，请重新载入后保存"}
 	}
+	project, err := s.narrationOwnedProject(user, e.ProjectID)
+	if err != nil {
+		return nil, err
+	}
 	state := narrationState(e)
+	narrationUpgradeFinal(project, e, &state)
 	if req.Rewrite != nil {
 		if err := req.validateRewrite(); err != nil {
 			return nil, err
@@ -535,20 +574,11 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 		}
 		state.Assets = *req.Assets
 	}
+	cues, _, _ := narration.ParseSRT(e.SRT)
 	if req.Shots != nil {
-		state.Shots = *req.Shots
+		state.Shots = append([]narration.Shot(nil), (*req.Shots)...)
 		before := narrationState(e)
-		for i := range state.Shots {
-			for _, old := range before.Shots {
-				next := &state.Shots[i]
-				if next.ID == old.ID && next.Continuity != old.Continuity && next.ResourceID != "" {
-					next.AssetsStale = true
-				}
-				if next.ID == old.ID && next.ResourceID != "" && next.ResourceID == old.ResourceID && (next.VideoPrompt != old.VideoPrompt || next.Action != old.Action || next.ImagePrompt != old.ImagePrompt || next.ShotSize != old.ShotSize || next.Camera != old.Camera || next.Transition != old.Transition || narrationJSON(next.CueIDs) != narrationJSON(old.CueIDs) || narrationJSON(next.AssetIDs) != narrationJSON(old.AssetIDs) || narrationJSON(next.ReferenceAssetIDs) != narrationJSON(old.ReferenceAssetIDs) || narrationJSON(next.Frames) != narrationJSON(old.Frames) || next.StartMs != old.StartMs || next.EndMs != old.EndMs) {
-					next.AssetsStale = true
-				}
-			}
-		}
+		normalizeNarrationEdit(before, &state, cues, req)
 		if err = s.recordNarrationVideoTakes(user, before, &state, firstNonEmpty(req.VideoSource, "uploaded"), ""); err != nil {
 			return nil, err
 		}
@@ -563,6 +593,12 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 		state.Cut = *req.Cut
 	}
 	previousState := narrationState(e)
+	if req.Shots == nil && (req.Rewrite != nil || req.Assets != nil) {
+		normalizeNarrationEdit(previousState, &state, cues, req)
+	}
+	if req.Shots != nil || req.Rewrite != nil {
+		s.bindNarrationEditedReferences(user, project, e, previousState, &state)
+	}
 	visualsChanged := req.Assets != nil && narrationJSON(narration.VisualAssets(previousState.Assets)) != narrationJSON(narration.VisualAssets(state.Assets))
 	shotsChanged := (req.Shots != nil || req.Rewrite != nil) && narrationJSON(previousState.Shots) != narrationJSON(state.Shots)
 	if visualsChanged || shotsChanged {
@@ -573,7 +609,6 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 		state.SampleApproved = false
 		state.AssetsPrepared = true
 	}
-	cues, _, _ := narration.ParseSRT(e.SRT)
 	if req.Shots != nil || req.Assets != nil {
 		if err = narration.ValidatePlan(cues, state.Assets, state.Shots); err != nil {
 			return nil, BadAuthRequest(err.Error())
@@ -589,16 +624,11 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 	// A local rewrite only marks the adopted take stale. Its actual tail is
 	// unchanged until the user replaces the video, so leave neighbors alone.
 	if req.Shots != nil || req.Assets != nil {
-		project, projectErr := s.narrationOwnedProject(user, e.ProjectID)
-		if projectErr != nil {
-			return nil, projectErr
+		if err = s.invalidateNarrationContinuations(user, previousState, &state); err != nil {
+			return nil, err
 		}
-		{
-			var before NarrationState
-			_ = json.Unmarshal([]byte(previous), &before)
-			invalidateNarrationContinuations(before, &state, project)
-			e.StateJSON = narrationJSON(state)
-		}
+		refreshNarrationReviews(&state, cues)
+		e.StateJSON = narrationJSON(state)
 	}
 	if len(e.StateJSON) > 2<<20 {
 		return nil, BadAuthRequest("本集编辑数据过大")
@@ -688,7 +718,27 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 		if err != nil {
 			return nil, err
 		}
-		if req.FillMissing {
+		if req.TargetIDs != nil {
+			if len(req.TargetIDs) == 0 || req.TargetID != "" || req.FillMissing || req.ExpectedStateHash == "" {
+				return nil, BadAuthRequest("请选择本次提示词更新范围并携带内容摘要")
+			}
+			promptTargets = make(map[string]bool, len(req.TargetIDs))
+			shotsByID := map[string]narration.Shot{}
+			for _, s := range state.Shots {
+				shotsByID[s.ID] = s
+			}
+			for _, id := range req.TargetIDs {
+				s, ok := shotsByID[id]
+				if !ok || promptTargets[id] {
+					return nil, BadAuthRequest("目标段不存在或重复")
+				}
+				if s.VideoPrompt != "" && s.PromptSource != "ai" && !req.IncludeProtected {
+					return nil, BadAuthRequest("请求包含受保护的提示词，请明确选择后再更新")
+				}
+				promptTargets[id] = true
+			}
+			scope.missing = promptTargets
+		} else if req.FillMissing {
 			if req.TargetID != "" {
 				return nil, BadAuthRequest("补全缺失提示词不能指定单段")
 			}
@@ -700,6 +750,17 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			}
 			if len(promptTargets) == 0 {
 				return nil, BadAuthRequest("没有需要补全的提示词")
+			}
+			scope.missing = promptTargets
+		} else if req.TargetID == "" && req.IdempotencyKey != "" {
+			promptTargets = map[string]bool{}
+			for _, shot := range state.Shots {
+				if shot.ResourceID == "" && (shot.PromptStatus == "missing" || (shot.PromptStatus == "review" && shot.PromptSource == "ai")) {
+					promptTargets[shot.ID] = true
+				}
+			}
+			if len(promptTargets) == 0 {
+				return nil, BadAuthRequest("没有需要更新的非保护正文，请明确选择目标段")
 			}
 			scope.missing = promptTargets
 		}
@@ -776,6 +837,12 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			if strings.TrimSpace(shot.VideoPrompt) == "" && !req.Preview {
 				return nil, BadAuthRequest("请先填写本段视频提示词")
 			}
+			if !req.Preview && shot.PromptReferenceHash != "" && narrationReferencePlan(shot.PromptReferenceHash) != narrationLogicalReferences(shot, state.Assets) && narration.ValidateReferenceNumbers(shot.VideoPrompt, 0) != nil {
+				return nil, BadAuthRequest("实发参考图顺序已变化，请先核对正文中的参考图编号")
+			}
+			if !req.Preview && shot.PromptStatus == "review" && !req.UseCurrentPrompt {
+				return nil, BadAuthRequest("本段视频提示词待核对，请确认或更新正文")
+			}
 			body = strings.TrimSpace(shot.VideoPrompt)
 			prompt = narrationVideoHeader(p, shot)
 			{
@@ -848,6 +915,9 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 		refs = nextRefs
 		for _, shot := range state.Shots {
 			if shot.ID == req.TargetID {
+				if !req.Preview && !narrationActualReferencesMatch(shot, refs) {
+					return nil, BadAuthRequest("实发参考图顺序已变化，请先修改正文中的图号")
+				}
 				if err := narration.ValidateReferenceNumbers(shot.VideoPrompt, len(refs)); err != nil && !req.Preview {
 					return nil, BadAuthRequest(err.Error())
 				}
@@ -949,14 +1019,15 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 		}
 		req.Config = merged
 	}
+	if req.Kind != "prompts" && req.TargetIDs != nil {
+		return nil, BadAuthRequest("只有提示词任务可以选择批量目标")
+	}
+	if req.UseCurrentPrompt && (req.Kind != "video" || !runWhilePaused || req.TargetID == "" || req.ExpectedStateHash == "") {
+		return nil, BadAuthRequest("仅手动单段生成可确认使用当前版本提示词")
+	}
 	if strings.TrimSpace(req.IdempotencyKey) == "" || len(req.IdempotencyKey) > 100 {
 		return nil, BadAuthRequest("生成请求需要有效的幂等标识")
 	}
-	prepared, err := s.prepareNarrationGeneration(user, p, e, state, req)
-	if err != nil {
-		return nil, err
-	}
-	prompt, mode, config, refs := prepared.Prompt, prepared.Mode, prepared.Config, prepared.References
 	rows, err := s.repo.NarrationTasks(id)
 	if err != nil {
 		return nil, err
@@ -979,6 +1050,11 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 			return nil, &AppError{Status: 409, Code: 409, Message: "该生成请求正在提交，请稍后刷新"}
 		}
 	}
+	prepared, err := s.prepareNarrationGeneration(user, p, e, state, req)
+	if err != nil {
+		return nil, err
+	}
+	prompt, mode, config, refs := prepared.Prompt, prepared.Mode, prepared.Config, prepared.References
 	link := model.NarrationTask{ID: newID(), EpisodeID: id, Revision: e.Revision, Kind: req.Kind, TargetID: req.TargetID, RequestKey: req.IdempotencyKey, RequestHash: requestHash, CreatedAt: time.Now()}
 	if p.Status == "paused" && !runWhilePaused {
 		return nil, narrationSettingsError(repository.ErrNarrationPaused)
@@ -986,7 +1062,7 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 	if req.Kind == "plan" && !state.AssetsPrepared {
 		return nil, BadAuthRequest("请先提取并采用资产")
 	}
-	if err = s.repo.ClaimNarrationTaskForProject(&link, user, p.ID, runWhilePaused); err != nil {
+	if err = s.repo.ClaimNarrationTaskForProject(&link, user, p.ID, runWhilePaused, e.StateJSON); err != nil {
 		if errors.Is(err, repository.ErrNarrationPaused) {
 			return nil, narrationSettingsError(err)
 		}
@@ -1023,6 +1099,21 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 		input["narrationVideoChoice"] = p.Settings.Models["video"]
 		input["narrationReferenceLimit"] = p.Settings.ReferenceLimit
 	}
+	if prepared.promptTargets != nil && !req.FillMissing {
+		input["narrationSelectedPrompts"] = true
+	}
+	if req.Kind == "prompts" {
+		input["narrationIncludeProtected"] = req.IncludeProtected
+		bases := map[string]string{}
+		cues, _, _ := narration.ParseSRT(e.SRT)
+		for i, s := range state.Shots {
+			if req.TargetID != "" && s.ID != req.TargetID || prepared.promptTargets != nil && !prepared.promptTargets[s.ID] {
+				continue
+			}
+			bases[s.ID] = narrationDigest(narrationPromptBasis(state, i, cues), s.VideoPrompt, s.PromptSource)
+		}
+		input["narrationPromptBases"] = bases
+	}
 	if prepared.promptTargets != nil {
 		input["narrationPromptTargets"] = prepared.promptTargets
 	}
@@ -1039,6 +1130,9 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 	if predecessor, ok := config["narrationPredecessor"]; ok {
 		input["narrationPredecessor"] = predecessor
 		delete(config, "narrationPredecessor")
+	}
+	if req.Kind == "video" {
+		input["narrationVideoSourceHash"] = narrationDigest(prompt, operation, refs, req.LogicalModelID, req.Provider, req.Model, config, input["narrationPredecessor"])
 	}
 	task, err := create(user, CreateTaskRequest{Type: "canvas_" + mode, Operation: operation, Prompt: prompt, Provider: req.Provider, Model: req.Model, LogicalModelID: req.LogicalModelID, Input: input})
 	if err != nil {
@@ -1186,6 +1280,12 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 		return nil, BadAuthRequest("任务结果格式无效")
 	}
 	state := narrationState(e)
+	project, projectErr := s.narrationOwnedProject(user, e.ProjectID)
+	if projectErr != nil {
+		return nil, projectErr
+	}
+	narrationUpgradeFinal(project, e, &state)
+	cues, _, _ := narration.ParseSRT(e.SRT)
 	fillingPrompts := false
 	if binding.Kind == "prompts" {
 		state.Approved, state.MediaReleased, state.SampleApproved = false, false, false
@@ -1203,11 +1303,14 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 		}
 		expectedCount := len(state.Shots)
 		var snapshot struct {
-			Targets map[string]bool `json:"narrationPromptTargets"`
+			Targets  map[string]bool   `json:"narrationPromptTargets"`
+			Selected bool              `json:"narrationSelectedPrompts"`
+			Bases    map[string]string `json:"narrationPromptBases"`
 		}
 		if binding.TargetID != "" {
 			expectedCount = 1
-		} else {
+		}
+		{
 			raw, readErr := s.repo.TaskForUser(user, taskID)
 			if readErr != nil {
 				return nil, readErr
@@ -1216,7 +1319,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 				return nil, BadAuthRequest("无法核对提示词任务范围")
 			}
 			if snapshot.Targets != nil {
-				fillingPrompts = true
+				fillingPrompts = !snapshot.Selected
 				expectedCount = len(snapshot.Targets)
 			}
 		}
@@ -1245,13 +1348,20 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 				return nil, BadAuthRequest("视频提示词镜头不匹配")
 			}
 			delete(prompts, state.Shots[i].ID)
-			if snapshot.Targets != nil && (state.Shots[i].ResourceID != "" || strings.TrimSpace(state.Shots[i].VideoPrompt) != "") {
+			basis := narrationPromptBasis(state, i, cues)
+			if snapshot.Bases != nil && snapshot.Bases[state.Shots[i].ID] != narrationDigest(basis, state.Shots[i].VideoPrompt, state.Shots[i].PromptSource) {
+				return nil, BadAuthRequest("分镜或正文已变化，旧任务结果未覆盖新稿")
+			}
+			if fillingPrompts && (state.Shots[i].ResourceID != "" || strings.TrimSpace(state.Shots[i].VideoPrompt) != "") {
 				continue
 			}
 			if state.Shots[i].ResourceID != "" && state.Shots[i].VideoPrompt != prompt {
 				state.Shots[i].AssetsStale = true
 			}
+			old := state.Shots[i]
 			state.Shots[i].VideoPrompt = prompt
+			acceptNarrationBody(&state.Shots[i], old, "ai", basis)
+			state.Shots[i].PromptReferenceHash = narrationLogicalReferences(state.Shots[i], state.Assets)
 		}
 		if len(prompts) != 0 {
 			return nil, BadAuthRequest("视频提示词镜头不匹配")
@@ -1269,10 +1379,12 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 		}
 		plan := NarrationState{Assets: generated.Assets}
 		groups := map[string]string{}
+		movements := map[string]string{}
 		for _, item := range generated.Shots {
 			if binding.Kind == "plan" && len(item.Frames) > 1 {
 				return nil, BadAuthRequest("请逐镜列出分镜，用 groupId 标记组合，不要嵌套多个镜头")
 			}
+			movements[item.ID] = item.Movement
 			plan.Shots = append(plan.Shots, item.Shot)
 			if group := strings.TrimSpace(item.GroupID); group != "" {
 				groups[item.ID] = group
@@ -1285,10 +1397,11 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 			plan.Assets[i].ResourceID = ""
 		}
 		for i := range plan.Shots {
+			plan.Shots[i] = narration.WithoutReview(plan.Shots[i])
 			plan.Shots[i].ResourceID = ""
 			plan.Shots[i].VideoPrompt = ""
 			for j := range plan.Shots[i].Frames {
-				plan.Shots[i].Frames[j].VideoPrompt = ""
+				plan.Shots[i].Frames[j].Movement = ""
 			}
 		}
 		if binding.Kind == "assets" {
@@ -1330,6 +1443,14 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 			plan.Shots, err = narration.AlignPlan(cues, plan.Assets, plan.Shots)
 			if err != nil {
 				return nil, BadAuthRequest(err.Error())
+			}
+			for i, shot := range plan.Shots {
+				if motion := movements[shot.ID]; motion != "" {
+					if len(shot.Frames) == 0 {
+						plan.Shots[i].Frames = []narration.Frame{narration.FrameFromShot(shot)}
+					}
+					plan.Shots[i].Frames[0].Movement = motion
+				}
 			}
 			raw, readErr := s.repo.TaskForUser(user, taskID)
 			if readErr != nil {
@@ -1436,7 +1557,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 							}
 						}
 					}
-					if frozen := stringValue(input["narrationPredecessor"]); frozen != "" && frozen != narrationJSON(narrationPreviousShot(state, binding.TargetID)) {
+					if frozen := stringValue(input["narrationPredecessor"]); frozen != "" && !narrationSameTailDependency(frozen, narrationPreviousShot(state, binding.TargetID)) {
 						return nil, BadAuthRequest("前镜头已变化，请重新生成续接视频")
 					}
 					state.SampleApproved = false
@@ -1446,6 +1567,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 						delete(trims, binding.TargetID)
 					}
 					state.Shots[i].AssetsStale = false
+					state.Shots[i].VideoSourceHash, state.Shots[i].VideoReviewHash = "", ""
 					found = true
 					break
 				}
@@ -1458,17 +1580,21 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 	if err = s.validateNarrationResources(user, state); err != nil {
 		return nil, err
 	}
+	normalizeNarrationShots(&state, cues)
+	refreshNarrationReviews(&state, cues)
+	if binding.Kind == "prompts" {
+		s.bindNarrationEditedReferences(user, project, e, narrationState(e), &state)
+	}
 	oldState := e.StateJSON
 	if err = s.recordNarrationVideoTakes(user, narrationState(e), &state, "generated", taskID); err != nil {
 		return nil, err
 	}
-	project, projectErr := s.narrationOwnedProject(user, e.ProjectID)
-	if projectErr != nil {
-		return nil, projectErr
-	}
 	// Filling empty, unfilmed segments does not replace an adopted take.
 	if !fillingPrompts {
-		invalidateNarrationContinuations(narrationState(e), &state, project)
+		if err = s.invalidateNarrationContinuations(user, narrationState(e), &state); err != nil {
+			return nil, err
+		}
+		refreshNarrationReviews(&state, cues)
 	}
 	e.StateJSON = narrationJSON(state)
 	planSnapshotID := ""

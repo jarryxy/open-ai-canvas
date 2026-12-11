@@ -47,10 +47,35 @@ export type NarrationAsset = {
     sourceAssetId?: string;
 };
 export type NarrationAssetView = NarrationAsset & { usage: { episodeId: string; episodeTitle: string; shotId: string; stale: boolean }[]; episodeId: string; status: "draft" | "ready" | "busy" | "pending" | "failed"; error?: string };
-export type NarrationFrame = { id: string; startMs: number; endMs: number; cueIds: string[]; action: string; imagePrompt: string; videoPrompt: string; assetIds: string[]; shotSize?: string; camera?: string; transition?: string };
-export type NarrationShot = NarrationFrame & { continuity?: "scene_tail" | "restart"; frames?: NarrationFrame[]; referenceAssetIds?: string[]; resourceId?: string; sourceInMs?: number; assetsStale?: boolean };
+type NarrationVisual = { id: string; startMs: number; endMs: number; cueIds: string[]; action: string; imagePrompt: string; assetIds: string[]; sceneIds?: string[]; shotSize?: string; camera?: string; transition?: string };
+export type NarrationFrame = NarrationVisual & { movement?: string };
+export type NarrationShot = NarrationVisual & {
+    videoPrompt: string;
+    promptStatus?: "missing" | "ready" | "review";
+    promptSource?: "ai" | "manual" | "rewrite" | "imported";
+    videoStatus?: "missing" | "ready" | "review" | "stale";
+    previousPrompt?: string;
+    continuity?: "scene_tail" | "restart";
+    frames?: NarrationFrame[];
+    referenceAssetIds?: string[];
+    resourceId?: string;
+    sourceInMs?: number;
+    assetsStale?: boolean;
+};
 export type NarrationVideoTake = { id: string; resourceId: string; source: string; taskId?: string; durationMs: number; contentDurationMs?: number; model?: string; createdAt: string };
-export type NarrationTask = { id: string; episodeId: string; kind: string; revision: number; targetId?: string; taskId: string; applied: boolean; applyError?: string; task?: GenerationTask; billing: NonNullable<GenerationTask["billing"]> | null };
+export type NarrationTask = {
+    id: string;
+    episodeId: string;
+    kind: string;
+    revision: number;
+    targetId?: string;
+    targetIds?: string[];
+    taskId: string;
+    applied: boolean;
+    applyError?: string;
+    task?: GenerationTask;
+    billing: NonNullable<GenerationTask["billing"]> | null;
+};
 export type NarrationFinal = { resourceId: string; renderHash: string; savedAt: string; source?: "timeline" | "storyboard"; durationMs?: number };
 export type NarrationFinalInput = { resourceId: string; renderHash: string; source: "timeline" | "storyboard"; durationMs: number; expectedStateHash: string };
 export type NarrationDetail = {
@@ -109,11 +134,16 @@ export const updateNarrationEpisode = (
     id: string,
     input: NarrationRewritePatch | { revision: number; expectedStateHash?: string; voiceSamples?: Record<string, string>; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> },
 ) => http.patch<NarrationDetail>(episodePath(id), input);
+export type NarrationReviewAction = "confirm-prompt" | "confirm-video" | "restore-prompt";
+export const reviewNarrationShot = (id: string, input: { revision: number; expectedStateHash: string; targetId: string; action: NarrationReviewAction }) => http.post<NarrationDetail>(`${episodePath(id)}/review`, input);
 export const actNarrationEpisode = (id: string, input: { revision: number; expectedStateHash: string; action: "approve" | "generate-media" | "approve-sample" }) => http.post<NarrationDetail>(`${episodePath(id)}/workflow`, input);
 export const replaceNarrationSrt = (id: string, input: { revision: number; fileName: string; srt: string }) => http.post<NarrationDetail>(`${episodePath(id)}/srt`, input);
 export const deleteNarrationEpisode = (id: string) => http.delete(episodePath(id));
 export const downloadNarrationSrt = (id: string) => http.raw<Blob>({ url: `${episodePath(id)}/srt`, method: "GET", responseType: "blob" }).then((result) => result.data);
 export type NarrationGenerationInput = {
+    useCurrentPrompt?: boolean;
+    targetIds?: string[];
+    includeProtected?: boolean;
     instruction?: string;
     fillMissing?: boolean;
     revision: number;

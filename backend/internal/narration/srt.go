@@ -49,27 +49,40 @@ type AssetVersion struct {
 }
 
 type Shot struct {
-	Continuity        string    `json:"continuity,omitempty"`
-	ReferenceAssetIDs *[]string `json:"referenceAssetIds,omitempty"`
-	ShotSize          string    `json:"shotSize,omitempty"`
-	Camera            string    `json:"camera,omitempty"`
-	Transition        string    `json:"transition,omitempty"`
-	Frames            []Frame   `json:"frames,omitempty"`
-	ID                string    `json:"id"`
-	CueIDs            []string  `json:"cueIds"`
-	AssetIDs          []string  `json:"assetIds"`
-	StartMs           int64     `json:"startMs"`
-	EndMs             int64     `json:"endMs"`
-	Action            string    `json:"action"`
-	ImagePrompt       string    `json:"imagePrompt"`
-	VideoPrompt       string    `json:"videoPrompt"`
-	ResourceID        string    `json:"resourceId,omitempty"`
-	SourceInMs        int64     `json:"sourceInMs"`
-	AssetsStale       bool      `json:"assetsStale,omitempty"`
+	SceneIDs              []string  `json:"sceneIds"`
+	PromptStatus          string    `json:"promptStatus,omitempty"`
+	PromptSource          string    `json:"promptSource,omitempty"`
+	PromptSourceHash      string    `json:"promptSourceHash,omitempty"`
+	PromptReferenceHash   string    `json:"promptReferenceHash,omitempty"`
+	PreviousPrompt        string    `json:"previousPrompt,omitempty"`
+	PreviousPromptSource  string    `json:"previousPromptSource,omitempty"`
+	PreviousPromptHash    string    `json:"previousPromptHash,omitempty"`
+	PreviousReferenceHash string    `json:"previousReferenceHash,omitempty"`
+	VideoStatus           string    `json:"videoStatus,omitempty"`
+	VideoSourceHash       string    `json:"videoSourceHash,omitempty"`
+	VideoReviewHash       string    `json:"videoReviewHash,omitempty"`
+	Continuity            string    `json:"continuity,omitempty"`
+	ReferenceAssetIDs     *[]string `json:"referenceAssetIds,omitempty"`
+	ShotSize              string    `json:"shotSize,omitempty"`
+	Camera                string    `json:"camera,omitempty"`
+	Transition            string    `json:"transition,omitempty"`
+	Frames                []Frame   `json:"frames,omitempty"`
+	ID                    string    `json:"id"`
+	CueIDs                []string  `json:"cueIds"`
+	AssetIDs              []string  `json:"assetIds"`
+	StartMs               int64     `json:"startMs"`
+	EndMs                 int64     `json:"endMs"`
+	Action                string    `json:"action"`
+	ImagePrompt           string    `json:"imagePrompt"`
+	VideoPrompt           string    `json:"videoPrompt"`
+	ResourceID            string    `json:"resourceId,omitempty"`
+	SourceInMs            int64     `json:"sourceInMs"`
+	AssetsStale           bool      `json:"assetsStale,omitempty"`
 }
 
 // Frames retain the SRT timing of individual shots inside one generated video.
 type Frame struct {
+	SceneIDs    []string `json:"sceneIds"`
 	ShotSize    string   `json:"shotSize,omitempty"`
 	Camera      string   `json:"camera,omitempty"`
 	Transition  string   `json:"transition,omitempty"`
@@ -80,7 +93,7 @@ type Frame struct {
 	AssetIDs    []string `json:"assetIds"`
 	Action      string   `json:"action"`
 	ImagePrompt string   `json:"imagePrompt"`
-	VideoPrompt string   `json:"videoPrompt"`
+	Movement    string   `json:"movement"`
 }
 
 var timeLine = regexp.MustCompile(`^(\d{2,3}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2,3}):(\d{2}):(\d{2})[,.](\d{3})$`)
@@ -158,6 +171,7 @@ func ValidatePlan(cues []Cue, assets []Asset, shots []Shot) error {
 		return errors.New("素材或镜头数量超限")
 	}
 	assetIDs := map[string]bool{}
+	scenes := map[string]bool{}
 	for _, a := range assets {
 		if a.ID == "" || assetIDs[a.ID] || strings.TrimSpace(a.Name) == "" {
 			return errors.New("素材 ID 和名称必填，ID 不可重复")
@@ -166,6 +180,7 @@ func ValidatePlan(cues []Cue, assets []Asset, shots []Shot) error {
 			return errors.New("素材类型无效")
 		}
 		assetIDs[a.ID] = true
+		scenes[a.ID] = a.Kind == "scene"
 	}
 	if len(shots) == 0 {
 		return nil
@@ -178,6 +193,9 @@ func ValidatePlan(cues []Cue, assets []Asset, shots []Shot) error {
 	ids := map[string]bool{}
 	var end int64
 	for _, shot := range shots {
+		if !validScenes(shot.SceneIDs, scenes) {
+			return errors.New("本段场景归属不存在、重复或类型无效")
+		}
 		if shot.Continuity != "" && shot.Continuity != "scene_tail" && shot.Continuity != "restart" {
 			return errors.New("镜头衔接方式无效")
 		}
@@ -202,6 +220,9 @@ func ValidatePlan(cues []Cue, assets []Asset, shots []Shot) error {
 			cursor := shot.StartMs
 			frameIDs := map[string]bool{}
 			for _, frame := range shot.Frames {
+				if !validScenes(frame.SceneIDs, scenes) {
+					return errors.New("段内分镜的场景归属无效")
+				}
 				if frame.ID == "" || frameIDs[frame.ID] || frame.StartMs != cursor || frame.EndMs <= cursor || strings.TrimSpace(frame.Action) == "" {
 					return errors.New("段内分镜须连续覆盖本段，ID 不重复且动作不能为空")
 				}

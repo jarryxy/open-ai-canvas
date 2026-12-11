@@ -52,7 +52,7 @@ func (s *Service) PrepareNarrationCanvasGeneration(user, id, kind, target string
 		return nil, BadAuthRequest("精修生成目标不存在")
 	}
 	choice := narrationChoiceFor(p, &NarrationDetail{NarrationState: state}, kind, target)
-	return s.prepareNarrationGeneration(user, p, e, state, NarrationGenerationRequest{Revision: revision, Kind: kind, TargetID: target, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config})
+	return s.prepareNarrationGeneration(user, p, e, state, NarrationGenerationRequest{Revision: revision, Kind: kind, TargetID: target, UseCurrentPrompt: true, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config})
 }
 
 type NarrationCanvasAdoptRequest struct {

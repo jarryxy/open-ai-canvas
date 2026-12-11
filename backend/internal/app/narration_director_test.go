@@ -45,7 +45,11 @@ func TestNarrationDefaultDirectingFilesReachStudioAndWritingTasks(t *testing.T) 
 		t.Fatal(err)
 	}
 	for kind, heading := range map[string]string{"assets": "先识别谁在讲", "plan": "逐镜判断是否有人开口", "prompts": "让每段正文能独立执行"} {
-		prepared, err := s.prepareNarrationGeneration("owner", p, d.Episode, d.NarrationState, NarrationGenerationRequest{Kind: kind})
+		req := NarrationGenerationRequest{Kind: kind}
+		if kind == "prompts" {
+			req.TargetID = "s" // The editor explicitly chose this protected draft.
+		}
+		prepared, err := s.prepareNarrationGeneration("owner", p, d.Episode, d.NarrationState, req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,6 +76,8 @@ func TestNarrationDirectionWithoutSkillAndAcrossStages(t *testing.T) {
 		{ID: "one", Action: "握住门把手", StartMs: 0, EndMs: 1000, AssetIDs: []string{"a1"}},
 		{ID: "two", Action: "推开门", StartMs: 1000, EndMs: 2700, AssetIDs: []string{"a1"}},
 	}}
+	normalizeNarrationShots(&state, d.Cues)
+	refreshNarrationReviews(&state, d.Cues)
 	before := narrationJSON(state)
 	for _, kind := range []string{"assets", "plan", "prompts"} {
 		prepared, err := s.prepareNarrationGeneration("owner", p, d.Episode, state, NarrationGenerationRequest{Kind: kind})
@@ -279,7 +285,7 @@ func TestNarrationVideoUsesEditableBodyAndOnlyActualCutTimes(t *testing.T) {
 	}
 	const body = "林晚推门，门外有人靠近。1.125 秒直接切到她回头的近景。"
 	shot := narration.Shot{ID: "one", AssetIDs: []string{"look"}, StartMs: 12000, EndMs: 14700, Action: "快步跑远", ImagePrompt: "旧起幅", Camera: "缓慢推近", VideoPrompt: body, Frames: []narration.Frame{
-		{ID: "internal-frame", StartMs: 12000, EndMs: 13125, VideoPrompt: "过期的段内提示"},
+		{ID: "internal-frame", StartMs: 12000, EndMs: 13125, Movement: "过期的段内提示"},
 		{ID: "second", StartMs: 13125, EndMs: 14700, Action: "旧表演"},
 	}}
 	state := NarrationState{Shots: []narration.Shot{shot}, Assets: []narration.Asset{{ID: "base", Kind: "character", Name: "林晚"}, {ID: "look", Kind: "character", ParentID: "base", Name: "婚服", Description: "红衣"}}}

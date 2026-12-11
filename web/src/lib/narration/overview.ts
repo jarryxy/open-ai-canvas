@@ -1,5 +1,6 @@
 import type { NarrationDetail, NarrationWorkbench } from "@/services/api/narration";
 import type { ProductionTrace } from "@/lib/production-trace";
+import { narrationEpisodeTextReady } from "./review";
 import { narrationEpisodeProgress, narrationStageProgress, type NarrationStage } from "./progress";
 
 export type NarrationOverviewAction = { kind: "add" | "reload" | "settings" | "start" | "retry" | "open" | "inbox" | "wait"; label?: string; episodeId?: string; stage?: NarrationStage };
@@ -11,7 +12,7 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
     const rows = details.flatMap((detail) => (detail ? [{ detail, progress: narrationEpisodeProgress(detail) }] : []));
     const completed = (key: NarrationStage, d: NarrationDetail) => {
         if (d.needsReview) return false;
-        if (key === "copy") return d.shots.length > 0 && d.shots.every((shot) => shot.videoPrompt.trim()) && narrationStageProgress(d, key).state === "done";
+        if (key === "copy") return narrationEpisodeTextReady(d) && narrationStageProgress(d, key).state === "done";
         if (key === "assets") return !!d.assetsPrepared && (!d.assets.length || narrationStageProgress(d, key).state === "done");
         if (key === "studio") return narrationStageProgress(d, key).state === "done";
         return !!d.final && narrationStageProgress(d, "final").state === "done";
@@ -38,6 +39,7 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
     const review = inbox.find((item) => item.kind === "review");
     const unfinishedFinal = rows.find(({ detail }) => !completed("final", detail) && completed("studio", detail));
     const staleFootage = rows.find(({ progress }) => progress.staleVideos > 0);
+    const needsPromptReview = rows.find(({ progress }) => progress.reviewPrompts > 0);
     if (!total) {
         action = { kind: "add", label: "上传 SRT" };
         reason = "先上传一份 SRT 新增分集，再开始制作。";
@@ -70,11 +72,16 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
         phase = "media";
         phaseLabel = "制作中";
         reason = "生成任务正在处理，合格结果会自动采用。";
+    } else if (needsPromptReview) {
+        phase = "review";
+        phaseLabel = "提示词待核对";
+        reason = "分镜或接戏信息有变化，可核对原稿或选择需要更新的段。";
+        action = { kind: "open", label: "核对提示词", episodeId: needsPromptReview.detail.episode.id, stage: "copy" };
     } else if (staleFootage) {
         phase = "review";
-        phaseLabel = "镜头视频待更新";
-        reason = "资产已变更，请在片场核对并重新生成受影响的镜头视频。";
-        action = { kind: "open", label: "查看待更新镜头", episodeId: staleFootage.detail.episode.id, stage: "studio" };
+        phaseLabel = "视频待核对";
+        reason = "请在片场查看受影响的段，审片后可继续采用现有视频，也可重新生成。";
+        action = { kind: "open", label: "前往片场核对", episodeId: staleFootage.detail.episode.id, stage: "studio" };
     } else if (unfinishedFinal) {
         phase = "final";
         phaseLabel = "待合成成片";

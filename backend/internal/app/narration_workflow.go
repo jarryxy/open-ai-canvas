@@ -1,6 +1,9 @@
 package app
 
 import (
+	"encoding/json"
+	"errors"
+	"gorm.io/gorm"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -57,6 +60,7 @@ func narrationPlanChanged(before, after NarrationState) bool {
 			assets[i].Locked = false
 		}
 		for i := range shots {
+			shots[i] = narration.WithoutReview(narration.NormalizeShot(shots[i], state.Assets, nil))
 			shots[i].ResourceID = ""
 			shots[i].SourceInMs = 0
 			shots[i].AssetsStale = false
@@ -80,34 +84,31 @@ func narrationUsesContinuation(p *model.NarrationProject, state NarrationState, 
 
 // Scene identity comes from the confirmed scene asset, not similarity of prose.
 func narrationPreviousShot(state NarrationState, target string) *narration.Shot {
-	scenes := map[string]bool{}
-	for _, a := range state.Assets {
-		if a.Kind == "scene" {
-			scenes[a.ID] = true
+	for i := range state.Shots {
+		if state.Shots[i].ID == target {
+			return narrationPredecessorAt(state, i)
 		}
 	}
-	scene := func(s narration.Shot) string {
-		id := ""
-		for _, a := range s.AssetIDs {
-			if scenes[a] {
-				if id != "" {
-					return ""
-				}
-				id = a
-			}
-		}
-		return id
+	return nil
+}
+
+func narrationPredecessorAt(state NarrationState, i int) *narration.Shot {
+	if i <= 0 || state.Shots[i].Continuity == "restart" || state.Shots[i-1].EndMs != state.Shots[i].StartMs {
+		return nil
 	}
-	for i, shot := range state.Shots {
-		if shot.ID == target && i > 0 {
-			if shot.Continuity == "restart" {
-				return nil
-			}
-			prev := state.Shots[i-1]
-			if scene(shot) != "" && scene(shot) == scene(prev) && prev.EndMs == shot.StartMs {
-				return &prev
-			}
+	scene := func(s narration.Shot, last bool) string {
+		frame := narrationBoundaryFrame(s, last)
+		ids := narration.SceneIDs(frame.SceneIDs, frame.AssetIDs, state.Assets)
+		if ids == nil {
+			ids = narration.SceneIDs(s.SceneIDs, s.AssetIDs, state.Assets)
 		}
+		if len(ids) == 1 {
+			return ids[0]
+		}
+		return ""
+	}
+	if place := scene(state.Shots[i], false); place != "" && place == scene(state.Shots[i-1], true) {
+		return &state.Shots[i-1]
 	}
 	return nil
 }
@@ -134,7 +135,7 @@ func narrationWorkflowPrompt(settings model.NarrationSettings, kind, prompt stri
 		}
 	}
 	if kind == "plan" && settings.VideoContinuity == "scene_tail" {
-		prompt += "\n同场景仅在前镜结束构图可直接作为本镜起幅时续接尾帧。换观察对象需要新构图时也用 \"continuity\":\"restart\" 重新起幅，保持人物和道具状态，不从上一构图移动过来。每个镜头明确引用唯一场景资产 ID。"
+		prompt += "\n同场景仅在前镜结束构图可直接作为本镜起幅时续接尾帧。换观察对象需要新构图时也用 \"continuity\":\"restart\" 重新起幅，保持人物和道具状态，不从上一构图移动过来。每个镜头在 sceneIds 明确引用唯一场景资产 ID。"
 	}
 	return prompt
 }
@@ -190,7 +191,7 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 			} else {
 				refs = []any{tail}
 			}
-			config["narrationPredecessor"] = narrationJSON(prev)
+			config["narrationPredecessor"] = narrationTailDependency(prev)
 		}
 	}
 	if !profile.supports(operation) {
@@ -209,17 +210,80 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 	return operation, refs, nil
 }
 
-func invalidateNarrationContinuations(before NarrationState, after *NarrationState, projects ...*model.NarrationProject) {
+func narrationTailDependency(shot *narration.Shot) string {
+	if shot == nil || shot.ResourceID == "" {
+		return ""
+	}
+	return narrationJSON(struct {
+		ResourceID string `json:"resourceId"`
+		AtMs       int64  `json:"atMs"`
+	}{shot.ResourceID, shot.SourceInMs + shot.EndMs - shot.StartMs})
+}
+
+// In-flight requests from the preceding implementation contain the entire
+// predecessor; compare only the resource and the actual extraction position.
+func narrationCompactTailDependency(saved string) string {
+	var old narration.Shot
+	if json.Unmarshal([]byte(saved), &old) == nil && old.ID != "" {
+		return narrationTailDependency(&old)
+	}
+	return saved
+}
+
+func narrationSameTailDependency(saved string, current *narration.Shot) bool {
+	want := narrationTailDependency(current)
+	return saved == want || (want != "" && narrationCompactTailDependency(saved) == want)
+}
+
+// Only a generated take may have received a predecessor frame. Historical
+// generated takes keep the task ID, so consult the submitted request when
+// evidence is needed; uploads, canvas adoptions and unknown sources stay put.
+func (s *Service) invalidateNarrationContinuations(user string, before NarrationState, after *NarrationState) error {
+	oldIndex := make(map[string]int, len(before.Shots))
+	for i, shot := range before.Shots {
+		oldIndex[shot.ID] = i
+	}
 	for i := range after.Shots {
-		if len(projects) > 0 && !narrationUsesContinuation(projects[0], before, after.Shots[i].ID) && !narrationUsesContinuation(projects[0], *after, after.Shots[i].ID) {
+		target := &after.Shots[i]
+		if target.ResourceID == "" || len(after.VideoTakes[target.ID]) == 0 {
 			continue
 		}
-		old := narrationPreviousShot(before, after.Shots[i].ID)
-		next := narrationPreviousShot(*after, after.Shots[i].ID)
-		if (old != nil || next != nil) && narrationJSON(old) != narrationJSON(next) {
-			after.Shots[i].ResourceID = ""
-			after.Shots[i].SourceInMs = 0
-			after.SampleApproved = false
+		previous := narrationPredecessorAt(*after, i)
+		if j, ok := oldIndex[target.ID]; ok && before.Shots[j].ResourceID == target.ResourceID {
+			if narrationTailDependency(narrationPredecessorAt(before, j)) == narrationTailDependency(previous) {
+				continue
+			}
+		}
+		takes := after.VideoTakes[target.ID]
+		for j := range takes {
+			take := &takes[j]
+			if take.ResourceID != target.ResourceID || take.Source != "generated" {
+				continue
+			}
+			if take.TailDependency == nil && take.TaskID != "" {
+				task, err := s.repo.TaskForUser(user, take.TaskID)
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					break
+				}
+				if err != nil {
+					return err
+				}
+				var input struct {
+					Tail string `json:"narrationPredecessor"`
+				}
+				if json.Unmarshal([]byte(task.InputJSON), &input) == nil {
+					compacted := narrationCompactTailDependency(input.Tail)
+					take.TailDependency = &compacted
+				}
+			}
+			if take.TailDependency != nil && *take.TailDependency != "" && !narrationSameTailDependency(*take.TailDependency, previous) {
+				target.VideoReviewHash = "tail-changed"
+				target.VideoStatus = "review"
+				target.AssetsStale = true
+				after.SampleApproved = false
+			}
+			break
 		}
 	}
+	return nil
 }

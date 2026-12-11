@@ -89,7 +89,8 @@ func (s *Service) validateNarrationAssetEdits(user, project string, assets []nar
 }
 
 func (s *Service) NarrationAssets(user, project string) ([]NarrationAssetView, error) {
-	if _, err := s.narrationOwnedProject(user, project); err != nil {
+	p, err := s.narrationOwnedProject(user, project)
+	if err != nil {
 		return nil, err
 	}
 	episodes, err := s.repo.NarrationEpisodes(user, project)
@@ -109,6 +110,7 @@ func (s *Service) NarrationAssets(user, project string) ([]NarrationAssetView, e
 		}
 		for _, e := range episodes {
 			state := narrationState(&e)
+			narrationUpgradeFinal(p, &e, &state)
 			legacy := false
 			for _, a := range state.Assets {
 				if a.Version == 0 {

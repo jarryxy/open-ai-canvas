@@ -1,5 +1,5 @@
 import type { NarrationCue, NarrationFrame, NarrationShot } from "@/services/api/narration";
-import { narrationFrames } from "./segments";
+import { narrationFrames, summarizeNarrationFrames } from "./segments";
 
 function intersectingCueIds(frame: Pick<NarrationFrame, "startMs" | "endMs">, cues: NarrationCue[]) {
     return cues.filter((cue) => cue.startMs < frame.endMs && cue.endMs > frame.startMs).map((cue) => cue.id);
@@ -17,7 +17,7 @@ function resizeShot(shot: NarrationShot, startMs: number, endMs: number, cues: N
     if (shot.frames?.length) {
         next.frames = shot.frames.map((frame, index, frames) => (index === 0 || index === frames.length - 1 ? resizeFrame(frame, index === 0 ? startMs : frame.startMs, index === frames.length - 1 ? endMs : frame.endMs, cues) : frame));
     }
-    return next;
+    return summarizeNarrationFrames(next, narrationFrames(next));
 }
 
 // Both editors save the whole plan: moving a segment boundary also moves its
@@ -76,7 +76,7 @@ export function selectNarrationFrameCues(shots: NarrationShot[], draft: Narratio
     frames[index] = next;
     if (index > 0) frames[index - 1] = resizeFrame(frames[index - 1], frames[index - 1].startMs, next.startMs, cues);
     if (index < frames.length - 1) frames[index + 1] = resizeFrame(frames[index + 1], next.endMs, frames[index + 1].endMs, cues);
-    const result = { ...draft, frames, startMs: frames[0].startMs, endMs: frames[frames.length - 1].endMs };
+    const result = summarizeNarrationFrames({ ...draft, startMs: frames[0].startMs, endMs: frames[frames.length - 1].endMs }, frames);
     result.cueIds = intersectingCueIds(result, cues);
     return applyNarrationShotEdit(shots, result, cues)[shotIndex];
 }

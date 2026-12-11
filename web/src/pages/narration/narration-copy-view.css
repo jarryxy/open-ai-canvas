@@ -315,6 +315,19 @@
         border-left: 0;
     }
 }
+.narration-copy-segment-tools,
+.narration-copy-frame-list {
+    margin-inline-start: 42px;
+}
+.narration-copy-frame-list li {
+    padding: 6px 8px;
+    border-inline-start: 2px solid var(--border);
+    margin-block-end: 6px;
+}
+.narration-copy-frame-list p {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
 @media (max-width: 640px) {
     .narration-copy-main {
         padding: 12px 12px 28px;

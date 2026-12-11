@@ -16,7 +16,8 @@ function currentFrames(shot: NarrationShot) {
         transition: frame.transition,
         imagePrompt: frame.imagePrompt,
         action: frame.action,
-        movement: shot.frames?.length ? frame.videoPrompt : "",
+        movement: frame.movement || "",
+        sceneIds: frame.sceneIds,
         assetIds: frame.assetIds,
     }));
 }

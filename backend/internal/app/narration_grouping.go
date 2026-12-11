@@ -15,7 +15,8 @@ type narrationPlanResult struct {
 	Assets []narration.Asset `json:"assets"`
 	Shots  []struct {
 		narration.Shot
-		GroupID string `json:"groupId"`
+		GroupID  string `json:"groupId"`
+		Movement string `json:"movement"`
 	} `json:"shots"`
 }
 
@@ -87,7 +88,7 @@ func narrationUnion(first, second []string) []string {
 }
 
 func (g narrationGrouping) canJoin(left, right narration.Shot, assets map[string]narration.Asset) bool {
-	if left.EndMs != right.StartMs || len(left.Frames) >= g.maxFrames || len(right.Frames) > 0 ||
+	if left.EndMs != right.StartMs || len(left.Frames) >= g.maxFrames || len(right.Frames) > 1 ||
 		left.ReferenceAssetIDs != nil || right.ReferenceAssetIDs != nil || right.Continuity == "scene_tail" {
 		return false
 	}
@@ -95,7 +96,25 @@ func (g narrationGrouping) canJoin(left, right narration.Shot, assets map[string
 	if len(ids) > g.maxImages {
 		return false
 	}
-	scenes, actors := 0, 0
+	location := func(s narration.Shot) string {
+		ids := s.SceneIDs
+		if ids == nil {
+			for _, id := range s.AssetIDs {
+				if assets[id].Kind == "scene" {
+					ids = append(ids, id)
+				}
+			}
+		}
+		if len(ids) == 1 && assets[ids[0]].Kind == "scene" {
+			return ids[0]
+		}
+		return ""
+	}
+	place := location(left)
+	if place == "" || place != location(right) {
+		return false
+	}
+	actors := 0
 	for _, id := range ids {
 		switch assets[id].Kind {
 		case "prop":
@@ -104,18 +123,14 @@ func (g narrationGrouping) canJoin(left, right narration.Shot, assets map[string
 			if !slices.Contains(left.AssetIDs, id) {
 				return false
 			}
-		case "scene", "character":
+		case "character":
 			if !slices.Contains(left.AssetIDs, id) || !slices.Contains(right.AssetIDs, id) {
 				return false
 			}
-			if assets[id].Kind == "scene" {
-				scenes++
-			} else {
-				actors++
-			}
+			actors++
 		}
 	}
-	if scenes != 1 || actors == 0 || actors > 2 {
+	if actors == 0 || actors > 2 {
 		return false
 	}
 	combined := g.seconds(right.EndMs - left.StartMs)
@@ -161,6 +176,8 @@ func narrationVisualFrames(shot narration.Shot) []narration.Frame {
 }
 
 func narrationFrameFromShot(shot narration.Shot) narration.Frame {
-	return narration.Frame{ID: shot.ID, StartMs: shot.StartMs, EndMs: shot.EndMs, CueIDs: shot.CueIDs, AssetIDs: shot.AssetIDs,
-		Action: shot.Action, ImagePrompt: shot.ImagePrompt, ShotSize: shot.ShotSize, Camera: shot.Camera, Transition: shot.Transition}
+	if len(shot.Frames) == 1 {
+		return shot.Frames[0]
+	}
+	return narration.FrameFromShot(shot)
 }

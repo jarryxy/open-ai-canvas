@@ -375,7 +375,7 @@ test("精修菜单分发真实目标，空视频不显示入片时长，保存�
 
 test("片场将一镜改为三镜，只在确认后提交一次预览过的整段候选", async () => {
     const service = await import("../../src/services/narration-prompt-rewrite");
-    const frames = ["推门", "停住", "抬眼"].map((action, i) => ({ id: "frame-" + i, startMs: i * 900, endMs: (i + 1) * 900, cueIds: ["c"], assetIds: ["room"], action, imagePrompt: "门口", camera: "固定", shotSize: "近景", videoPrompt: "停稳" }));
+    const frames = ["推门", "停住", "抬眼"].map((action, i) => ({ id: "frame-" + i, startMs: i * 900, endMs: (i + 1) * 900, cueIds: ["c"], assetIds: ["room"], action, imagePrompt: "门口", camera: "固定", shotSize: "近景", movement: "停稳" }));
     const shot = { ...detail.shots[0], frames, action: "推门；停住；抬眼", videoPrompt: "开门后直接切到反应。", assetsStale: true };
     const patch = { revision: 1, expectedStateHash: detail.stateHash, rewrite: { mode: "smart" as const, targetId: "s", candidate: JSON.stringify({ frames, videoPrompt: shot.videoPrompt }), referenceIds: ["room"] } };
     const rewrite = spyOn(service, "rewriteNarrationPrompt").mockResolvedValue({ shot, patch });
@@ -442,7 +442,7 @@ test("片场将一镜改为三镜，只在确认后提交一次预览过的整�
 
 test("AI 候选生成不自动保存，采用失败保留候选，源内容变化阻止采用", async () => {
     const service = await import("../../src/services/narration-prompt-rewrite");
-    const frame = { id: "f", cueIds: ["c"], assetIds: ["room"], action: "推门", imagePrompt: "门口", camera: "固定", shotSize: "中景", videoPrompt: "手扶门框", startMs: 0, endMs: 900 };
+    const frame = { id: "f", cueIds: ["c"], assetIds: ["room"], action: "推门", imagePrompt: "门口", camera: "固定", shotSize: "中景", movement: "手扶门框", startMs: 0, endMs: 900 };
     const linked = { ...detail.shots[0], frames: [frame, { ...frame, id: "g", startMs: 900, endMs: 2700, action: "抬眼", shotSize: "特写" }], videoPrompt: "新的候选提示词" };
     const patch = { revision: 1, expectedStateHash: "state-1", rewrite: { mode: "smart" as const, targetId: "s", candidate: "分镜及正文", referenceIds: [] } };
     const rewrite = spyOn(service, "rewriteNarrationPrompt").mockResolvedValue({ shot: linked, patch });
@@ -575,12 +575,65 @@ test("长集按 24 段分页，键盘跨页及筛选后保留正确镜号", asyn
     });
     expect(host.querySelectorAll(".narration-studio-card")).toHaveLength(1);
     expect(host.querySelector(".narration-studio-number")?.textContent).toBe("25");
-    expect(host.querySelector(".narration-studio-card")?.textContent).toContain("视频需重新生成");
+    expect(host.querySelector(".narration-studio-card")?.textContent).toContain("旧版视频");
     await act(async () => host.querySelector<HTMLButtonElement>('[aria-label="上一页分镜"]')!.click());
     expect(host.querySelectorAll(".narration-studio-card")).toHaveLength(24);
-    const review = [...host.querySelectorAll<HTMLButtonElement>(".narration-studio-filters button")].find((button) => button.textContent?.startsWith("待核对"))!;
+    const review = [...host.querySelectorAll<HTMLButtonElement>(".narration-studio-filters button")].find((button) => button.textContent?.startsWith("旧版视频"))!;
     await act(async () => review.click());
     expect(host.querySelectorAll(".narration-studio-card")).toHaveLength(1);
     expect(host.querySelector(".narration-studio-number")?.textContent).toBe("25");
     expect(host.querySelector('[aria-label="分镜分页"]')).toBeNull();
+});
+
+test("批量默认只填缺视频，明确勾选后可重拍，待核对的旧稿始终需要单段确认", async () => {
+    const base = detail.shots[0];
+    const shots: NarrationShot[] = [
+        { ...base, id: "no-video", resourceId: undefined, promptStatus: "ready" },
+        { ...base, id: "obsolete-video", videoStatus: "stale", promptStatus: "ready" },
+        { ...base, id: "obsolete-draft", resourceId: undefined, promptStatus: "review" },
+        { ...base, id: "current-video", videoStatus: "ready", promptStatus: "ready" },
+    ];
+    let received: string[] = [];
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <QueryClientProvider client={client}>
+                    <App>
+                        <Studio
+                            key="bulk"
+                            detail={{ ...detail, shots }}
+                            busy={false}
+                            aspectRatio="9:16"
+                            videoModelControl={null}
+                            canGenerate
+                            onSaveSegments={async () => {}}
+                            onSave={async () => {}}
+                            onRestore={async () => {}}
+                            onOpenCanvas={async () => {}}
+                            onGenerate={async () => {
+                                throw new Error("不可自动使用旧稿");
+                            }}
+                            onUpload={async () => {}}
+                            onBatchGenerate={async (targets) => {
+                                received = targets.map((s) => s.id);
+                            }}
+                        />
+                    </App>
+                </QueryClientProvider>
+            </MemoryRouter>,
+        ),
+    );
+    const batch = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("一键批产"))!;
+    expect(batch().textContent).toContain("1");
+    const checkbox = [...host.querySelectorAll("label")].find((l) => l.textContent?.includes("重拍需核对"))!.querySelector<HTMLInputElement>("input")!;
+    await act(async () => checkbox.click());
+    expect(batch().textContent).toContain("2");
+    await act(async () => batch().click());
+    const confirm = dom.document.querySelector<HTMLButtonElement>(".ant-popover:not(.ant-popover-hidden) .ant-popconfirm-buttons .ant-btn-primary")!;
+    await act(async () => confirm.click());
+    expect(received).toEqual(["no-video", "obsolete-video"]);
+    const card = host.querySelector('[data-shot-id="obsolete-draft"]')!;
+    expect(card.textContent).toContain("提示词待核对");
+    await act(async () => [...card.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "核对提示词")!.click());
+    expect(dom.document.querySelector(".drama-sd-title")?.textContent).toContain("办公室");
 });

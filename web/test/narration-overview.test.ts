@@ -41,7 +41,7 @@ test("asset changes send the overview back to the affected studio even when a fi
     data.shots[0].assetsStale = true;
     const result = narrationOverview(workbench(), [data]);
     expect(result.trace.progress).toBe(50);
-    expect(result.trace.phaseLabel).toBe("镜头视频待更新");
+    expect(result.trace.phaseLabel).toBe("视频待核对");
     expect(result.action).toMatchObject({ kind: "open", stage: "studio", episodeId: "e" });
     expect(result.trace.steps.find((step) => step.key === "final")?.done).toBe(0);
 });

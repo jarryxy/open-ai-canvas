@@ -7,12 +7,17 @@ description: 信封、错误码与 OpenAPI
 
 ## 文案解说
 
+- 分集详情中的 `shots` 表示生成段，`frames` 表示按绝对毫秒排列的实际镜头。每镜的 `movement` 描述单镜运动，段级 `videoPrompt` 保存完整正文。`sceneIds` 表示场景归属，`assetIds` 表示出镜资产，`referenceAssetIds` 单独控制发图顺序。服务端保存时从实际镜头重新计算段级摘要和字幕交集。
+- 返回的 `promptStatus` 区分 `missing/ready/review`，`videoStatus` 区分 `missing/ready/review/stale`。客户端不能通过普通分集 PATCH 自行修改核对状态。
+- `POST /api/narration/episodes/:episodeId/review` 提交 `revision`、`expectedStateHash`、`targetId` 及 `action`。用 `confirm-prompt` 确认现有正文，用 `confirm-video` 继续采用当前视频，两项分别操作。`restore-prompt` 恢复上一版正文并重新判断与分镜的关系。成功返回当前分集详情，全程无生成任务。
+- 批量撰写通过分集的 `POST /tasks` 提交 `kind: "prompts"`、所选 `targetIds` 和版本信息。只有显式允许 `includeProtected` 才能覆盖其中的人工精修、已采用候选或来源不明的正文。单段手动视频任务可显式指定 `useCurrentPrompt` 以使用待核对正文，仍须通过时长、素材与参考图等检查。
+
 - `POST /api/narration/episodes/:episodeId/prompt-rewrite-prepare` 传入 `revision`、`expectedStateHash`、`targetId`、`rewriteMode`。片场默认传 `smart`（智能联动），另有 `redesign`（重新设计本段镜头）和 `prompt`（仅修改正文，省略时使用）。服务端核对归属、分集版本、内容摘要及目标段，返回 `prompt` 与 `thinkingLevel`。上下文沿用作品技能和分镜要求，提供字幕、可用资产及只读的前后段接戏信息。片场以当前底稿或上一版候选发起一次文本任务。
-- `POST /api/narration/episodes/:episodeId/prompt-rewrite-preview` 传入 `revision`、`expectedStateHash` 和 `rewrite`。其中 `targetId`、`mode` 和 `candidate` 必填，`video` 与 `referenceIds` 用于核对模型限制及图号。仅改提示词时传纯正文，其他模式传序列化的 JSON 字符串，顶层仅有 `videoPrompt` 与 `frames`。每镜提供段内相对毫秒 `startMs/endMs`、`shotSize`、`camera`、`transition`、`imagePrompt`、`action`、`movement` 和 `assetIds`。服务端校验连续覆盖、资产与出镜人物身份，计算绝对时码和字幕交集，返回规范化的目标段。准备、预览均不创建生成任务或写入分集。
+- `POST /api/narration/episodes/:episodeId/prompt-rewrite-preview` 传入 `revision`、`expectedStateHash` 和 `rewrite`。其中 `targetId`、`mode` 和 `candidate` 必填，`video` 与 `referenceIds` 用于核对模型限制及图号。仅改提示词时传纯正文，其他模式传序列化的 JSON 字符串，顶层仅有 `videoPrompt` 与 `frames`。每镜提供段内相对毫秒 `startMs/endMs`、`shotSize`、`camera`、`transition`、`imagePrompt`、`action`、`movement` 和 `assetIds`，可用 `sceneIds` 标明镜头所属场景。服务端校验连续覆盖、资产与出镜人物身份，计算绝对时码和字幕交集，返回规范化的目标段。准备、预览均不创建生成任务或写入分集。
 - 采用时将同一份预览请求发给 `PATCH /api/narration/episodes/:episodeId`，不能混入其他编辑字段。服务端重新校验候选并一次保存，版本或摘要冲突时返回 409。仅更新目标段的拍摄内容，保留原视频、素材入点与版本，内容变化时标记 `assetsStale`。采用不触发视频生成或画布同步。
 - 拆镜任务的 `videoPrompt` 留空，`assets` 可只返回本次新增的造型。视频生成的动作、景别、运镜和发言分工以已保存的 `videoPrompt` 为准。系统补充静音与画面限制、视觉设定、采用时长、已有段内切点和实发参考说明，不重复发送旧动作、旧机位或原始分镜 JSON。
 
-手动调整分镜对应字幕沿用分集 PATCH：提交完整 `shots`（包含受影响的相邻段及 `frames`），携带 `revision`、`expectedStateHash`，更新 `cueIds/startMs/endMs`。服务端继续校验归属、版本、字幕引用与时间交集、整集连续覆盖及段内覆盖，不修改原 SRT。仅改变 `cueIds` 也会将保留的当前视频标记为 `assetsStale`；时间或段内镜头变化同样使受影响视频过期。修改后按现有流程重新审阅及放行。
+手动调整分镜对应字幕沿用分集 PATCH：提交完整 `shots`（包含受影响的相邻段及 `frames`），携带 `revision`、`expectedStateHash`，更新 `cueIds/startMs/endMs`。服务端继续校验归属、版本、字幕引用与时间交集、整集连续覆盖及段内覆盖，不修改原 SRT。服务端依据实际字幕、段内时间与拍摄内容判断提示词和视频状态，保留已采用的素材及入点。修改后按现有流程重新审阅及放行。
 
 镜头 `continuity` 可省略以跟随作品，或设为 `scene_tail`（相邻同场景续接）、`restart`（重新起幅）。采用新分镜时，仅在未指定衔接方式时补充 `restart`。系统比较前段末镜与后段首镜的 `shotSize` 和 `camera`，识别景别变化、反打或插入机位切换，以及同景别下特写标注的变化。已有分镜和手动选择保持不变。准备与生成、自动调度遵循同一选择。
 

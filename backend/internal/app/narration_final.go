@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -27,6 +28,35 @@ type NarrationFinalRequest struct {
 
 // 只跟踪影响成片的输入，保存成片本身和媒体放行不会使成片过期。
 func narrationRenderHash(p *model.NarrationProject, e *model.NarrationEpisode, state NarrationState) string {
+	shots := make([]narration.Shot, 0, len(state.Shots))
+	for _, shot := range state.Shots {
+		shot = narration.WithoutReview(narration.NormalizeShot(shot, state.Assets, nil))
+		// A review flag alone does not alter the footage or the edit.
+		shot.AssetsStale = false
+		shots = append(shots, shot)
+	}
+	return narrationRenderWithShots(p, e, state, shots)
+}
+
+// Upgrade a known-good final in memory. Compare against the exact legacy
+// serialized shots (before materializing frames); never mark a stale film as
+// current. The upgraded digest is persisted on the next normal state write.
+func narrationUpgradeFinal(p *model.NarrationProject, e *model.NarrationEpisode, state *NarrationState) {
+	if state.Final == nil || state.Final.RenderHash == "" || p == nil {
+		return
+	}
+	var raw struct {
+		Shots json.RawMessage `json:"shots"`
+	}
+	if json.Unmarshal([]byte(e.StateJSON), &raw) != nil || raw.Shots == nil {
+		return
+	}
+	if narrationRenderWithShots(p, e, *state, raw.Shots) == state.Final.RenderHash {
+		state.Final.RenderHash = narrationRenderHash(p, e, *state)
+	}
+}
+
+func narrationRenderWithShots(p *model.NarrationProject, e *model.NarrationEpisode, state NarrationState, shots any) string {
 	assets := narration.VisualAssets(state.Assets)
 	for i := range assets {
 		assets[i].Versions = nil
@@ -37,7 +67,7 @@ func narrationRenderHash(p *model.NarrationProject, e *model.NarrationEpisode, s
 		assets[i].SourceProjectID = ""
 		assets[i].SourceAssetID = ""
 	}
-	input := map[string]any{"srt": e.SRT, "durationMs": e.DurationMs, "assets": assets, "shots": state.Shots, "cut": state.Cut, "aspectRatio": p.AspectRatio, "storyboard": p.Settings.Storyboard}
+	input := map[string]any{"srt": e.SRT, "durationMs": e.DurationMs, "assets": assets, "shots": shots, "cut": state.Cut, "aspectRatio": p.AspectRatio, "storyboard": p.Settings.Storyboard}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(narrationJSON(input))))
 }
 
@@ -64,6 +94,7 @@ func (s *Service) SaveNarrationFinal(user, id string, req NarrationFinalRequest)
 		return nil, BadAuthRequest("本机导出需要视频时长与分集状态")
 	}
 	state := narrationState(e)
+	narrationUpgradeFinal(p, e, &state)
 	hash := narrationRenderHash(p, e, state)
 	if final := state.Final; final != nil && final.ResourceID == req.ResourceID && final.RenderHash == hash && final.Source == req.Source && !state.NeedsReview && req.RenderHash == hash && req.DurationMs == final.DurationMs {
 		return s.NarrationEpisode(user, id)

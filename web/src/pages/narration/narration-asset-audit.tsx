@@ -94,7 +94,7 @@ export default function NarrationAssetAudit({ projectId, episodeId, onOpenAsset,
                                 key={shot.id}
                                 number={detail.shots.indexOf(shot) + 1}
                                 title={shot.action || `第 ${index + 1} 段`}
-                                description={`${frames.length} 个镜头 · ${(shot.endMs - shot.startMs) / 1000} 秒${shot.assetsStale ? " · 参考图已变化，视频待更新" : ""}`}
+                                description={`${frames.length} 个镜头 · ${(shot.endMs - shot.startMs) / 1000} 秒${shot.assetsStale ? " · 已采用视频待核对" : ""}`}
                                 onOpen={() => onOpenShot(detail.episode.id, shot.id)}
                                 shotCount={frames.length}
                                 assets={assets.map((asset) => (

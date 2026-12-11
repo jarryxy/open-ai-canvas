@@ -5,6 +5,7 @@ import "yingce/backend/internal/app"
 type NarrationProjectRequest = app.NarrationProjectRequest
 type NarrationSRTRequest = app.NarrationSRTRequest
 type NarrationPatch = app.NarrationPatch
+type NarrationReviewRequest = app.NarrationReviewRequest
 type NarrationFinalRequest = app.NarrationFinalRequest
 type NarrationGenerationRequest = app.NarrationGenerationRequest
 type NarrationRestoreTakeRequest = app.NarrationRestoreTakeRequest

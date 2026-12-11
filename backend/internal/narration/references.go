@@ -11,11 +11,13 @@ var imageReferenceNumber = regexp.MustCompile(`(?:参考图|图)\s*([0-9]+)`)
 // Includes script and explicit generation references for deletion and version checks.
 func ShotAssetIDs(shot Shot) []string {
 	ids := append([]string{}, shot.AssetIDs...)
+	ids = append(ids, shot.SceneIDs...)
 	if shot.ReferenceAssetIDs != nil {
 		ids = append(ids, (*shot.ReferenceAssetIDs)...)
 	}
 	for _, frame := range shot.Frames {
 		ids = append(ids, frame.AssetIDs...)
+		ids = append(ids, frame.SceneIDs...)
 	}
 	seen := map[string]bool{}
 	result := []string{}
@@ -44,12 +46,18 @@ func RemapShotAsset(shot *Shot, from, to string) {
 		return result
 	}
 	shot.AssetIDs = remap(shot.AssetIDs)
+	if shot.SceneIDs != nil {
+		shot.SceneIDs = remap(shot.SceneIDs)
+	}
 	if shot.ReferenceAssetIDs != nil {
 		ids := remap(*shot.ReferenceAssetIDs)
 		shot.ReferenceAssetIDs = &ids
 	}
 	for i := range shot.Frames {
 		shot.Frames[i].AssetIDs = remap(shot.Frames[i].AssetIDs)
+		if shot.Frames[i].SceneIDs != nil {
+			shot.Frames[i].SceneIDs = remap(shot.Frames[i].SceneIDs)
+		}
 	}
 }
 

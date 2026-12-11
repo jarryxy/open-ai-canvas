@@ -17,6 +17,7 @@ type rewriteFrame struct {
 	StartMs     *int64   `json:"startMs"`
 	EndMs       *int64   `json:"endMs"`
 	AssetIDs    []string `json:"assetIds"`
+	SceneIDs    []string `json:"sceneIds"`
 	ShotSize    string   `json:"shotSize"`
 	Camera      string   `json:"camera"`
 	Transition  string   `json:"transition"`
@@ -98,9 +99,21 @@ func RewriteShot(original Shot, assets []Asset, cues []Cue, mode, candidate stri
 		return Shot{}, errors.New("候选至少需要一个画面镜头")
 	}
 	pool, cast := rewriteAssetPool(original, assets)
+	scenes := map[string]bool{}
+	for _, a := range assets {
+		scenes[a.ID] = a.Kind == "scene"
+	}
+	selectedCues := map[string]bool{}
+	for _, id := range original.CueIDs {
+		selectedCues[id] = true
+	}
+	for _, frame := range original.Frames {
+		for _, id := range frame.CueIDs {
+			selectedCues[id] = true
+		}
+	}
 	next.Frames = make([]Frame, 0, len(result.Frames))
 	var cursor int64
-	var actions []string
 	visible := map[string]bool{}
 	var ordered []string
 	for i, f := range result.Frames {
@@ -108,11 +121,14 @@ func RewriteShot(original Shot, assets []Asset, cues []Cue, mode, candidate stri
 			return Shot{}, fmt.Errorf("第 %d 镜时间不连续或超出本段，须从 0 毫秒起连续覆盖本段", i+1)
 		}
 		cursor = *f.EndMs
+		if !validScenes(f.SceneIDs, scenes) {
+			return Shot{}, fmt.Errorf("第 %d 镜场景归属不存在、重复或类型无效", i+1)
+		}
 		frame := Frame{StartMs: original.StartMs + *f.StartMs, EndMs: original.StartMs + cursor,
 			ShotSize: strings.TrimSpace(f.ShotSize), Camera: strings.TrimSpace(f.Camera), Transition: strings.TrimSpace(f.Transition),
-			ImagePrompt: strings.TrimSpace(f.ImagePrompt), Action: strings.TrimSpace(f.Action), VideoPrompt: strings.TrimSpace(f.Movement),
-			AssetIDs: f.AssetIDs, CueIDs: []string{}}
-		if frame.ShotSize == "" || frame.Camera == "" || frame.Action == "" || frame.ImagePrompt == "" || frame.VideoPrompt == "" || f.AssetIDs == nil {
+			ImagePrompt: strings.TrimSpace(f.ImagePrompt), Action: strings.TrimSpace(f.Action), Movement: strings.TrimSpace(f.Movement),
+			AssetIDs: f.AssetIDs, SceneIDs: f.SceneIDs, CueIDs: []string{}}
+		if frame.ShotSize == "" || frame.Camera == "" || frame.Action == "" || frame.ImagePrompt == "" || frame.Movement == "" || f.AssetIDs == nil {
 			return Shot{}, fmt.Errorf("第 %d 镜需要完整的景别、运镜、画面、动作、运动和出镜资产列表", i+1)
 		}
 		if frame.Transition == "" {
@@ -127,7 +143,7 @@ func RewriteShot(original Shot, assets []Asset, cues []Cue, mode, candidate stri
 			frame.ID = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%d", original.ID, i, frame.StartMs))))[:32]
 		}
 		for _, cue := range cues {
-			if cue.StartMs < frame.EndMs && cue.EndMs > frame.StartMs {
+			if selectedCues[cue.ID] && cue.StartMs < frame.EndMs && cue.EndMs > frame.StartMs {
 				frame.CueIDs = append(frame.CueIDs, cue.ID)
 			}
 		}
@@ -151,7 +167,6 @@ func RewriteShot(original Shot, assets []Asset, cues []Cue, mode, candidate stri
 			}
 		}
 		next.Frames = append(next.Frames, frame)
-		actions = append(actions, frame.Action)
 	}
 	if cursor != original.EndMs-original.StartMs {
 		return Shot{}, errors.New("候选镜头没有覆盖本段完整时长")
@@ -159,16 +174,5 @@ func RewriteShot(original Shot, assets []Asset, cues []Cue, mode, candidate stri
 	if !maps.Equal(cast, rewriteCast(ordered, pool)) {
 		return Shot{}, errors.New("本段人物身份发生变化，请保留原出镜人物，只选用其已有造型")
 	}
-	// Preserve automatic reference ordering when only the framing has changed.
-	next.AssetIDs = []string{}
-	for _, id := range append(append([]string{}, original.AssetIDs...), ordered...) {
-		if visible[id] {
-			next.AssetIDs = append(next.AssetIDs, id)
-			delete(visible, id)
-		}
-	}
-	first := next.Frames[0]
-	next.ShotSize, next.Camera, next.Transition = first.ShotSize, first.Camera, first.Transition
-	next.ImagePrompt, next.Action = first.ImagePrompt, strings.Join(actions, "；")
-	return next, nil
+	return NormalizeShot(next, assets, cues), nil
 }

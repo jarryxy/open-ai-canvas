@@ -73,7 +73,7 @@ test("智能联动将底稿换为相对毫秒，一次生成后用同一份候�
     const choices = await import("@/lib/narration/model-choice");
     const { defaultConfig } = await import("@/stores/use-config-store");
     const choice = spyOn(choices, "narrationChoiceToModel").mockReturnValue("platform::text");
-    const frame = { id: "f", startMs: 3000, endMs: 3525, action: "左手持伞", imagePrompt: "从身后拍", videoPrompt: "抬手", assetIds: ["a"], cueIds: ["c"] };
+    const frame = { id: "f", startMs: 3000, endMs: 3525, action: "左手持伞", imagePrompt: "从身后拍", movement: "抬手", sceneIds: ["umbrella-shop"], assetIds: ["a"], cueIds: ["c"] };
     const shot = {
         id: "s",
         startMs: 3000,
@@ -99,7 +99,7 @@ test("智能联动将底稿换为相对毫秒，一次生成后用同一份候�
         expect(run).toHaveBeenCalledTimes(1);
         const prompt = run.mock.calls[0][0].prompt;
         const draft = JSON.parse(prompt.split("本次编辑输入：")[1]);
-        expect(draft.currentFrames[0]).toMatchObject({ startMs: 0, endMs: 525, action: "左手持伞", movement: "抬手" });
+        expect(draft.currentFrames[0]).toMatchObject({ startMs: 0, endMs: 525, action: "左手持伞", movement: "抬手", sceneIds: ["umbrella-shop"] });
         expect(draft.currentFrames[1]).toMatchObject({ startMs: 525, endMs: 1700, action: "收伞" });
         expect(draft.currentPrompt).toBe("上一版候选");
         for (const secret of ["private-media", "private-image", "cueIds", "resourceId"]) expect(prompt).not.toContain(secret);

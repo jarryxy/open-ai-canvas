@@ -19,7 +19,7 @@ func TestNarrationRewriteRelativeTimingCastAndPrompt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != "target" || got.StartMs != 1000 || got.EndMs != 3100 || len(got.Frames) != 2 || got.Frames[0].EndMs != 1800 || got.Frames[1].StartMs != 1800 || got.Frames[1].VideoPrompt != "手指握边" || got.Action != "拿起手机；查看消息" || got.ImagePrompt != "窗前" || got.ShotSize != "中景" || got.Camera != "固定" {
+	if got.ID != "target" || got.StartMs != 1000 || got.EndMs != 3100 || len(got.Frames) != 2 || got.Frames[0].EndMs != 1800 || got.Frames[1].StartMs != 1800 || got.Frames[1].Movement != "手指握边" || got.Action != "拿起手机；查看消息" || got.ImagePrompt != "窗前" || got.ShotSize != "中景" || got.Camera != "固定" {
 		t.Fatalf("wrong direction: %+v", got)
 	}
 	if !reflect.DeepEqual(got.Frames[0].CueIDs, []string{"c1"}) || !reflect.DeepEqual(got.Frames[1].CueIDs, []string{"c1", "c2"}) || !reflect.DeepEqual(got.AssetIDs, []string{"room", "look", "phone"}) || got.SourceInMs != 199 || got.ResourceID != "saved" || !reflect.DeepEqual(got.ReferenceAssetIDs, original.ReferenceAssetIDs) {
@@ -28,6 +28,13 @@ func TestNarrationRewriteRelativeTimingCastAndPrompt(t *testing.T) {
 	again, err := RewriteShot(original, assets, cues, "redesign", rewritePair)
 	if err != nil || !reflect.DeepEqual(got, again) {
 		t.Fatal("preview and validation must agree")
+	}
+	// An overlapping subtitle that was deliberately associated elsewhere
+	// must not be adopted as a side effect of changing the image.
+	extra := append(append([]Cue(nil), cues...), Cue{ID: "off", StartMs: 1000, EndMs: 2000, Text: "另一行字幕"})
+	again, err = RewriteShot(original, assets, extra, "smart", rewritePair)
+	if err != nil || !reflect.DeepEqual(got, again) {
+		t.Fatal("本段改图改变了已选字幕", err)
 	}
 	body, err := RewriteShot(got, assets, cues, "prompt", "只改正文")
 	got.VideoPrompt = "只改正文"
@@ -42,6 +49,7 @@ func TestNarrationRewriteRejectsInvalidFieldsAndScope(t *testing.T) {
 	for _, tc := range []struct{ from, to string }{
 		{`"frames":`, `"startMs":0,"frames":`}, {`"frames":`, `"resourceId":"other","frames":`}, {`"camera":`, `"cueIds":[],"camera":`}, {`"startMs":0`, `"startMs":null`},
 		{`"startMs":800`, `"startMs":801`}, {`"startMs":800`, `"startMs":799`}, {`"endMs":2100`, `"endMs":2101`}, {`"endMs":2100`, `"endMs":2099`}, {`"endMs":800`, `"endMs":0`},
+		{`"startMs":0`, `"sceneIds":["phone"],"startMs":0`}, {`"startMs":0`, `"sceneIds":["room","room"],"startMs":0`},
 		{`"look"`, `"missing"`}, {`"look"`, `"b"`}, {`"look"`, `"a","look"`}, {`"look"`, `"look","look"`}, {`"look",`, ""}, {`"拿起手机"`, `"   "`}, {`"固定"`, `""`},
 	} {
 		text := strings.Replace(rewritePair, tc.from, tc.to, 1)

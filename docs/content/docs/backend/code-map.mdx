@@ -7,6 +7,8 @@ description: 从产品功能快速定位主要代码入口
 
 ## 文案解说
 
+分集镜头规范化和分镜依据计算位于 `backend/internal/narration/`。服务端由 `backend/internal/app/narration_review.go` 判定正文与视频状态、校验确认及恢复操作。前端 `web/src/lib/narration/segments.ts` 计算镜头编辑后的即时摘要，`web/src/lib/narration/review.ts` 选择批量提示词目标。分集详情返回的状态用于文案、片场与制作进度。
+
 剧情解说的表演、道具可见面和接戏规则在 `app/narration_director.go`。采用新分镜时，`narrationPlanCuts` 在撰写正文前识别景别变化、反打和特写切换。`narrationWritingTiming` 按原 SRT 与目标段的交集计算相对秒数，区分前镜续接、字幕区间和段内切点。整集撰写、单段重写、片场候选和小影单镜读取共用这些信息。
 
 `app/narration_grouping.go` 在字幕对齐与造型解析后按任务设置、模型时长和参考图容量校验相邻镜头组合。`app/narration_scheduler.go` 将待补写的目标放入同一任务，`app/narration.go` 按派发快照核对回写范围，并按实际发图顺序和剩余字数拼装视频请求。

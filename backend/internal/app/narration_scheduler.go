@@ -106,7 +106,7 @@ func narrationCandidates(d *NarrationDetail) []narrationCandidate {
 		return items
 	}
 	for _, shot := range d.Shots {
-		if shot.ResourceID == "" {
+		if shot.ResourceID == "" && shot.PromptStatus != "review" {
 			items = append(items, narrationCandidate{kind: "video", target: shot.ID})
 		}
 	}
@@ -272,6 +272,11 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			complete = false
 			continue
 		}
+		for _, shot := range d.Shots {
+			if shot.PromptStatus == "review" && shot.ResourceID == "" {
+				complete = false
+			}
+		}
 		if len(narrationCandidates(d)) > 0 {
 			complete = false
 		}
@@ -381,7 +386,12 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 		if job.Status == "queued" {
 			choice := narrationChoiceFor(latestProject, d, job.Kind, job.TargetID)
 			if narrationChoicePresent(choice) {
-				job.RequestJSON = narrationJSON(NarrationGenerationRequest{Revision: job.Revision, Kind: job.Kind, TargetID: job.TargetID, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config})
+				var retry NarrationGenerationRequest
+				if err := json.Unmarshal([]byte(job.RequestJSON), &retry); err != nil {
+					return err
+				}
+				retry.LogicalModelID, retry.Provider, retry.Model, retry.Config = choice.LogicalModelID, choice.Provider, choice.Model, choice.Config
+				job.RequestJSON = narrationJSON(retry)
 			}
 			job.Status = "dispatching"
 			claimed, err := s.repo.UpdateNarrationJob(&job, "queued")
@@ -397,7 +407,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			return err
 		}
 		req.IdempotencyKey = fmt.Sprintf("%s:%d", job.ID, job.Attempt)
-		if job.Kind == "prompts" && job.TargetID == "" && !narrationTargetFilled(d, "prompts", "") {
+		if job.Kind == "prompts" && req.TargetIDs == nil && job.TargetID == "" && !narrationTargetFilled(d, "prompts", "") {
 			req.FillMissing = true
 		}
 		task, submitErr := s.createNarrationTask(user, job.EpisodeID, req, false)

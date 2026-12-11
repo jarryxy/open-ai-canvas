@@ -352,7 +352,7 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 			ready := true
 			finished := true
 			for _, shot := range d.Shots {
-				ready = ready && shot.VideoPrompt != ""
+				ready = ready && (shot.VideoPrompt != "" || shot.ResourceID != "") && shot.PromptStatus != "review"
 				finished = finished && shot.ResourceID != ""
 			}
 			if ready && !finished && !narrationMediaAllowed(p, d, "video") {
@@ -535,6 +535,7 @@ func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest)
 				if narrationTargetExists(d, job.Kind, job.TargetID) {
 					next := newNarrationJob(p, d, job.Kind, job.TargetID)
 					next.Regenerate = true
+					next.RequestJSON = job.RequestJSON
 					retry = append(retry, next)
 					seen[key] = true
 				}
@@ -566,6 +567,35 @@ func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest)
 					delete(choice.Config, "model")
 				}
 				job.RequestJSON = narrationJSON(NarrationGenerationRequest{Revision: e.Revision, Kind: row.Kind, TargetID: row.TargetID, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config})
+			}
+			if row.Kind == "prompts" && row.TargetID == "" && len(row.TargetIDs) > 0 {
+				raw, err := s.repo.TaskForUser(user, row.TaskID)
+				if err != nil {
+					return nil, err
+				}
+				var original struct {
+					Protected bool              `json:"narrationIncludeProtected"`
+					Bases     map[string]string `json:"narrationPromptBases"`
+				}
+				if err = json.Unmarshal([]byte(raw.InputJSON), &original); err != nil {
+					return nil, err
+				}
+				var request NarrationGenerationRequest
+				if err = json.Unmarshal([]byte(job.RequestJSON), &request); err != nil {
+					return nil, err
+				}
+				request.IncludeProtected = original.Protected
+				request.ExpectedStateHash = d.StateHash
+				request.TargetIDs = []string{}
+				for i, shot := range d.Shots {
+					if base, ok := original.Bases[shot.ID]; ok && base == narrationDigest(narrationPromptBasis(d.NarrationState, i, d.Cues), shot.VideoPrompt, shot.PromptSource) && (shot.VideoPrompt == "" || shot.PromptSource == "ai" || original.Protected) {
+						request.TargetIDs = append(request.TargetIDs, shot.ID)
+					}
+				}
+				if len(request.TargetIDs) == 0 {
+					continue
+				}
+				job.RequestJSON = narrationJSON(request)
 			}
 			retry = append(retry, job)
 		}

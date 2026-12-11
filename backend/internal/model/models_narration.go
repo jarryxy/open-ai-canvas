@@ -36,15 +36,16 @@ type NarrationSettings struct {
 }
 
 type NarrationStoryboard struct {
-	SegmentMode       string `json:"segmentMode"`
-	SegmentSeconds    int    `json:"segmentSeconds"`
-	SegmentMinSeconds int    `json:"segmentMinSeconds"`
-	SegmentMaxSeconds int    `json:"segmentMaxSeconds"`
-	Pacing            string `json:"pacing"`
-	Performance       int    `json:"performance"`
-	CameraMotion      int    `json:"cameraMotion"`
-	Transition        string `json:"transition"`
-	TransitionMs      int    `json:"transitionMs"`
+	GenerationStrategy string `json:"generationStrategy,omitempty"`
+	SegmentMode        string `json:"segmentMode"`
+	SegmentSeconds     int    `json:"segmentSeconds"`
+	SegmentMinSeconds  int    `json:"segmentMinSeconds"`
+	SegmentMaxSeconds  int    `json:"segmentMaxSeconds"`
+	Pacing             string `json:"pacing"`
+	Performance        int    `json:"performance"`
+	CameraMotion       int    `json:"cameraMotion"`
+	Transition         string `json:"transition"`
+	TransitionMs       int    `json:"transitionMs"`
 }
 
 type NarrationProject struct {

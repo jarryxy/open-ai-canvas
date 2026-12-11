@@ -125,6 +125,11 @@ func TestNarrationJianyingMissingDurationUsesGenerationRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err = s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req)
+	if err != nil || p.MissingSegments != 1 || !strings.Contains(p.Segments[0].Reason, "时长不足") {
+		t.Fatalf("formal draft must flag a short clip: %+v %v", p, err)
+	}
+	req.Mode = "rough"
+	p, err = s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req)
 	if err != nil || p.AvailableSegments != 1 || p.DurationMs != 5000 || p.Segments[0].DurationMs != 5000 || p.Segments[0].DurationEstimated {
 		t.Fatalf("actual short: %+v %v", p, err)
 	}

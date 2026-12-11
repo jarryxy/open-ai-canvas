@@ -109,6 +109,7 @@ export const deleteNarrationEpisode = (id: string) => http.delete(episodePath(id
 export const downloadNarrationSrt = (id: string) => http.raw<Blob>({ url: `${episodePath(id)}/srt`, method: "GET", responseType: "blob" }).then((result) => result.data);
 export type NarrationGenerationInput = {
     instruction?: string;
+    fillMissing?: boolean;
     revision: number;
     expectedStateHash?: string;
     kind: "assets" | "plan" | "prompts" | "image" | "video";
@@ -121,6 +122,8 @@ export type NarrationGenerationInput = {
 };
 export type NarrationVideoPreparation = { header?: string; prompt: string; mode: string; config: Record<string, unknown>; choice: NarrationModelChoice; references: { id: string; name?: string; storageKey: string; role?: string }[] };
 export const prepareNarrationVideo = (id: string, input: Omit<NarrationGenerationInput, "idempotencyKey">, signal?: AbortSignal) => http.post<NarrationVideoPreparation>(`${episodePath(id)}/video-prepare`, input, { signal });
+export const prepareNarrationPromptRewrite = (id: string, input: { revision: number; expectedStateHash: string; targetId: string }, signal?: AbortSignal) =>
+    http.post<{ prompt: string; thinkingLevel: ThinkingRequest }>(`${episodePath(id)}/prompt-rewrite-prepare`, input, { signal });
 export const restoreNarrationVideo = (id: string, input: { revision: number; expectedStateHash: string; targetId: string; takeId: string }) => http.post<NarrationDetail>(`${episodePath(id)}/video-restore`, input);
 export const generateNarrationTask = (id: string, input: NarrationGenerationInput) => http.post<GenerationTask>(`${episodePath(id)}/tasks`, input);
 export const applyNarrationTask = (id: string, taskId: string, revision: number) => http.post<NarrationDetail>(`${episodePath(id)}/tasks/${encodeURIComponent(taskId)}/apply`, { revision });

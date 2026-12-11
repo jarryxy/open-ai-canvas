@@ -284,7 +284,7 @@ export function NarrationVideoControls({
                             {label}
                         </span>
                     ))}
-                    <small>正文可直接修改</small>
+                    <small>默认固定机位，换景别可选“重新起幅”。连续动作需要跟拍时请在正文中写明。仅画内发言者需要无声嘴型。</small>
                 </div>
                 <NarrationPromptRewrite detail={detail} shot={shot} prepared={prepared} model={promptModel} applyDisabled={editingDisabled || pending || saving || promptState.busy} onApply={commit} />
                 {(promptState.busy || promptState.error) && (

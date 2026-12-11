@@ -54,6 +54,9 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 		{"POST", "/projects/owned-project/assets/image-prompt", `{"asset":{"id":"missing"}}`, true, 400, ""},
 		{"POST", "/episodes/owned/final", `{}`, false, 401, ""},
 		{"POST", "/episodes/owned/video-prepare", `{}`, false, 401, ""},
+		{"POST", "/episodes/owned/prompt-rewrite-prepare", `{}`, false, 401, ""},
+		{"POST", "/episodes/foreign/prompt-rewrite-prepare", `{}`, true, 404, "not_found"},
+		{"POST", "/episodes/owned/prompt-rewrite-prepare", `{"revision":2,"expectedStateHash":"stale","targetId":"shot"}`, true, 400, ""},
 		{"POST", "/episodes/foreign/video-prepare", `{}`, true, 404, "not_found"},
 		{"POST", "/episodes/owned/video-prepare", `{"revision":2,"kind":"video","targetId":"missing","expectedStateHash":"stale"}`, true, 400, ""},
 		{"POST", "/episodes/owned/video-restore", `{}`, false, 401, ""},
@@ -88,6 +91,32 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 			t.Fatalf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body.String())
 		}
 	}
+	t.Run("prepare a candidate without creating or saving a task", func(t *testing.T) {
+		if err := db.Model(&model.NarrationEpisode{}).Where("id = ?", "owned").Update("state_json", `{"shots":[{"id":"shot","startMs":0,"endMs":1000,"cueIds":["cue-1"],"action":"抬眼","videoPrompt":"原稿"}]}`).Error; err != nil {
+			t.Fatal(err)
+		}
+		d, err := svc.NarrationEpisode("narration-user", "owned")
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]any{"revision": d.Episode.Revision, "expectedStateHash": d.StateHash, "targetId": "shot"})
+		r := httptest.NewRequest(http.MethodPost, "/api/narration/episodes/owned/prompt-rewrite-prepare", strings.NewReader(string(body)))
+		r.Header.Set("Content-Type", "application/json")
+		r.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "narration-session.test-token"})
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		var envelope struct {
+			Code int               `json:"code"`
+			Data map[string]string `json:"data"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &envelope); err != nil || w.Code != 200 || envelope.Code != 0 || !strings.Contains(envelope.Data["prompt"], "抬眼") || envelope.Data["thinkingLevel"] != "auto" {
+			t.Fatalf("prepare: %v %d %s", err, w.Code, w.Body.String())
+		}
+		current, err := svc.NarrationEpisode("narration-user", "owned")
+		if err != nil || current.StateHash != d.StateHash || len(current.Tasks) != 0 {
+			t.Fatalf("unexpected write on preview: %+v %v", current, err)
+		}
+	})
 	t.Run("final persistence round trip", func(t *testing.T) {
 		for _, id := range []string{"shot-video", "saved-final"} {
 			if err := db.Create(&model.Resource{ID: id, UserID: "narration-user", Kind: "video", Status: model.ResourceStatusReady, MimeType: "video/mp4", DurationMs: 1000}).Error; err != nil {

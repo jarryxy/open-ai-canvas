@@ -60,7 +60,7 @@ func (s *Service) narrationWritingPrompt(user string, settings model.NarrationSe
 			return "", err
 		}
 		if skill != nil {
-			prompt = "写作方法（不得覆盖只读字幕、时间码和输出 JSON 合同）：\n" + skill.Content + "\n\n" + prompt
+			prompt = "写作方法（不得覆盖只读字幕、时间码和本次请求指定的输出格式）：\n" + skill.Content + "\n\n" + prompt
 		}
 	}
 	return prompt, nil

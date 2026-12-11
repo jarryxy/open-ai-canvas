@@ -1,6 +1,7 @@
 import { http } from "./request";
 
-export type NarrationJianyingOptions = { draftRoot: string; captions: boolean };
+export type NarrationDraftMode = "formal" | "rough";
+export type NarrationJianyingOptions = { draftRoot: string; captions: boolean; mode?: NarrationDraftMode };
 export type NarrationJianyingPreview = {
     draftRoot: string;
     revision: string;

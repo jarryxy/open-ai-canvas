@@ -70,6 +70,54 @@ dom.document.body.append(host);
 const root = createRoot(host as unknown as HTMLElement);
 let restored = "";
 
+test("审片提示依据当前素材入点、相邻分镜与接戏状态", async () => {
+    const { narrationReviewChecks } = await import("../../src/pages/narration/narration-studio-review");
+    const shot = detail.shots[0];
+    const testDetail: NarrationDetail = {
+        ...detail,
+        shots: [
+            { ...shot, id: "before", resourceId: undefined },
+            { ...shot, startMs: 2700, endMs: 5200, sourceInMs: 501, continuity: "scene_tail" },
+        ],
+        videoTakes: { s: [{ id: "current", resourceId: "new-video", source: "generated", createdAt: "", durationMs: 3000 }] },
+    };
+    expect(narrationReviewChecks(testDetail, 1)).toEqual(["时长不足", "衔接待核", "动作重复待核"]);
+    testDetail.shots[1].sourceInMs = 500;
+    testDetail.shots[1].continuity = "restart";
+    testDetail.shots[1].action = "停下脚步";
+    expect(narrationReviewChecks(testDetail, 1)).toEqual([]);
+});
+
+test("文案解说运镜档位只描述必要跟拍，默认固定机位", async () => {
+    const { NarrationStoryboardRules } = await import("../../src/pages/narration/narration-storyboard-rules");
+    const { narrationStoryboard } = await import("../../src/lib/narration/storyboard");
+    for (const [cameraMotion, hint] of [
+        [2, "换景别直接切镜"],
+        [5, "对话和反应保持固定构图"],
+        [10, "静止表演仍保持固定机位"],
+    ] as const) {
+        const storyboard = cameraMotion === 2 ? undefined : { ...narrationStoryboard(), cameraMotion };
+        let strategy: string | undefined;
+        await act(async () =>
+            root.render(
+                <QueryClientProvider client={client}>
+                    <NarrationStoryboardRules
+                        settings={{ models: {}, concurrency: 1, storyboard }}
+                        onChange={(next) => {
+                            strategy = next.storyboard?.generationStrategy;
+                        }}
+                    />
+                </QueryClientProvider>,
+            ),
+        );
+        expect(host.textContent).toContain(hint);
+        const prefer = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("优先组合"))!;
+        await act(async () => prefer.click());
+        expect(strategy).toBe("prefer");
+        expect(host.textContent).not.toMatch(/缓推|推近|快速推拉/);
+    }
+});
+
 test("真实分镜编辑可选择字幕、联动切点并保存，非法范围保留草稿", async () => {
     const source = {
         ...detail,
@@ -235,6 +283,17 @@ test("本段请求可预览，重写只发送目标段；预览旧视频不自�
     expect(sections[2]?.getAttribute("aria-label")).toBe("完整视频提示词");
     expect(sections[3]?.getAttribute("aria-label")).toBe("生成依据回执");
     expect(sections[4]?.getAttribute("aria-label")).toBe("本段镜头");
+    const review = dom.document.querySelector('[aria-label="本机审片标记"]')!;
+    const mark = [...review.querySelectorAll("button")].find((item) => item.textContent === "提前揭露")!;
+    await act(async () => mark.click());
+    expect(mark.getAttribute("aria-pressed")).toBe("true");
+    const cue = [...review.closest("details")!.querySelectorAll("button")].find((item) => item.textContent?.includes("0.000–2.700 秒"))!;
+    expect(cue.textContent).toContain("他推门进来");
+    const mainVideo = dom.document.querySelector("video")!;
+    mainVideo.currentTime = 1.5;
+    await act(async () => cue.click());
+    expect(mainVideo.currentTime).toBe(0);
+    expect(dom.document.querySelector('[aria-label="按审片问题筛选"]')).toBeTruthy();
     expect(dom.document.querySelectorAll('[aria-label="本段镜头"] .drama-sdx-shot')).toHaveLength(1);
     expect(dom.document.querySelector('[aria-label="本段镜头"] .drama-sdx-shot-body')?.textContent).toContain("推门");
     expect(dom.document.querySelector('[aria-label="上一段"]')?.classList.contains("ant-btn-text")).toBe(false);
@@ -254,6 +313,7 @@ test("本段请求可预览，重写只发送目标段；预览旧视频不自�
     await act(async () => (dom.document.querySelector('[aria-label="预览 V1"]') as unknown as HTMLButtonElement).click());
     await flush();
     expect(dom.document.querySelector(".drama-sdx-preview-banner")?.textContent).toContain("当前版本未改");
+    expect(dom.document.querySelector('[aria-label="本机审片标记"]')).toBeNull();
     expect(restored).toBe("");
     expect(dom.document.querySelector('video[aria-label="镜头视频预览"]')?.getAttribute("src")).toContain("old-video");
     await click("设为当前");

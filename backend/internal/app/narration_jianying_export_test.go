@@ -10,7 +10,92 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"yingce/backend/internal/narration"
 )
+
+func TestNarrationFormalDeliveryKeepsCrossCutCueAndRejectsPartial(t *testing.T) {
+	s, db, d, _ := narrationReadyFinal(t)
+	s.dataDir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(s.dataDir, "resources"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.dataDir, "resources", "video.mp4"), []byte("source"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Table("resources").Where("id = ?", "shot-video").Updates(map[string]any{"provider": "local", "object_key": "video.mp4", "size": 6, "duration_ms": 5000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	const original = "7\r\n00:00:00,300 --> 00:00:02,700\r\n跨镜字幕\r\n第二行\r\n"
+	state := narrationState(d.Episode)
+	state.Shots = []narration.Shot{{ID: "a", EndMs: 1200, ResourceID: "shot-video", SourceInMs: 500}, {ID: "b", StartMs: 1200, EndMs: 2700, ResourceID: "shot-video", SourceInMs: 2000}}
+	save := func() {
+		t.Helper()
+		if err := db.Model(d.Episode).Updates(map[string]any{"srt": original, "state_json": narrationJSON(state)}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	req := NarrationJianyingDraftRequest{DraftRoot: "/Users/editor/Drafts", Captions: true}
+	plan, err := s.planNarrationJianyingDraft("owner", d.Episode.ID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Preview.Mode != "formal" || plan.Preview.DurationMs != 2700 || len(plan.Captions) != 1 || plan.Captions[0].StartUs != 300000 || plan.Captions[0].DurationUs != 2400000 || plan.Media[1].Clip.DurationUs != 1500000 {
+		t.Fatalf("retimed draft: %+v", plan)
+	}
+	req.Revision = plan.Preview.Revision
+	archive, err := s.PrepareNarrationJianyingDraft("owner", d.Episode.ID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err = s.WriteNarrationArchive(context.Background(), "owner", archive, &out); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, f := range zr.File {
+		r, err := f.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[filepath.Base(f.Name)] = string(b)
+	}
+	if files["文案字幕.srt"] != original || !strings.Contains(files["逐镜剪辑清单.txt"], "草稿 1200–2700  素材取用 2000–3500") {
+		t.Fatal("original subtitle or edit list changed")
+	}
+	req.Mode = "rough"
+	if _, err = s.PrepareNarrationJianyingDraft("owner", d.Episode.ID, req); err == nil {
+		t.Fatal("formal revision reused for rough draft")
+	}
+	req.Mode = "formal"
+	req.Captions = false
+	req.AllowIncomplete = true
+	state.Shots[1].SourceInMs = 3501
+	save()
+	preview, err := s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req)
+	if err != nil || preview.MissingSegments != 1 || preview.CaptionCount != 0 {
+		t.Fatalf("missing short segment: %+v %v", preview, err)
+	}
+	req.Revision = preview.Revision
+	if _, err = s.PrepareNarrationJianyingDraft("owner", d.Episode.ID, req); err == nil {
+		t.Fatal("formal partial download accepted")
+	}
+	state.Shots[1].StartMs++
+	save()
+	if _, err = s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req); err == nil {
+		t.Fatal("timeline gap accepted without captions")
+	}
+}
 
 func TestNarrationJianyingServerPreviewAndArchive(t *testing.T) {
 	s, db, d, _ := narrationReadyFinal(t)

@@ -20,6 +20,7 @@ import (
 )
 
 type NarrationJianyingDraftRequest struct {
+	Mode            string `json:"mode,omitempty"`
 	DraftRoot       string `json:"draftRoot"`
 	Captions        bool   `json:"captions"`
 	Revision        string `json:"revision,omitempty"`
@@ -37,6 +38,7 @@ type NarrationJianyingSegment struct {
 	DurationEstimated bool   `json:"durationEstimated"`
 }
 type NarrationJianyingPreview struct {
+	Mode              string                     `json:"mode"`
 	DraftRoot         string                     `json:"draftRoot"`
 	Revision          string                     `json:"revision"`
 	TotalSegments     int                        `json:"totalSegments"`
@@ -54,6 +56,8 @@ type narrationJianyingMedia struct {
 	Clip     jianying.Clip
 }
 type narrationJianyingPlan struct {
+	OriginalSRT   string
+	EditList      strings.Builder
 	Preview       NarrationJianyingPreview
 	Title         string
 	Width, Height int
@@ -88,6 +92,14 @@ func (s *Service) planNarrationJianyingDraft(user, id string, req NarrationJiany
 	}
 	sort.SliceStable(state.Shots, func(i, j int) bool { return state.Shots[i].StartMs < state.Shots[j].StartMs })
 	plan := &narrationJianyingPlan{Title: e.Title, Width: 720, Height: 1280, Preview: NarrationJianyingPreview{DraftRoot: root, TotalSegments: len(state.Shots), Segments: []NarrationJianyingSegment{}, Warnings: []string{}}}
+	if req.Mode == "" {
+		req.Mode = "formal"
+	}
+	if req.Mode != "formal" && req.Mode != "rough" {
+		return nil, BadAuthRequest("请选择正式交付或可用素材粗剪")
+	}
+	formal := req.Mode == "formal"
+	plan.Preview.Mode = req.Mode
 	if p.AspectRatio == "16:9" {
 		plan.Width, plan.Height = 1280, 720
 	} else if p.AspectRatio == "1:1" {
@@ -95,12 +107,31 @@ func (s *Service) planNarrationJianyingDraft(user, id string, req NarrationJiany
 	}
 	fingerprints := []any{}
 	var cues []narration.Cue
-	if req.Captions {
+	if req.Captions || formal {
 		cues, _, err = narration.ParseSRT(e.SRT)
 		if err != nil {
-			return nil, err
+			return nil, BadAuthRequest(err.Error())
 		}
 	}
+	if formal {
+		var cursor int64
+		for i, shot := range state.Shots {
+			if shot.StartMs != cursor || shot.EndMs <= cursor {
+				return nil, BadAuthRequest(fmt.Sprintf("第 %d 段时间轴有空缺、重叠或时长无效，请先核对分镜", i+1))
+			}
+			cursor = shot.EndMs
+		}
+		if cursor == 0 || cursor != e.DurationMs || cursor != narration.Duration(cues) {
+			return nil, BadAuthRequest("正式交付需要分镜从零完整覆盖原 SRT 时间轴")
+		}
+		if req.Captions {
+			plan.OriginalSRT = e.SRT
+			for _, cue := range cues {
+				plan.Captions = append(plan.Captions, jianying.Caption{Text: cue.Text, StartUs: cue.StartMs * 1000, DurationUs: (cue.EndMs - cue.StartMs) * 1000})
+			}
+		}
+	}
+	plan.EditList.WriteString("逐镜剪辑清单（时间单位为毫秒，区间含起点、不含终点）\n")
 	for i, shot := range state.Shots {
 		item := NarrationJianyingSegment{Index: i, Title: fmt.Sprintf("镜头 %d", i+1), Stale: shot.AssetsStale}
 		var resource *model.Resource
@@ -123,6 +154,8 @@ func (s *Service) planNarrationJianyingDraft(user, id string, req NarrationJiany
 					item.Reason = "视频未记录实测时长，且没有可核对的生成时长记录"
 				case item.SourceDurationMs > 24*60*60*1000 || shot.SourceInMs < 0 || shot.SourceInMs >= item.SourceDurationMs:
 					item.Reason = "视频时长或取用起点无效"
+				case formal && item.SourceDurationMs-shot.SourceInMs < shot.EndMs-shot.StartMs:
+					item.Reason = fmt.Sprintf("可用时长不足，取用起点后剩余 %d 毫秒，需要 %d 毫秒", item.SourceDurationMs-shot.SourceInMs, shot.EndMs-shot.StartMs)
 				case !s.narrationDraftResourceReadable(user, resource):
 					item.Reason = "视频文件暂不可读取，请检查存储或稍后重试"
 				}
@@ -130,20 +163,24 @@ func (s *Service) planNarrationJianyingDraft(user, id string, req NarrationJiany
 		}
 		if item.Reason != "" {
 			plan.Preview.MissingSegments++
+			fmt.Fprintf(&plan.EditList, "\n第 %d 段  原时间 %d–%d  跳过（%s）\n", i+1, shot.StartMs, shot.EndMs, item.Reason)
 		} else {
 			if resource.Size > narrationArchiveMaxBytes-plan.Preview.MediaBytes {
 				return nil, BadAuthRequest("本集导出超过 8 GB，请分批下载素材")
 			}
-			item.DurationMs = item.SourceDurationMs - shot.SourceInMs
-			for _, take := range state.VideoTakes[shot.ID] {
-				if take.ResourceID == shot.ResourceID {
-					if take.ContentDurationMs > 0 {
-						item.DurationMs = min(item.DurationMs, take.ContentDurationMs)
+			item.DurationMs = shot.EndMs - shot.StartMs
+			if !formal {
+				item.DurationMs = item.SourceDurationMs - shot.SourceInMs
+				for _, take := range state.VideoTakes[shot.ID] {
+					if take.ResourceID == shot.ResourceID {
+						if take.ContentDurationMs > 0 {
+							item.DurationMs = min(item.DurationMs, take.ContentDurationMs)
+						}
+						break
 					}
-					break
 				}
+				plan.Captions = append(plan.Captions, narrationDraftCaptions(cues, shot, plan.Preview.DurationMs, item.DurationMs)...)
 			}
-			plan.Captions = append(plan.Captions, narrationDraftCaptions(cues, shot, plan.Preview.DurationMs, item.DurationMs)...)
 			plan.Preview.DurationMs += item.DurationMs
 			item.Included = true
 			plan.Preview.AvailableSegments++
@@ -159,6 +196,17 @@ func (s *Service) planNarrationJianyingDraft(user, id string, req NarrationJiany
 				}
 			}
 			plan.Media = append(plan.Media, narrationJianyingMedia{Resource: resource, Clip: jianying.Clip{SourceInUs: shot.SourceInMs * 1000, FileName: fmt.Sprintf("%03d%s", i+1, ext), Name: item.Title, SourceDurationUs: item.SourceDurationMs * 1000, DurationUs: item.DurationMs * 1000, Width: resource.Width, Height: resource.Height}})
+			fmt.Fprintf(&plan.EditList, "\n第 %d 段  %03d%s  原时间 %d–%d  草稿 %d–%d  素材取用 %d–%d", i+1, i+1, ext, shot.StartMs, shot.EndMs, plan.Preview.DurationMs-item.DurationMs, plan.Preview.DurationMs, shot.SourceInMs, shot.SourceInMs+item.DurationMs)
+			if item.Stale {
+				plan.EditList.WriteString("  旧版本")
+			}
+			if item.DurationEstimated {
+				plan.EditList.WriteString("  时长估算")
+			}
+			plan.EditList.WriteString("\n")
+			for j, frame := range narrationVisualFrames(shot) {
+				fmt.Fprintf(&plan.EditList, "  镜 %d  段内计划 %d–%d  %s\n", j+1, frame.StartMs-shot.StartMs, frame.EndMs-shot.StartMs, frame.Action)
+			}
 			fingerprints = append(fingerprints, []any{resource.ID, resource.ObjectKey, resource.ETag, resource.Size, resource.DurationMs, resource.UpdatedAt, resource.Provider, resource.StorageSettingID, resource.Endpoint, resource.Bucket, resource.Width, resource.Height})
 		}
 		plan.Preview.Segments = append(plan.Preview.Segments, item)
@@ -170,13 +218,15 @@ func (s *Service) planNarrationJianyingDraft(user, id string, req NarrationJiany
 			break
 		}
 	}
-	if plan.Preview.MissingSegments > 0 {
+	if formal && plan.Preview.MissingSegments > 0 {
+		plan.Preview.Warnings = append(plan.Preview.Warnings, "正式交付需补齐全部镜头，也可切换到可用素材粗剪")
+	} else if plan.Preview.MissingSegments > 0 {
 		plan.Preview.Warnings = append(plan.Preview.Warnings, fmt.Sprintf("%d 个不可用镜头将被跳过，剩余片段按原顺序相接", plan.Preview.MissingSegments))
 	}
 	if plan.Preview.StaleSegments > 0 {
 		plan.Preview.Warnings = append(plan.Preview.Warnings, "部分镜头使用旧版本视频，下载前需要确认")
 	}
-	payload, err := json.Marshal([]any{user, id, p.AspectRatio, e.Title, e.SRT, e.DurationMs, root, req.Captions, state.Shots, plan.Preview.Segments, plan.Captions, fingerprints})
+	payload, err := json.Marshal([]any{user, id, p.AspectRatio, e.Title, e.SRT, e.DurationMs, root, req.Mode, req.Captions, state.Shots, plan.Preview.Segments, plan.Captions, fingerprints})
 	if err != nil {
 		return nil, err
 	}
@@ -236,6 +286,9 @@ func (s *Service) PrepareNarrationJianyingDraft(user, id string, req NarrationJi
 	if preview.AvailableSegments == 0 {
 		return nil, BadAuthRequest("本集没有可导出的视频，请先生成或修复素材")
 	}
+	if preview.MissingSegments > 0 && preview.Mode == "formal" {
+		return nil, BadAuthRequest("正式交付需补齐全部镜头及有效时长")
+	}
 	if preview.MissingSegments > 0 && !req.AllowIncomplete {
 		return nil, BadAuthRequest("存在缺失镜头，请确认只导出可用片段")
 	}
@@ -255,9 +308,18 @@ func (s *Service) PrepareNarrationJianyingDraft(user, id string, req NarrationJi
 	if err != nil {
 		return nil, err
 	}
-	files := map[string][]byte{"draft_content.json": content, "draft_info.json": content, "draft_meta_info.json": meta, "导入说明.txt": []byte("关闭剪映，将整个草稿文件夹直接解压到填写的草稿目录，不要改名或多套文件夹。重新打开剪映并查看草稿列表。若素材丢失，重新链接 materials 目录。原视频随包提供，草稿按可用分镜顺序保留原声，字幕时间按实际导出片段调整。草稿不包含本机剪辑与混音。不同剪映版本需实际导入核对。")}
+	note := "正式交付。各段按原 SRT 时间轴取用，超出部分保留在原素材中。"
+	if preview.Mode == "rough" {
+		note = "可用素材粗剪。可用片段顺接，选配的字幕按实际片段重新计时，请勿直接套用原解说音轨。"
+	}
+	note += "\n关闭剪映，将整个草稿文件夹直接解压到填写的草稿目录，不要改名或多套文件夹。重新打开剪映并查看草稿列表。若素材丢失，重新链接 materials 目录。草稿保留原声，不包含本机剪辑与混音。请按逐镜剪辑清单核对段内切点、动作衔接、对话口型及揭露时机，再添加画外解说。"
+	files := map[string][]byte{"draft_content.json": content, "draft_info.json": content, "draft_meta_info.json": meta, "导入说明.txt": []byte(note), "逐镜剪辑清单.txt": []byte(plan.EditList.String())}
 	if req.Captions {
-		files["文案字幕.srt"] = []byte(jianying.SRT(plan.Captions))
+		if preview.Mode == "formal" {
+			files["文案字幕.srt"] = []byte(plan.OriginalSRT)
+		} else {
+			files["文案字幕.srt"] = []byte(jianying.SRT(plan.Captions))
+		}
 	}
 	if len(preview.Warnings) > 0 {
 		files["导入说明.txt"] = append(files["导入说明.txt"], []byte("\n\n本次导出提示：\n"+strings.Join(preview.Warnings, "\n"))...)

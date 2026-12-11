@@ -18,10 +18,10 @@ test("原生表单提交预检指纹，关闭观察不移除下载，错误信�
         policy = this.ownerDocument.querySelector<HTMLMetaElement>('meta[name="referrer"]')!.content;
     });
     const failed = mock(() => {});
-    const download = downloadNarrationJianying("episode", { draftRoot: "/Users/editor/Drafts", captions: true, revision: "checked", allowIncomplete: true, allowStale: true }, failed);
+    const download = downloadNarrationJianying("episode", { draftRoot: "/Users/editor/Drafts", mode: "rough", captions: true, revision: "checked", allowIncomplete: true, allowStale: true }, failed);
     expect(action).toContain("/narration/episodes/episode/jianying-draft");
     expect(action).not.toContain("Drafts");
-    expect(fields).toEqual({ draftRoot: "/Users/editor/Drafts", captions: "1", revision: "checked", allowIncomplete: "1", allowStale: "1" });
+    expect(fields).toEqual({ draftRoot: "/Users/editor/Drafts", mode: "rough", captions: "1", revision: "checked", allowIncomplete: "1", allowStale: "1" });
     expect(policy).toBe("strict-origin");
     const frame = dom.document.querySelector("iframe")!;
     download.stopObserving();

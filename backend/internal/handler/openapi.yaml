@@ -1307,6 +1307,31 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/prompt-rewrite-prepare:
+    parameters:
+      - name: episodeId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      tags: [narration]
+      summary: 准备片场单段提示词修改上下文，不提交任务或保存候选
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, expectedStateHash, targetId]
+              properties:
+                revision: { type: integer, format: int64 }
+                expectedStateHash: { type: string }
+                targetId: { type: string }
+      responses:
+        "200": { description: "成功信封，data.prompt 包含本次写作规则、目标段及只读接戏参考，data.thinkingLevel 为作品提示词步骤的思考档位" }
+        "400": { description: 本集已变化、目标段无效或分镜待确认 }
+        "401": { description: 尚未登录 }
+        "404": { description: 本集不存在或无权访问 }
   /narration/episodes/{episodeId}/video-prepare:
     parameters:
       - name: episodeId
@@ -1495,7 +1520,7 @@ paths:
     post:
       tags: [narration]
       summary: 预检文案解说分镜剪映草稿
-      description: 后端校验集归属、SRT 复核状态、视频资源与首字节可读性，返回分镜清单和 revision 指纹。segments 中 sourceDurationMs 为校验时长，durationEstimated 标识是否按匹配的成功生成记录估算；资源实测时长优先，估算不回写资源且参与下载复检。请求最多 16 KiB，不生成 ZIP，不保存本机目录。
+      description: 校验集归属、SRT 复核状态、视频资源及首字节。formal 要求连续覆盖原 SRT，素材从入点起不足计划时长计入缺段。rough 按可用片段顺接。segments 中 sourceDurationMs 为校验时长，durationEstimated 标识是否按匹配的成功生成记录估算。实测时长优先，估算不回写资源且参与下载复检。请求最多 16 KiB，不生成 ZIP，不保存本机目录。
       requestBody:
         required: true
         content:
@@ -1504,10 +1529,11 @@ paths:
               type: object
               required: [draftRoot, captions]
               properties:
+                mode: { type: string, enum: [formal, rough], default: formal }
                 draftRoot: { type: string, maxLength: 400 }
                 captions: { type: boolean }
       responses:
-        "200": { description: 业务信封 data 含 draftRoot、revision、totalSegments、availableSegments、missingSegments、staleSegments、durationMs、mediaBytes、captionCount、segments 和 warnings }
+        "200": { description: 业务信封 data 含 mode、draftRoot、revision、totalSegments、availableSegments、missingSegments、staleSegments、durationMs、mediaBytes、captionCount、segments 和 warnings }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -1518,7 +1544,7 @@ paths:
     post:
       tags: [narration]
       summary: 复检并流式下载文案解说剪映草稿
-      description: 后端重建清单并比较 revision。至少需要一个可用镜头，跳过缺段和使用旧视频分别确认。原视频流式写入 ZIP，保留取用起点和原声，按实际导出的片段顺序及时长生成可选字幕。draftRoot 仅用于草稿素材路径。
+      description: 后端复检清单与模式并比较 revision。正式交付禁止缺段，选配字幕保留原 SRT 时间轴与文件。粗剪至少需要一个可用镜头，跳过缺段须确认，字幕按实际取用片段对齐。两种模式使用旧视频均须确认。原视频流式写入 ZIP，保留取用起点和原声。draftRoot 仅用于草稿素材路径。
       requestBody:
         required: true
         content:
@@ -1527,14 +1553,15 @@ paths:
               type: object
               required: [draftRoot, revision]
               properties:
+                mode: { type: string, enum: [formal, rough], default: formal }
                 draftRoot: { type: string, maxLength: 400 }
                 revision: { type: string }
                 captions: { type: string, enum: ["0", "1"] }
-                allowIncomplete: { type: string, enum: ["0", "1"], description: 确认跳过缺段 }
+                allowIncomplete: { type: string, enum: ["0", "1"], description: 仅粗剪可确认跳过缺段 }
                 allowStale: { type: string, enum: ["0", "1"] }
       responses:
         "200":
-          description: ZIP 附件，含原视频、draft_content.json、draft_info.json、draft_meta_info.json、导入说明和可选文案字幕.srt
+          description: ZIP 附件，含原视频、draft_content.json、draft_info.json、draft_meta_info.json、逐镜剪辑清单、导入说明和可选文案字幕.srt
           content:
             application/zip:
               schema: { type: string, format: binary }

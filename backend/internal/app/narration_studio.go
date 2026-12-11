@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"time"
+	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
 )
 
@@ -18,16 +19,40 @@ type NarrationVideoTake struct {
 	CreatedAt         string `json:"createdAt"`
 }
 
-// Preparation and submission use the same protocol builder without creating a task.
-func (s *Service) PrepareNarrationStudio(user, id string, req NarrationGenerationRequest) (*narrationPreparedGeneration, error) {
+func (s *Service) narrationStudioSource(user, id string, req NarrationGenerationRequest) (*model.NarrationProject, *model.NarrationEpisode, error) {
 	e, err := s.narrationOwnedEpisode(user, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if e.Revision != req.Revision || req.ExpectedStateHash == "" || req.ExpectedStateHash != fmt.Sprintf("%x", sha256.Sum256([]byte(e.StateJSON))) {
+		return nil, nil, BadAuthRequest("本集已更新，请刷新后重试")
+	}
+	p, err := s.narrationOwnedProject(user, e.ProjectID)
+	return p, e, err
+}
+
+// The studio edits a candidate through its normal text task. This read only
+// prepares the same directing context, without running a task or adopting it.
+func (s *Service) PrepareNarrationPromptRewrite(user, id string, req NarrationGenerationRequest) (map[string]string, error) {
+	p, e, err := s.narrationStudioSource(user, id, req)
 	if err != nil {
 		return nil, err
 	}
-	if e.Revision != req.Revision || req.ExpectedStateHash == "" || req.ExpectedStateHash != fmt.Sprintf("%x", sha256.Sum256([]byte(e.StateJSON))) {
-		return nil, BadAuthRequest("本集已更新，请刷新后重试")
+	if req.TargetID == "" {
+		return nil, BadAuthRequest("请选择要修改的目标段")
 	}
-	p, err := s.narrationOwnedProject(user, e.ProjectID)
+	prepared, err := s.prepareNarrationGeneration(user, p, e, narrationState(e), NarrationGenerationRequest{
+		Kind: "prompts", TargetID: req.TargetID, Preview: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"prompt": prepared.Prompt, "thinkingLevel": firstNonEmpty(p.Settings.TextThinking["prompt"], ThinkingIntentAuto)}, nil
+}
+
+// Preparation and submission use the same protocol builder without creating a task.
+func (s *Service) PrepareNarrationStudio(user, id string, req NarrationGenerationRequest) (*narrationPreparedGeneration, error) {
+	p, e, err := s.narrationStudioSource(user, id, req)
 	if err != nil {
 		return nil, err
 	}

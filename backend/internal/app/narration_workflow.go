@@ -120,16 +120,21 @@ func narrationPrioritizedAssets(state NarrationState) []narration.Asset {
 
 func narrationWorkflowPrompt(settings model.NarrationSettings, kind, prompt string) string {
 	if kind == "plan" || kind == "prompts" || kind == "video" {
-		prompt += narrationStoryboardPrompt(settings.Storyboard)
+		prompt += narrationStoryboardPrompt(settings.Storyboard, kind)
 	}
 	if strings.TrimSpace(settings.WorldNotes) != "" {
-		prompt += "\n作品世界锚卡（只约束画面，不得改写字幕和时间码）：\n" + settings.WorldNotes
+		prompt += "\n世界设定（仅体现当前已揭示的可见细节）：" + strings.TrimSpace(settings.WorldNotes)
 	}
-	if kind == "plan" || kind == "prompts" || kind == "video" {
-		prompt += "\n分镜规则（不得改变字幕、时间码和总覆盖范围）：\n" + settings.StoryboardRules
-		if settings.VideoContinuity == "scene_tail" {
-			prompt += "\n相邻同场景镜头使用前镜实际采用片段的结束帧续接；换场重新起幅。每个镜头明确引用唯一场景资产 ID。"
+	if rules := strings.TrimSpace(settings.StoryboardRules); rules != "" {
+		switch kind {
+		case "plan", "prompts":
+			prompt += "\n分镜补充要求（不得改变字幕、时间、静音策略及输出格式）：" + rules
+		case "video":
+			prompt += "\n仅采用与拍摄正文和静音要求一致的视觉偏好：" + rules
 		}
+	}
+	if kind == "plan" && settings.VideoContinuity == "scene_tail" {
+		prompt += "\n同场景仅在前镜结束构图可直接作为本镜起幅时续接尾帧。换观察对象需要新构图时也用 \"continuity\":\"restart\" 重新起幅，保持人物和道具状态，不从上一构图移动过来。每个镜头明确引用唯一场景资产 ID。"
 	}
 	return prompt
 }

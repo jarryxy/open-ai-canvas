@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"yingce/backend/internal/model"
@@ -47,12 +48,17 @@ func narrationTargetFilled(d *NarrationDetail, kind, target string) bool {
 		return d.AssetsPrepared && !d.NeedsReview
 	}
 	if kind == "prompts" {
+		matched := false
 		for _, shot := range d.Shots {
-			if shot.VideoPrompt == "" {
+			if target != "" && shot.ID != target {
+				continue
+			}
+			if strings.TrimSpace(shot.VideoPrompt) == "" && shot.ResourceID == "" {
 				return false
 			}
+			matched = true
 		}
-		return len(d.Shots) > 0
+		return matched
 	}
 	if kind == "plan" {
 		return len(d.Shots) > 0 && !d.NeedsReview
@@ -84,7 +90,9 @@ func narrationCandidates(d *NarrationDetail) []narrationCandidate {
 		return []narrationCandidate{{kind: "plan"}}
 	}
 	for _, shot := range d.Shots {
-		if shot.VideoPrompt == "" && shot.ResourceID == "" {
+		if strings.TrimSpace(shot.VideoPrompt) == "" && shot.ResourceID == "" {
+			// Adopting text advances the episode revision. Keep all gaps in one
+			// request so sibling prompt jobs cannot invalidate each other.
 			return []narrationCandidate{{kind: "prompts"}}
 		}
 	}
@@ -389,6 +397,9 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			return err
 		}
 		req.IdempotencyKey = fmt.Sprintf("%s:%d", job.ID, job.Attempt)
+		if job.Kind == "prompts" && job.TargetID == "" && !narrationTargetFilled(d, "prompts", "") {
+			req.FillMissing = true
+		}
 		task, submitErr := s.createNarrationTask(user, job.EpisodeID, req, false)
 		if submitErr != nil {
 			var appErr *AppError

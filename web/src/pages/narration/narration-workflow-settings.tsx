@@ -17,7 +17,7 @@ export const NARRATION_MEDIA_OPTIONS: WorkflowOption<NonNullable<NarrationSettin
 ];
 export const NARRATION_CONTINUITY_OPTIONS: WorkflowOption<NonNullable<NarrationSettings["videoContinuity"]>>[] = [
     { value: "parallel", label: "独立生成", title: "各镜头使用资产参考图，可并行生成" },
-    { value: "scene_tail", label: "同场景续接", title: "相邻镜头仅引用同一个场景时，以前镜采用片段的结束帧续接，换场重新起幅" },
+    { value: "scene_tail", label: "同场景续接", title: "同场景沿用前镜结束帧。新分镜换景别时重新起幅，可在片场逐镜调整" },
 ];
 
 function WorkflowChoice<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: WorkflowOption<T>[]; onChange: (value: T) => void }) {

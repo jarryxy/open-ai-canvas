@@ -94,7 +94,7 @@ func TestNarrationJianyingPreviewAndDownloadHTTP(t *testing.T) {
 		t.Fatalf("zip: %d %s", out.Code, out.Body.String())
 	}
 	zr, err := zip.NewReader(bytes.NewReader(out.Body.Bytes()), int64(out.Body.Len()))
-	if err != nil || len(zr.File) != 6 {
+	if err != nil || len(zr.File) != 7 {
 		t.Fatalf("archive: %v", err)
 	}
 	// 缺段单独确认，保留的字幕按实际片段长度重新定位，不沿用前一个空槽。
@@ -105,7 +105,8 @@ func TestNarrationJianyingPreviewAndDownloadHTTP(t *testing.T) {
 	}).Error; err != nil {
 		t.Fatal(err)
 	}
-	out = request("jianying-draft/preview", "application/json", `{"draftRoot":"/Users/editor/Drafts","captions":true}`, true)
+	fields.Set("mode", "rough")
+	out = request("jianying-draft/preview", "application/json", `{"draftRoot":"/Users/editor/Drafts","mode":"rough","captions":true}`, true)
 	if err = json.Unmarshal(out.Body.Bytes(), &preview); err != nil || out.Code != 200 || !strings.Contains(out.Body.String(), `"missingSegments":1`) {
 		t.Fatalf("partial preview: %d %s", out.Code, out.Body.String())
 	}

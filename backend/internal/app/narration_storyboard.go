@@ -7,13 +7,20 @@ import (
 
 func narrationStoryboard(value *model.NarrationStoryboard) model.NarrationStoryboard {
 	if value != nil {
-		return *value
+		r := *value
+		if r.GenerationStrategy == "" {
+			r.GenerationStrategy = "smart"
+		}
+		return r
 	}
-	return model.NarrationStoryboard{SegmentMode: "auto", SegmentSeconds: 10, SegmentMinSeconds: 4, SegmentMaxSeconds: 10, Pacing: "standard", Performance: 7, CameraMotion: 5, Transition: "cut", TransitionMs: 150}
+	return model.NarrationStoryboard{GenerationStrategy: "smart", SegmentMode: "auto", SegmentSeconds: 10, SegmentMinSeconds: 4, SegmentMaxSeconds: 10, Pacing: "standard", Performance: 7, CameraMotion: 2, Transition: "cut", TransitionMs: 150}
 }
 
 func validateNarrationStoryboard(value *model.NarrationStoryboard) error {
 	r := narrationStoryboard(value)
+	if r.GenerationStrategy != "independent" && r.GenerationStrategy != "smart" && r.GenerationStrategy != "prefer" {
+		return BadAuthRequest("视频生成策略无效")
+	}
 	if r.SegmentMode != "auto" && r.SegmentMode != "fixed" && r.SegmentMode != "range" {
 		return BadAuthRequest("视频生成时长模式无效")
 	}
@@ -37,8 +44,18 @@ func validateNarrationStoryboard(value *model.NarrationStoryboard) error {
 
 var narrationPacing = map[string]string{"rapid": "极快，1.5–3秒短镜连切", "fast": "快，2–4秒短镜为主", "standard": "标准，2–5秒为主，关键动作可延长", "relaxed": "舒缓，3–6秒，保留完整动作和反应", "slow": "慢，4–8秒长镜，允许空镜营造情绪"}
 
-func narrationStoryboardPrompt(value *model.NarrationStoryboard) string {
+func narrationStoryboardPrompt(value *model.NarrationStoryboard, kind string) string {
 	r := narrationStoryboard(value)
+	performance := fmt.Sprintf("表演强度%d/10，运镜动感%d/10（只控制必要跟拍的幅度）。", r.Performance, r.CameraMotion)
+	camera := "默认固定机位、固定焦距，由人物和物件在画面内运动。不推近、不拉远、不变焦。只有固定构图无法拍清连续动作时，才短暂跟随主体，动作结束即停。"
+	if kind == "video" {
+		return "\n" + performance + camera + "首帧留足动作范围，固定镜头的画框和背景边缘保持稳定。按正文时点完成动作，余时保持收势。"
+	}
+	direction := "\n镜头节奏：" + narrationPacing[r.Pacing] + "，服从实际动作和反应。" + performance + camera +
+		"对白、心理反应、情绪加强和道具揭示均不构成推拉理由。需要换景别时直接切镜，保持视线、动作方向和持物连续。确需移动时写清跟随对象、动作原因和停止位置。转场在剪辑层处理，不添加黑白闪场。"
+	if kind == "prompts" {
+		return direction + "保留已定镜头、段内切点和实际采用时长，不重新拆镜。"
+	}
 	duration := "智能选择能覆盖镜头的最短模型档位"
 	if r.SegmentMode == "fixed" {
 		duration = fmt.Sprintf("每次请求固定%d秒，镜头实际采用时长不得超过%d秒", r.SegmentSeconds, r.SegmentSeconds)
@@ -46,7 +63,7 @@ func narrationStoryboardPrompt(value *model.NarrationStoryboard) string {
 	if r.SegmentMode == "range" {
 		duration = fmt.Sprintf("每次请求从%d–%d秒范围内选择模型档位，镜头实际采用时长不得超过%d秒", r.SegmentMinSeconds, r.SegmentMaxSeconds, r.SegmentMaxSeconds)
 	}
-	return fmt.Sprintf("\n结构化分镜规则：%s。镜头节奏：%s（目标节奏，不机械切字幕）。表演强度%d/10（1内敛、5自然、10夸张外放）；运镜动感%d/10（1固定机位、5有动机运动、10强烈运动）。不得改变字幕或时间覆盖；一个镜头对应一个视频请求，允许一条字幕多镜头或多条字幕同镜头。转场在剪辑层处理，不在生成画面里添加黑白闪场。", duration, narrationPacing[r.Pacing], r.Performance, r.CameraMotion)
+	return direction + "\n生成时长：" + duration + "。每个 shots 条目是一个画面镜头。相邻镜头可按本次组合规则形成一次视频请求，不能按模型档位改变字幕时间。"
 }
 
 func (s *Service) narrationRuleVideoSeconds(logicalID string, config map[string]any, targetMs int64, value *model.NarrationStoryboard) (int64, error) {

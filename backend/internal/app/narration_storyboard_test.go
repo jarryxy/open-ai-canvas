@@ -11,6 +11,9 @@ func TestNarrationStoryboardDurationAndPrompt(t *testing.T) {
 	s, _ := narrationTestService(t)
 	config := map[string]any{"channelId": "test", "model": "video-test", "videoSeconds": 3}
 	rules := narrationStoryboard(nil)
+	if rules.CameraMotion != 2 || rules.Transition != "cut" {
+		t.Fatalf("unexpected default camera: %+v", rules)
+	}
 	seconds, err := s.narrationRuleVideoSeconds("", config, 2700, &rules)
 	if err != nil || seconds != 5 {
 		t.Fatalf("auto: %d %v", seconds, err)
@@ -41,15 +44,68 @@ func TestNarrationStoryboardDurationAndPrompt(t *testing.T) {
 	rules.CameraMotion = 2
 	for _, kind := range []string{"plan", "prompts", "video"} {
 		prompt := narrationWorkflowPrompt(model.NarrationSettings{Storyboard: &rules, StoryboardRules: "保留红色信封"}, kind, "原提示")
-		for _, want := range []string{"极快", "表演强度9/10", "运镜动感2/10", "保留红色信封", "原提示"} {
+		for _, want := range []string{"表演强度9/10", "运镜动感2/10", "保留红色信封", "原提示", "默认固定机位", "不推近、不拉远、不变焦", "动作结束即停"} {
 			if !strings.Contains(prompt, want) {
 				t.Fatalf("%s lacks %s", kind, want)
 			}
+		}
+		if strings.Contains(prompt, "极快") != (kind != "video") || strings.Contains(prompt, "模型档位") != (kind == "plan") {
+			t.Fatalf("wrong stage for pacing or scheduling: %s %s", kind, prompt)
 		}
 	}
 	rules.TransitionMs = 149
 	if validateNarrationStoryboard(&rules) == nil {
 		t.Fatal("invalid transition accepted")
+	}
+}
+
+func TestNarrationCutBetweenPlannedFramings(t *testing.T) {
+	for _, tc := range []struct {
+		name, prev, next, mode, want string
+	}{
+		{"salute", "近景", "全景", "", "restart"},
+		{"phone", "中景", "特写", "", "restart"},
+		{"same", " 中景", "中景 ", "", ""},
+		{"descriptive", "陈浩近景", "侧脸近景", "", ""},
+		{"boundary", "双人全景转中景", "中景转近景", "", ""},
+		{"mediumClose", "双人中近景", "双人中景", "", "restart"},
+		{"unrecognized", "平视", "近景", "", ""},
+		{"unknown", "", "近景", "", ""},
+		{"reverse", "近景", "近景", "restart", "restart"},
+		{"sameScaleReverse", "过肩中近景", "服务员反打中近景", "", "restart"},
+		{"stayOnSpeaker", "服务员反打中近景", "服务员反打中近景", "", ""},
+		{"returnFromReverse", "服务员反打中近景", "陈浩中近景", "", "restart"},
+		{"detailChange", "面部特写", "手机与手部特写", "", "restart"},
+		{"keepDetail", "手机与手部特写", "手机与手部特写", "", ""},
+		{"explicitDetail", "面部特写", "信封特写", "scene_tail", "scene_tail"},
+		{"explicit", "近景", "全景", "scene_tail", "scene_tail"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			shots := []narration.Shot{
+				{ShotSize: "段首", Frames: []narration.Frame{{ShotSize: "全景"}, {ShotSize: tc.prev}}},
+				{ShotSize: "段尾", Frames: []narration.Frame{{ShotSize: tc.next}, {ShotSize: "特写"}}, Continuity: tc.mode},
+			}
+			narrationPlanCuts(shots, nil)
+			if shots[0].Continuity != "" || shots[1].Continuity != tc.want {
+				t.Fatalf("unexpected cut: %+v", shots)
+			}
+		})
+	}
+}
+
+func TestNarrationCameraCutOnlyUsesBoundaryLabels(t *testing.T) {
+	shots := []narration.Shot{
+		{ShotSize: "全景", Frames: []narration.Frame{{Camera: "反打"}, {ShotSize: "近景", Camera: "固定"}}},
+		{ShotSize: "全景", Frames: []narration.Frame{{ShotSize: "近景", Camera: "固定反打"}, {ShotSize: "近景", Camera: "反打"}}},
+		{ShotSize: "近景", Camera: "固定机位，反打"},
+		{ShotSize: "近景", Camera: "固定"},
+		{ShotSize: "近景", Camera: "固定，不做反打", Action: "手指插入口袋", ImagePrompt: "后续才反打"},
+	}
+	narrationPlanCuts(shots, nil)
+	for i, want := range []string{"", "restart", "", "restart", ""} {
+		if shots[i].Continuity != want {
+			t.Errorf("shot %d: got %q, want %q", i, shots[i].Continuity, want)
+		}
 	}
 }
 

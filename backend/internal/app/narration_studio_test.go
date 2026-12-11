@@ -22,6 +22,9 @@ func TestNarrationStudioRewriteTargetsOnlySelectedSegment(t *testing.T) {
 	if strings.Contains(prepared.Prompt, "original-one") || !strings.Contains(prepared.Prompt, "original-two") {
 		t.Fatal("rewrite includes other segment")
 	}
+	if !strings.Contains(prepared.Prompt, "打开门") || strings.Contains(prepared.Prompt, `"id":"first"`) {
+		t.Fatal("previous action must be read-only context, not another output target")
+	}
 	if _, err = s.prepareNarrationGeneration("owner", p, d.Episode, state, NarrationGenerationRequest{Kind: "prompts", TargetID: "missing"}); err == nil {
 		t.Fatal("unknown target accepted")
 	}

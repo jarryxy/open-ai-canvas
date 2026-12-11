@@ -10,6 +10,7 @@ export function downloadNarrationJianying(episodeId: string, options: NarrationJ
         `/narration/episodes/${encodeURIComponent(episodeId)}/jianying-draft`,
         [
             ["draftRoot", options.draftRoot.trim()],
+            ["mode", options.mode ?? "formal"],
             ["captions", options.captions ? "1" : "0"],
             ["revision", options.revision],
             ["allowIncomplete", options.allowIncomplete ? "1" : "0"],

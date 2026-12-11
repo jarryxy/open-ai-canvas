@@ -25,6 +25,45 @@ const { createRoot } = await import("react-dom/client");
 const { NarrationPromptRewrite } = await import("@/pages/narration/narration-prompt-rewrite");
 const service = await import("@/services/narration-prompt-rewrite");
 
+test("片场修改先读取同一段的导演规则，只调用一次文本模型并保留未保存的动作和候选底稿", async () => {
+    const { http } = await import("@/services/api/request");
+    const generation = await import("@/services/api/generation-task");
+    const choices = await import("@/lib/narration/model-choice");
+    const { defaultConfig } = await import("@/stores/use-config-store");
+    const choice = spyOn(choices, "narrationChoiceToModel").mockReturnValue("platform::text");
+    const prepare = spyOn(http, "post").mockResolvedValue({ prompt: "接戏参考：先收伞，后段背向窗台。", thinkingLevel: "high" });
+    const run = spyOn(generation, "runBackendGenerationTask").mockResolvedValue({ text: "参考图1 左手持伞，沉默抬头。" });
+    const shot = { id: "s", startMs: 0, endMs: 1200, action: "收伞", videoPrompt: "保存的旧稿", cueIds: ["c"], assetIds: ["a"], resourceId: "private-media" } as NarrationShot;
+    const detail = { episode: { id: "ep", projectId: "p", revision: 3 }, stateHash: "snapshot", shots: [shot], cues: [{ id: "c", text: "我突然有些不安。" }] } as NarrationDetail;
+    const prepared = { header: "限制", config: { narrationPromptMaxChars: 120 }, references: [{ id: "a", name: "林晚", storageKey: "resource:private-image" }] } as NarrationVideoPreparation;
+    const controller = new AbortController();
+    const input = { detail, shot: { ...shot, action: "左手持伞" }, prepared, model: { logicalModelId: "text" }, config: defaultConfig, prompt: "上一版候选", instruction: "改为沉默抬头", signal: controller.signal };
+    try {
+        expect(await service.rewriteNarrationPrompt(input)).toBe("参考图1 左手持伞，沉默抬头。");
+        expect(prepare).toHaveBeenCalledWith("/narration/episodes/ep/prompt-rewrite-prepare", { revision: 3, expectedStateHash: "snapshot", targetId: "s" }, { signal: controller.signal });
+        expect(run).toHaveBeenCalledTimes(1);
+        const sent = run.mock.calls[0][0];
+        expect(sent.thinkingLevel).toBe("high");
+        expect(sent.signal).toBe(controller.signal);
+        for (const value of ["先收伞", "左手持伞", "我突然有些不安", "上一版候选", "改为沉默抬头", "参考图1", "林晚", '"maxChars":116']) expect(sent.prompt).toContain(value);
+        for (const value of ["保存的旧稿", "private-media", "private-image"]) expect(sent.prompt).not.toContain(value);
+        prepare.mockRejectedValueOnce(new Error("本集已更新"));
+        await expect(service.rewriteNarrationPrompt(input)).rejects.toThrow("本集已更新");
+        expect(run).toHaveBeenCalledTimes(1);
+        run.mockResolvedValueOnce({ text: "参考图2 走近" });
+        await expect(service.rewriteNarrationPrompt(input)).rejects.toThrow(/不存在的\s*参考图2/);
+        run.mockResolvedValueOnce({ text: "长".repeat(117) });
+        await expect(service.rewriteNarrationPrompt(input)).rejects.toThrow("116 字上限");
+        controller.abort();
+        await expect(service.rewriteNarrationPrompt(input)).rejects.toThrow();
+        expect(run).toHaveBeenCalledTimes(3);
+    } finally {
+        choice.mockRestore();
+        run.mockRestore();
+        prepare.mockRestore();
+    }
+});
+
 test("运行任务锁住保存时仍可生成和继续修改；过期、保存中及失败保护保留", async () => {
     const upstream = spyOn(service, "rewriteNarrationPrompt").mockResolvedValue("候选提示词");
     const host = document.createElement("div");

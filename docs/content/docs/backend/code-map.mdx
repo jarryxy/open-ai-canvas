@@ -7,6 +7,12 @@ description: 从产品功能快速定位主要代码入口
 
 ## 文案解说
 
+剧情解说的表演、道具可见面和接戏规则在 `app/narration_director.go`。采用新分镜时，`narrationPlanCuts` 在撰写正文前识别景别变化、反打和特写切换。`narrationWritingTiming` 按原 SRT 与目标段的交集计算相对秒数，区分前镜续接、字幕区间和段内切点。整集撰写、单段重写、片场候选和小影单镜读取共用这些信息。
+
+`app/narration_grouping.go` 在字幕对齐与造型解析后按任务设置、模型时长和参考图容量校验相邻镜头组合。`app/narration_scheduler.go` 将待补写的目标放入同一任务，`app/narration.go` 按派发快照核对回写范围，并按实际发图顺序和剩余字数拼装视频请求。
+
+`app/narration.go` 组装任务，仅对实际出镜的道具附加按剧情展示的拍摄要求。`app/narration_storyboard.go` 和 `app/narration_workflow.go` 按步骤区分拆镜规划和拍摄要求。写作文件来自 `backend/builtin/yingce-narration-workflow/` 或作品选择的技能。片场 `services/narration-prompt-rewrite.ts` 通过 `app/narration_studio.go` 获取同一套撰写规则，再带上当前底稿、修改要求与实际参考图编号生成候选。
+
 两种制作台的公共交互位于 `web/src/components/production/`：`episode-rail.tsx` 提供分集搜索、筛选、列表内容与操作菜单，业务页面传入各自进度和操作限制；`prompt-rewrite.tsx` 维护候选、过期检查、生成和保存锁，两个业务的改写 service 继续负责请求内容与引用校验；`jianying-export-panel.tsx` 共用预检、确认和下载状态，文案解说适配器不开放跳过缺段。
 
 五个工序共用组件：`production/overview.tsx` 提供制作地图、统计与作品信息；`production/script-controls.tsx` 提供场景、镜头选择、景别／运镜／转场、文字字段和原文对照面板；`production/storyboard-card.tsx` 与 `storyboard-thumbnail.tsx` 提供镜头卡片、24 段分页、编辑导航和可见缩略图；`production/segment-status.tsx` 与 `take-list.tsx` 提供状态和版本展示。页面负责传入自己的进度、请求与操作限制。
@@ -21,6 +27,8 @@ description: 从产品功能快速定位主要代码入口
 参考图选择共用 `components/assets/reference-image-picker.tsx`，`services/reference-image.ts` 负责读取本机图片、复用服务端资源、上传并拒绝未落到服务端的结果。`hooks/use-cut-thumbnails.ts` 管理可见加载、迟到结果与 object URL 生命周期。`services/archive-download.ts` 统一附件表单及错误监听，`lib/jianying-draft.ts` 统一桌面目录校验，`services/jianying-draft-preference.ts` 按各业务传入的键保存账号隔离偏好。`lib/narration/model-choice.ts` 只转换解说保存格式，模型身份和目录匹配复用 `lib/drama/model-choice.ts`。
 
 `components/production/jianying-export-panel.tsx` 统一剪映预检、缺段和旧版确认、下载状态。文案解说经 `services/api/narration-jianying.ts` 与 `services/narration-jianying-download.ts` 发起预检与表单下载。`app/narration_jianying_export.go` 负责归属与版本校验、可用片段选择和字幕映射，调用 `internal/jianying` 生成草稿。`handler/narration_export.go` 和 `app/narration_export.go` 负责流式 ZIP。
+
+文案解说在 `pages/narration/narration-studio-review.tsx` 按当前视频筛选审片问题、定位字幕与保存本机标记。`pages/narration/narration-jianying-panel.tsx` 选择交付模式，服务端区分固定原时间轴的正式交付与可用素材粗剪，下载前验证模式和清单指纹。
 
 片场入口 `narration-studio-view.tsx` 负责生成段卡片与编辑器，`narration-video-controls.tsx` 展示本次模型、实际请求、报价匹配和单段重写；`lib/narration/segments.ts` 保留 SRT 区间完成合并／拆段。`app/narration_studio.go` 复用生成准备并维护视频历史与恢复，`narration.go` 在保存及任务采用时登记版本；画布查询参数 `narrationShot` 定向投送本段。
 

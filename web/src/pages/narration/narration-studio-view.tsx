@@ -16,6 +16,7 @@ import { useNarrationModels } from "./narration-model-picker";
 import { mergeNarrationSegments, narrationFrames, splitNarrationSegment } from "@/lib/narration/segments";
 
 import { NarrationSegmentShots } from "./narration-segment-shots";
+import { NarrationStudioReview, useNarrationReview } from "./narration-studio-review";
 import { ProductionTakeList } from "@/components/production/take-list";
 import { NarrationVideoControls } from "./narration-video-controls";
 import { narrationPromptState } from "@/lib/narration/prompt";
@@ -127,6 +128,8 @@ export default function NarrationStudioView({
     const [error, setError] = useState("");
     const [mediaError, setMediaError] = useState(false);
     const [previewTake, setPreviewTake] = useState<NarrationVideoTake>();
+    const review = useNarrationReview(detail);
+    const reviewVideo = useRef<HTMLVideoElement>(null);
     const operation = useRef(false);
     const uploadInput = useRef<HTMLInputElement>(null);
     const gridRef = useRef<HTMLDivElement>(null);
@@ -145,7 +148,9 @@ export default function NarrationStudioView({
     const rows = detail.shots.map((shot, index) => ({ shot, index, state: shotState(detail, shot) }));
     const visible = rows.filter(
         ({ shot, index, state }) =>
-            (filter === "all" || state.id === filter) && `${index + 1} ${shot.action} ${shot.videoPrompt} ${shot.assetIds.map((id) => assetsById.get(id)?.name || "").join(" ")}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+            review.matches(index) &&
+            (filter === "all" || state.id === filter) &&
+            `${index + 1} ${shot.action} ${shot.videoPrompt} ${shot.assetIds.map((id) => assetsById.get(id)?.name || "").join(" ")}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
     );
     const {
         page,
@@ -305,6 +310,7 @@ export default function NarrationStudioView({
                                 {FILTERS.find((f) => f.id === filter)?.label}
                             </button>
                         </Dropdown>
+                        {review.selector}
                         {onSettings && (
                             <button type="button" className="drama-sheet-tool" onClick={onSettings}>
                                 <Settings size={14} />
@@ -358,6 +364,7 @@ export default function NarrationStudioView({
                         </div>
                         <div className="narration-studio-filters">
                             <Input aria-label="搜索镜头" placeholder="镜号、动作或场景" prefix={<Search size={14} />} value={search} onChange={(event) => setSearch(event.target.value)} allowClear />
+                            {review.selector}
                             <div role="group" aria-label="镜头状态筛选">
                                 {FILTERS.map(({ id, label }) => (
                                     <button type="button" className="drama-filter" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
@@ -385,6 +392,7 @@ export default function NarrationStudioView({
                             onClear={() => {
                                 setSearch("");
                                 setFilter("all");
+                                review.clear();
                             }}
                         />
                     ) : layout === "pipeline" ? (
@@ -714,6 +722,7 @@ export default function NarrationStudioView({
                                 <div className={`drama-sg-video ${previewTake && previewTake.resourceId !== current?.resourceId ? "is-preview" : ""}`} style={{ aspectRatio: aspectRatio.replace(":", "/") }}>
                                     {(previewTake?.resourceId || current?.resourceId) && !mediaError ? (
                                         <video
+                                            ref={reviewVideo}
                                             key={previewTake?.resourceId || current?.resourceId}
                                             controls
                                             muted
@@ -736,6 +745,17 @@ export default function NarrationStudioView({
                                         </div>
                                     )}
                                 </div>
+                                {current?.resourceId && !mediaError && (!previewTake || previewTake.resourceId === current.resourceId) && (
+                                    <NarrationStudioReview
+                                        detail={detail}
+                                        index={shotIndex}
+                                        issues={review.issues[shotIndex]}
+                                        onToggle={review.toggle}
+                                        onSeek={(ms) => {
+                                            if (reviewVideo.current) reviewVideo.current.currentTime = ms / 1000;
+                                        }}
+                                    />
+                                )}
                                 {previewTake && previewTake.resourceId !== current?.resourceId && (
                                     <div className="drama-sdx-preview-banner" role="status">
                                         <span>

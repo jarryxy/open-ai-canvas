@@ -162,7 +162,10 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 		}
 		if v.Kind == "image" {
 			var count int64
-			err := tx.Table("narration_tasks AS n").Joins("JOIN narration_episodes e ON e.id = n.episode_id").Joins("LEFT JOIN tasks t ON t.id = n.task_id").Where("e.project_id = ? AND e.user_id = ? AND n.kind = ? AND n.target_id = ? AND n.revision = e.revision AND n.applied = ? AND (n.task_id = ? OR t.status IN ?)", project, user, "image", v.TargetID, false, "", []string{"queued", "running"}).Count(&count).Error
+			err := tx.Table("narration_tasks AS n").Joins("JOIN narration_episodes e ON e.id = n.episode_id").Joins("LEFT JOIN tasks t ON t.id = n.task_id").
+				Where("e.project_id = ? AND e.user_id = ? AND n.kind = 'image' AND n.target_id = ? AND n.revision = e.revision AND n.applied = ?", project, user, v.TargetID, false).
+				Where("n.task_id = '' OR t.status IN ? OR (t.status = 'succeeded' AND COALESCE(n.apply_error,'') = '' AND "+latestNarrationBinding+")", []string{"queued", "running"}).
+				Count(&count).Error
 			if err != nil {
 				return err
 			}

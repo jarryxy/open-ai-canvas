@@ -14,8 +14,9 @@ export function narrationShotGenerationBlocked(detail: NarrationDetail, shot: Na
     });
 }
 
-export function narrationImageGenerationBlocked(detail: NarrationDetail, assetId: string): boolean {
+export function narrationImageGenerationBlocked(detail: NarrationDetail, assetId: string, catalogue = detail.assets): boolean {
     return narrationPendingWrites(detail).some((binding) => {
+        if (binding.kind === "plan") return !catalogue.some((asset) => asset.id === assetId && asset.kind === "character");
         if (binding.kind === "image") return binding.targetId === assetId;
         if (binding.kind === "video" || binding.kind === "prompts") {
             if (!binding.targetId) return true;
@@ -24,4 +25,8 @@ export function narrationImageGenerationBlocked(detail: NarrationDetail, assetId
         }
         return true;
     });
+}
+
+export function narrationPlanGenerationBlocked(detail: NarrationDetail): boolean {
+    return narrationPendingWrites(detail).some((binding) => binding.kind !== "image" || !detail.assets.some((asset) => asset.id === binding.targetId && asset.kind === "character"));
 }

@@ -1,4 +1,5 @@
 import { EpisodeRailActions, EpisodeRailHeader, EpisodeRailSelection } from "@/components/production/episode-rail";
+import { narrationPlanGenerationBlocked } from "@/lib/narration/task-conflicts";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Button, Input } from "antd";
 import { Plus } from "lucide-react";
@@ -134,7 +135,7 @@ export default function NarrationEpisodeRail({
                             number={index + 1}
                             disabled={busy}
                             rename={{ run: () => detail && openAction("rename", detail), disabled: !detail || query.isError || status === "running" }}
-                            storyboard={{ run: () => detail && openAction("plan", detail), disabled: !detail || query.isError || status === "running" || project.status === "paused" }}
+                            storyboard={{ run: () => detail && openAction("plan", detail), disabled: !detail || query.isError || narrationPlanGenerationBlocked(detail) || project.status === "paused" }}
                             prompts={{ run: () => detail && openAction("prompts", detail), disabled: !detail || query.isError || !total || detail.needsReview || status === "running" || project.status === "paused" }}
                             insertBefore={{ run: () => onInsert(episode, "before") }}
                             insertAfter={{ run: () => onInsert(episode, "after") }}

@@ -338,7 +338,7 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 		if row.TaskID == "" {
 			if task, recoverErr := s.repo.RecoverNarrationTask(user, id, row.RequestKey); recoverErr == nil {
 				row.TaskID = task.ID
-				if saveErr := s.repo.SaveNarrationTask(&row); saveErr != nil {
+				if saveErr := s.repo.BindNarrationTask(row.ID, row.TaskID); saveErr != nil {
 					return nil, saveErr
 				}
 			}
@@ -1042,7 +1042,7 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 			}
 			if recovered, recoverErr := s.repo.RecoverNarrationTask(user, id, row.RequestKey); recoverErr == nil {
 				row.TaskID = recovered.ID
-				if err = s.repo.SaveNarrationTask(&row); err != nil {
+				if err = s.repo.BindNarrationTask(row.ID, row.TaskID); err != nil {
 					return nil, err
 				}
 				return s.Task(user, row.TaskID)
@@ -1139,8 +1139,7 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 		_ = s.repo.RemoveNarrationClaim(link.ID)
 		return nil, err
 	}
-	link.TaskID = task.ID
-	if err = s.repo.SaveNarrationTask(&link); err != nil {
+	if err = s.repo.BindNarrationTask(link.ID, task.ID); err != nil {
 		return nil, err
 	}
 	return task, nil
@@ -1601,7 +1600,17 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 	if binding.Kind == "plan" || binding.Kind == "prompts" || binding.Kind == "assets" {
 		planSnapshotID = newID()
 	}
-	if err = s.repo.ApplyNarrationTaskState(e, oldState, binding.TaskID, planSnapshotID, requireLatest); err != nil {
+	var plannedCharacters []string
+	// Automatic production may finish writing prompts before a concurrent
+	// portrait returns. Both text steps preserve the character definition.
+	if binding.Kind == "plan" || binding.Kind == "prompts" {
+		for _, asset := range state.Assets {
+			if asset.Kind == "character" {
+				plannedCharacters = append(plannedCharacters, asset.ID)
+			}
+		}
+	}
+	if err = s.repo.ApplyNarrationTaskState(e, oldState, binding.TaskID, planSnapshotID, requireLatest, plannedCharacters); err != nil {
 		return nil, narrationError(err)
 	}
 	return s.NarrationEpisode(user, id)

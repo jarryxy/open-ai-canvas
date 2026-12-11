@@ -169,7 +169,17 @@ func (r *Repository) RecoverNarrationTask(user, episode, key string) (*model.Tas
 
 // Media results preserve the input revision so independent targets can finish in
 // parallel. Replacing a plan creates a revision boundary for all its old targets.
-func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous, taskID, planSnapshotID string, requireLatest bool) error {
+func (r *Repository) BindNarrationTask(id, taskID string) error {
+	res := r.db.Model(&model.NarrationTask{}).Where("id = ? AND (task_id = '' OR task_id = ?)", id, taskID).UpdateColumn("task_id", taskID)
+	if res.Error == nil && res.RowsAffected != 1 {
+		return ErrNarrationRevision
+	}
+	return res.Error
+}
+
+const latestNarrationBinding = "n.id = (SELECT latest.id FROM narration_tasks latest WHERE latest.episode_id = n.episode_id AND latest.revision = n.revision AND latest.kind = n.kind AND latest.target_id = n.target_id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)"
+
+func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous, taskID, planSnapshotID string, requireLatest bool, plannedCharacters []string) error {
 	nextRevision := v.Revision
 	if planSnapshotID != "" {
 		nextRevision++
@@ -198,6 +208,17 @@ func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous
 			}
 		}
 		if planSnapshotID != "" {
+			// The new storyboard retains existing characters. Carry only their latest
+			// outstanding image claim so polling and duplicate protection follow it.
+			if len(plannedCharacters) > 0 {
+				active := tx.Table("narration_tasks AS n").Select("n.id").Joins("LEFT JOIN tasks t ON t.id = n.task_id").
+					Where("n.episode_id = ? AND n.revision = ? AND n.kind = 'image' AND n.target_id IN ? AND n.applied = ?", v.ID, v.Revision, plannedCharacters, false).
+					Where("n.task_id = '' OR t.status IN ?", []string{"queued", "running", "succeeded"}).
+					Where(latestNarrationBinding)
+				if err := tx.Model(&model.NarrationTask{}).Where("id IN (?)", active).UpdateColumn("revision", nextRevision).Error; err != nil {
+					return err
+				}
+			}
 			if err := tx.Create(&model.NarrationRevision{ID: planSnapshotID, EpisodeID: v.ID, Revision: v.Revision, SRT: v.SRT, StateJSON: previous, CreatedAt: time.Now()}).Error; err != nil {
 				return err
 			}

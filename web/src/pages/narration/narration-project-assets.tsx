@@ -139,7 +139,7 @@ export default function NarrationProjectAssets(props: Props) {
         client.setQueryData(["narration", userId, "assets", project.id], updated);
         return { affectedSegments: 0 };
     }
-    const imageBlocked = (id: string) => !detail || narrationImageGenerationBlocked(detail, id);
+    const imageBlocked = (id: string) => !detail || narrationImageGenerationBlocked(detail, id, assets);
     async function generate(ids: string[], mode: "missing" | "failed" | "regenerate") {
         const eligible = ids.filter((id) => !imageBlocked(id));
         if (!eligible.length) throw new Error("所选资产有相关任务正在运行或回写，请稍后重试");

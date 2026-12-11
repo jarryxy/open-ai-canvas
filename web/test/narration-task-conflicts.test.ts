@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import type { NarrationDetail, NarrationShot, NarrationTask } from "../src/services/api/narration";
-import { narrationImageGenerationBlocked, narrationPendingWrites, narrationShotGenerationBlocked } from "../src/lib/narration/task-conflicts";
+import { narrationImageGenerationBlocked, narrationPendingWrites, narrationPlanGenerationBlocked, narrationShotGenerationBlocked } from "../src/lib/narration/task-conflicts";
 
 const shot = { id: "a", assetIds: ["actor"], referenceAssetIds: ["prop"] } as NarrationShot;
 const other = { id: "b", assetIds: ["other"] } as NarrationShot;
 function detail(kind: string, targetId = "", status = "running", applied = false, revision = 1) {
-    return { episode: { revision: 1 }, shots: [shot, other], tasks: [{ kind, targetId, revision, applied, task: { status } } as NarrationTask] } as NarrationDetail;
+    return { episode: { revision: 1 }, assets: [{ id: "actor", kind: "character" }], shots: [shot, other], tasks: [{ kind, targetId, revision, applied, task: { status } } as NarrationTask] } as NarrationDetail;
 }
 
 test("单段生成只阻止同段、所用素材及整集结构任务", () => {
@@ -25,7 +25,14 @@ test("参考图生成不受无关镜头影响，保留同资产及引用镜头�
     expect(narrationImageGenerationBlocked(detail("prompts", "a"), "prop")).toBe(true);
     expect(narrationImageGenerationBlocked(detail("image", "other"), "actor")).toBe(false);
     expect(narrationImageGenerationBlocked(detail("image", "actor"), "actor")).toBe(true);
-    expect(narrationImageGenerationBlocked(detail("plan"), "actor")).toBe(true);
+    for (const status of ["queued", "running", "succeeded"]) {
+        const concurrent = detail("plan", "", status);
+        expect(narrationImageGenerationBlocked(concurrent, "actor")).toBe(false);
+        expect(narrationImageGenerationBlocked(concurrent, "prop")).toBe(true);
+        expect(narrationPlanGenerationBlocked(detail("image", "actor", status))).toBe(false);
+        concurrent.tasks.push(...detail("image", "actor", status).tasks);
+        expect(narrationImageGenerationBlocked(concurrent, "actor")).toBe(true);
+    }
 });
 
 test("内容写入保持整集保护，已应用、旧版本及结束任务不误锁", () => {

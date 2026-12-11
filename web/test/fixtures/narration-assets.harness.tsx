@@ -137,6 +137,26 @@ test("无关视频任务不锁参考图生成，引用该资产的视频仍保�
     detail.shots = [];
 });
 
+test("分镜拆分时可以提交角色出图，同一角色有任务后禁用出图", async () => {
+    assets = [base, look, prop];
+    detail.tasks = [{ kind: "plan", revision: 1, applied: false, task: { status: "running" } }] as NarrationDetail["tasks"];
+    await act(async () => root.render(render("plan-image")));
+    await flush();
+    await click("编辑主角");
+    await click("重新生成");
+    const confirm = [...dom.document.querySelectorAll(".ant-popconfirm button")].find((b) => /OK|确/.test(b.textContent || ""));
+    expect(confirm).toBeDefined();
+    await act(async () => (confirm as unknown as HTMLButtonElement).click());
+    await flush();
+    expect(generated.at(-1)).toBe(base.id);
+    assets = [{ ...base, status: "busy" }, look, prop];
+    await act(async () => root.render(render("plan-image")));
+    await flush();
+    expect([...dom.document.querySelectorAll("button")].find((b) => b.textContent?.trim() === "重新生成")?.disabled).toBe(true);
+    assets = [base, look, prop];
+    detail.tasks = [];
+});
+
 test("real asset component uses category tabs, look hierarchy, ratios, locking and mutation controls", async () => {
     await act(async () => root.render(render()));
     await flush();

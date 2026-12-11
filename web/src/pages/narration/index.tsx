@@ -5,6 +5,7 @@ import { progressFillStyle } from "@/lib/progress-fill";
 import { ShotTextField } from "@/components/production/script-controls";
 import { narrationNeedsPolling, narrationEpisodeProgress, narrationStageProgress } from "@/lib/narration/progress";
 import { narrationAssetEditingBlocked } from "@/lib/narration/asset-status";
+import { narrationPlanGenerationBlocked } from "@/lib/narration/task-conflicts";
 import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
 import { NarrationReviewActions } from "./narration-review-actions";
 import { NarrationSegmentShots } from "./narration-segment-shots";
@@ -637,7 +638,7 @@ function Episode({
                 ] as const
             ).map(({ kind, key, label }) => (
                 <Popconfirm key={kind} title={`${label}？`} description="使用该步骤的模型、技能和思考等级，按渠道规则计费。生成成功并通过校验后自动采用。" onConfirm={() => run(() => generate(kind))}>
-                    <Button disabled={locked || paused || !(modelIds[key] || modelIds.text) || (kind === "plan" && !data.assetsPrepared)}>{label}</Button>
+                    <Button disabled={busy || paused || !(modelIds[key] || modelIds.text) || (kind === "plan" ? !data.assetsPrepared || narrationPlanGenerationBlocked(data) : active)}>{label}</Button>
                 </Popconfirm>
             ))}
             <NarrationPromptBatchButton detail={data} model={modelIds.promptText || modelIds.text} disabled={!!locked || paused} />

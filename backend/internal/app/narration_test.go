@@ -213,6 +213,69 @@ func TestNarrationRejectsForeignAndWrongKindResources(t *testing.T) {
 	}
 }
 
+func TestNarrationPlanAndCharacterImageCompleteInEitherOrder(t *testing.T) {
+	for _, first := range []string{"plan", "image"} {
+		t.Run(first, func(t *testing.T) {
+			s, db := narrationTestService(t)
+			d := narrationTestEpisode(t, s)
+			assets := []narration.Asset{{ID: "actor", Name: "主角", Kind: "character", Description: "青年"}}
+			d, err := s.PatchNarrationEpisode("owner", d.Episode.ID, NarrationPatch{Revision: d.Episode.Revision, Assets: &assets})
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan := NarrationState{Shots: []narration.Shot{{ID: "shot", CueIDs: []string{"cue-1"}, AssetIDs: []string{"actor"}, StartMs: 0, EndMs: 2700, Action: "开门"}}}
+			resource := model.Resource{ID: "portrait", UserID: "owner", Kind: "image", Status: model.ResourceStatusReady}
+			if err := db.Create(&resource).Error; err != nil {
+				t.Fatal(err)
+			}
+			for _, task := range []model.Task{
+				{ID: "plan", UserID: "owner", Type: "canvas_text", Status: model.TaskStatusSucceeded, ResultJSON: narrationJSON(map[string]any{"text": narrationJSON(plan)})},
+				{ID: "image", UserID: "owner", Type: "canvas_image", Status: model.TaskStatusRunning, InputJSON: narrationJSON(map[string]any{"narrationAssetVersion": d.Assets[0].Version}), ResultJSON: `{"images":[{"storageKey":"resource:portrait"}]}`},
+			} {
+				if err := db.Create(&task).Error; err != nil {
+					t.Fatal(err)
+				}
+				target := ""
+				if task.ID == "image" {
+					target = "actor"
+				}
+				claim := model.NarrationTask{ID: task.ID, RequestKey: task.ID, TaskID: task.ID, Kind: task.ID, TargetID: target, EpisodeID: d.Episode.ID, Revision: d.Episode.Revision}
+				if err := s.repo.ClaimNarrationTaskForProject(&claim, "owner", d.Episode.ProjectID, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if first == "plan" {
+				d, err = s.ApplyNarrationTask("owner", d.Episode.ID, "plan", d.Episode.Revision)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, status := range []model.TaskStatus{model.TaskStatusRunning, model.TaskStatusSucceeded} {
+				if err := db.Model(&model.Task{}).Where("id = ?", "image").Update("status", status).Error; err != nil {
+					t.Fatal(err)
+				}
+				duplicate := model.NarrationTask{ID: "duplicate", RequestKey: "duplicate", Kind: "image", TargetID: "actor", EpisodeID: d.Episode.ID, Revision: d.Episode.Revision}
+				if err := s.repo.ClaimNarrationTaskForProject(&duplicate, "owner", d.Episode.ProjectID, false); !errors.Is(err, repository.ErrNarrationRevision) {
+					t.Fatalf("duplicate claim during %s: %v", status, err)
+				}
+			}
+			d, err = s.ApplyNarrationTask("owner", d.Episode.ID, "image", d.Episode.Revision)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == "image" {
+				d, err = s.ApplyNarrationTask("owner", d.Episode.ID, "plan", d.Episode.Revision)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if d.Assets[0].ResourceID != resource.ID || len(d.Shots) != 1 || d.Shots[0].Action != "开门" {
+				t.Fatalf("lost concurrent result: %+v", d.NarrationState)
+			}
+		})
+	}
+}
+
 func TestNarrationNewPlanRejectsOldMediaWithReusedTargetID(t *testing.T) {
 	s, db := narrationTestService(t)
 	d := narrationTestEpisode(t, s)

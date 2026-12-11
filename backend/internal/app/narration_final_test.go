@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"gorm.io/gorm"
+	"strings"
 	"testing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
@@ -27,8 +28,7 @@ func narrationReadyFinal(t *testing.T) (*Service, *gorm.DB, *NarrationDetail, Na
 	if err != nil {
 		t.Fatal(err)
 	}
-	cut := map[string]any{"captions": true, "volume": 1}
-	return s, db, d, NarrationFinalRequest{ResourceID: "final-video", RenderHash: d.RenderHash, Cut: &cut}
+	return s, db, d, NarrationFinalRequest{ResourceID: "final-video", RenderHash: d.RenderHash, Source: "timeline", DurationMs: d.Episode.DurationMs, ExpectedStateHash: d.StateHash}
 }
 
 func TestNarrationFinalPersistenceIdempotencyAndReferences(t *testing.T) {
@@ -80,9 +80,9 @@ func TestNarrationFinalRejectsInvalidOrForeignResources(t *testing.T) {
 		t.Fatal("missing hash accepted")
 	}
 	invalid = req
-	invalid.Cut = nil
+	invalid.Source = ""
 	if _, err := s.SaveNarrationFinal("owner", d.Episode.ID, invalid); err == nil {
-		t.Fatal("missing cut accepted")
+		t.Fatal("missing source accepted")
 	}
 }
 
@@ -102,7 +102,7 @@ func TestNarrationFinalStaleAfterEditingAndProjectChange(t *testing.T) {
 	if !errors.As(err, &api) || api.Status != 409 || api.Reason != "narration_render_conflict" {
 		t.Fatalf("stale render accepted: %v", err)
 	}
-	req.RenderHash, req.Cut = changed.RenderHash, &cut
+	req.RenderHash, req.ExpectedStateHash = changed.RenderHash, changed.StateHash
 	saved, err = s.SaveNarrationFinal("owner", d.Episode.ID, req)
 	if err != nil || saved.FinalStale {
 		t.Fatal(err)
@@ -133,5 +133,87 @@ func TestNarrationFinalRejectsMediaChangedWithinRevision(t *testing.T) {
 	}
 	if err := s.repo.SaveNarrationFinalState(d.Episode, d.Episode.StateJSON, p.Revision); err == nil {
 		t.Fatal("stale state CAS accepted")
+	}
+}
+
+func TestNarrationFinalLocalExportsKeepSourceAndVersionHistory(t *testing.T) {
+	s, db, d, first := narrationReadyFinal(t)
+	saved, err := s.SaveNarrationFinal("owner", d.Episode.ID, first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []model.Resource{
+		{ID: "extended", UserID: "owner", DurationMs: 4200},
+		{ID: "foreign", UserID: "other", DurationMs: 4200},
+	} {
+		r.Kind, r.MimeType, r.Status = "video", "video/mp4", model.ResourceStatusReady
+		if err := db.Create(&r).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := NarrationFinalRequest{ResourceID: "extended", Source: "timeline", DurationMs: 4200, ExpectedStateHash: saved.StateHash, RenderHash: saved.RenderHash}
+	for name, change := range map[string]func(*NarrationFinalRequest){
+		"unknown source":   func(r *NarrationFinalRequest) { r.Source = "other" },
+		"invalid duration": func(r *NarrationFinalRequest) { r.DurationMs = 2700 },
+		"missing duration": func(r *NarrationFinalRequest) { r.DurationMs = 0 },
+		"foreign file":     func(r *NarrationFinalRequest) { r.ResourceID = "foreign" },
+		"missing state":    func(r *NarrationFinalRequest) { r.ExpectedStateHash = "" },
+		"old state":        func(r *NarrationFinalRequest) { r.ExpectedStateHash = d.StateHash },
+		"old render":       func(r *NarrationFinalRequest) { r.RenderHash = strings.Repeat("0", 64) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			bad := req
+			change(&bad)
+			if _, err := s.SaveNarrationFinal("owner", d.Episode.ID, bad); err == nil {
+				t.Fatal("accepted invalid timeline")
+			}
+		})
+	}
+	got, err := s.SaveNarrationFinal("owner", d.Episode.ID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Final == nil || got.Final.Source != "timeline" || got.Final.DurationMs != 4200 || got.FinalStale || got.Episode.DurationMs != 2700 || got.RenderHash != saved.RenderHash || narrationJSON(got.Cut) != narrationJSON(saved.Cut) || got.Episode.SRT != saved.Episode.SRT {
+		t.Fatalf("unexpected timeline result: %+v", got)
+	}
+	if len(got.FinalHistory) != 1 || got.FinalHistory[0].ResourceID != first.ResourceID {
+		t.Fatalf("missing archived final: %+v", got.FinalHistory)
+	}
+	if refs, err := s.repo.NarrationResourceReferences("owner", []string{first.ResourceID}); err != nil || len(refs) != 1 {
+		t.Fatalf("archived final must prevent resource deletion: %+v %v", refs, err)
+	}
+	if retry, err := s.SaveNarrationFinal("owner", d.Episode.ID, req); err != nil || retry.StateHash != got.StateHash || len(retry.FinalHistory) != 1 {
+		t.Fatalf("idempotent retry: %v", err)
+	}
+	req.Source = "storyboard"
+	var conflict *AppError
+	if _, err = s.SaveNarrationFinal("owner", d.Episode.ID, req); !errors.As(err, &conflict) || conflict.Status != 409 || conflict.Reason != "narration_render_conflict" {
+		t.Fatalf("stale state should not overwrite timeline: %v", err)
+	}
+	req.ExpectedStateHash = got.StateHash
+	if original, err := s.SaveNarrationFinal("owner", d.Episode.ID, req); err != nil || original.Final.Source != "storyboard" || original.Final.DurationMs != 4200 || len(original.FinalHistory) != 2 || original.FinalHistory[1].ResourceID != "extended" || narrationJSON(original.Cut) != narrationJSON(saved.Cut) {
+		t.Fatalf("storyboard save: %v", err)
+	}
+}
+
+func TestNarrationFinalTimelineRequiresConfirmedVideos(t *testing.T) {
+	s, db, d, req := narrationReadyFinal(t)
+	for _, review := range []bool{true, false} {
+		state := narrationState(d.Episode)
+		state.NeedsReview = review
+		if !review {
+			state.Shots[0].ResourceID = ""
+		}
+		if err := db.Model(d.Episode).Update("state_json", narrationJSON(state)).Error; err != nil {
+			t.Fatal(err)
+		}
+		detail, err := s.NarrationEpisode("owner", d.Episode.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input := NarrationFinalRequest{ResourceID: req.ResourceID, Source: "timeline", DurationMs: d.Episode.DurationMs, ExpectedStateHash: detail.StateHash, RenderHash: detail.RenderHash}
+		if _, err = s.SaveNarrationFinal("owner", d.Episode.ID, input); err == nil {
+			t.Fatal("timeline bypassed review or missing video")
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"github.com/gin-gonic/gin"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -95,5 +96,47 @@ func TestNarrationJianyingPreviewAndDownloadHTTP(t *testing.T) {
 	zr, err := zip.NewReader(bytes.NewReader(out.Body.Bytes()), int64(out.Body.Len()))
 	if err != nil || len(zr.File) != 6 {
 		t.Fatalf("archive: %v", err)
+	}
+	// 缺段单独确认，保留的字幕按实际片段长度重新定位，不沿用前一个空槽。
+	if err = db.Model(&model.NarrationEpisode{}).Where("id = ?", "episode").Updates(map[string]any{
+		"duration_ms": 3000,
+		"srt":         "1\n00:00:00,000 --> 00:00:01,000\n跳过\n\n2\n00:00:01,500 --> 00:00:02,500\n保留",
+		"state_json":  `{"shots":[{"id":"missing","startMs":0,"endMs":1000},{"id":"shot","startMs":1000,"endMs":3000,"resourceId":"video"}]}`,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	out = request("jianying-draft/preview", "application/json", `{"draftRoot":"/Users/editor/Drafts","captions":true}`, true)
+	if err = json.Unmarshal(out.Body.Bytes(), &preview); err != nil || out.Code != 200 || !strings.Contains(out.Body.String(), `"missingSegments":1`) {
+		t.Fatalf("partial preview: %d %s", out.Code, out.Body.String())
+	}
+	fields.Set("revision", preview.Data.Revision)
+	out = request("jianying-draft", "application/x-www-form-urlencoded", fields.Encode(), true)
+	if out.Code != 400 || !strings.Contains(out.Body.String(), `"code":400`) {
+		t.Fatalf("unconfirmed skip: %d %s", out.Code, out.Body.String())
+	}
+	fields.Set("allowIncomplete", "1")
+	out = request("jianying-draft", "application/x-www-form-urlencoded", fields.Encode(), true)
+	zr, err = zip.NewReader(bytes.NewReader(out.Body.Bytes()), int64(out.Body.Len()))
+	if err != nil || out.Code != 200 {
+		t.Fatalf("confirmed skip: %d %v", out.Code, err)
+	}
+	var subtitles string
+	for _, file := range zr.File {
+		if filepath.Base(file.Name) != "文案字幕.srt" {
+			continue
+		}
+		r, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		subtitles = string(data)
+	}
+	if !strings.Contains(subtitles, "00:00:00,250 --> 00:00:00,750") || !strings.Contains(subtitles, "保留") || strings.Contains(subtitles, "跳过") {
+		t.Fatalf("unexpected draft captions: %s", subtitles)
 	}
 }

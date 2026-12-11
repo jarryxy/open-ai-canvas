@@ -1,4 +1,5 @@
 import type { NarrationDetail } from "@/services/api/narration";
+import { formatDuration } from "@/lib/drama/drama-format";
 import { narrationEpisodeProgress } from "./progress";
 
 export function narrationEpisodeRailState(detail?: NarrationDetail, failed = false) {
@@ -23,7 +24,7 @@ export function narrationEpisodeRailState(detail?: NarrationDetail, failed = fal
                         : "正在保存结果";
         return { status: "running", tone: "active", label } as const;
     }
-    if (detail.final && !detail.finalStale) return { status: "done", tone: "done", label: "已完成" } as const;
+    if (detail.final && !detail.finalStale) return { status: "done", tone: "done", label: `已完成 · ${formatDuration(detail.final.durationMs ?? detail.episode.durationMs)}` } as const;
     if (detail.finalStale) return { status: "attention", tone: "review", label: "已修改 · 待重新合成" } as const;
     if (progress.status === "ready") return { status: "attention", tone: "review", label: "待本机合成" } as const;
     if (!detail.shots.length) return { status: "attention", tone: "idle", label: "待拆分镜" } as const;

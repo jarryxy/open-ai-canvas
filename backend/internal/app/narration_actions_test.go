@@ -201,8 +201,7 @@ func TestNarrationAutoImagesDoNotWaitForEpisodeApproval(t *testing.T) {
 }
 
 func TestNarrationSampleApprovalContinuesQueuedEpisodes(t *testing.T) {
-	s, db := narrationTestService(t)
-	d := narrationTestEpisode(t, s)
+	s, db, d, final := narrationReadyFinal(t)
 	second, err := s.CreateNarrationEpisode("owner", d.Episode.ProjectID, NarrationSRTRequest{FileName: "second.srt", SRT: narrationTestSRT})
 	if err != nil {
 		t.Fatal(err)
@@ -212,11 +211,7 @@ func TestNarrationSampleApprovalContinuesQueuedEpisodes(t *testing.T) {
 	if err = s.repo.SaveNarrationProject(p); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.Create(&model.Resource{ID: "sample-video", UserID: "owner", Kind: "video", Status: model.ResourceStatusReady, DurationMs: 2700}).Error; err != nil {
-		t.Fatal(err)
-	}
-	state := NarrationState{AssetsPrepared: true, Shots: []narration.Shot{{ID: "shot", EndMs: 2700, VideoPrompt: "推门", ResourceID: "sample-video"}}}
-	if err = db.Model(&model.NarrationEpisode{}).Where("id = ?", d.Episode.ID).Updates(map[string]any{"released": true, "state_json": narrationJSON(state)}).Error; err != nil {
+	if err = db.Model(&model.NarrationEpisode{}).Where("id = ?", d.Episode.ID).Update("released", true).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err = db.Model(&model.NarrationEpisode{}).Where("id = ?", second.Episode.ID).Update("released", true).Error; err != nil {
@@ -230,11 +225,49 @@ func TestNarrationSampleApprovalContinuesQueuedEpisodes(t *testing.T) {
 	if len(requests) != 0 {
 		t.Fatal("second episode started before sample approval")
 	}
-	d, _ = s.NarrationEpisode("owner", d.Episode.ID)
+	checkInbox := func(want bool) {
+		t.Helper()
+		bench, err := s.NarrationWorkbench("owner", p.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, item := range bench.Inbox {
+			if item.ID == "sample-review:"+d.Episode.ID {
+				found = true
+			}
+		}
+		if found != want {
+			t.Fatalf("sample review in inbox: got %v, want %v", found, want)
+		}
+	}
+	for _, stale := range []bool{false, true} {
+		if stale {
+			d.Final = &NarrationFinal{ResourceID: final.ResourceID, RenderHash: "outdated"}
+			if err := db.Model(d.Episode).Update("state_json", narrationJSON(d.NarrationState)).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		d, err = s.NarrationEpisode("owner", d.Episode.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkInbox(false)
+		if _, err = s.ActNarrationEpisode("owner", d.Episode.ID, NarrationWorkflowAction{Revision: d.Episode.Revision, ExpectedStateHash: d.StateHash, Action: "approve-sample"}); err == nil {
+			t.Fatalf("sample approved without a current final (stale=%v)", stale)
+		}
+	}
+	final.RenderHash, final.ExpectedStateHash = d.RenderHash, d.StateHash
+	d, err = s.SaveNarrationFinal("owner", d.Episode.ID, final)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkInbox(true)
 	got, err := s.ActNarrationEpisode("owner", d.Episode.ID, NarrationWorkflowAction{Revision: d.Episode.Revision, ExpectedStateHash: d.StateHash, Action: "approve-sample"})
 	if err != nil || !got.SampleApproved {
 		t.Fatalf("sample approval: %v", err)
 	}
+	checkInbox(false)
 	if err = s.advanceNarrationProjects(context.Background()); err != nil {
 		t.Fatal(err)
 	}

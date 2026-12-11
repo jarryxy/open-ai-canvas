@@ -6,8 +6,8 @@ import (
 	"yingce/backend/internal/model"
 )
 
-func TestNarrationCutValidationAndFinal(t *testing.T) {
-	s, db, d, req := narrationReadyFinal(t)
+func TestNarrationCutValidationAndResourceReferences(t *testing.T) {
+	s, db, d, _ := narrationReadyFinal(t)
 	for _, r := range []model.Resource{{ID: "long", UserID: "owner", Kind: "video", DurationMs: 10000, Status: model.ResourceStatusReady}, {ID: "foreign", UserID: "other", Kind: "video", DurationMs: 10000, Status: model.ResourceStatusReady}, {ID: "voice", UserID: "owner", Kind: "audio", DurationMs: 3200, Status: model.ResourceStatusReady}} {
 		if err := db.Create(&r).Error; err != nil {
 			t.Fatal(err)
@@ -43,8 +43,7 @@ func TestNarrationCutValidationAndFinal(t *testing.T) {
 			}
 		})
 	}
-	req.Cut = &cut
-	_, err := s.SaveNarrationFinal("owner", d.Episode.ID, req)
+	_, err := s.PatchNarrationEpisode("owner", d.Episode.ID, NarrationPatch{Revision: d.Episode.Revision, ExpectedStateHash: d.StateHash, Cut: &cut})
 	if err != nil {
 		t.Fatal(err)
 	}

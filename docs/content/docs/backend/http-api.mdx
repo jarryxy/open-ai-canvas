@@ -44,21 +44,21 @@ description: 信封、错误码与 OpenAPI
 
 分集详情的任务绑定返回 `applyError`（可选）：生成成功但回写失败时保存具体原因，成功回写清空。分镜结果在回写前按 SRT 校准错位时间，再校验字幕引用、覆盖及模型时长限制；不会通过重试回写重新调用模型。
 
-`POST /api/narration/episodes/:episodeId/workflow` 接收 `{ revision, expectedStateHash, action }`。`action` 为 `approve`（通过本集审阅）、`generate-media`（手动模式开始本集媒体生成）或 `approve-sample`（仅首集且全部镜头视频就绪）。动作校验当前用户、内容版本、必填状态摘要、SRT 复核状态与完整视频提示词，失败不改变状态；旧版本或摘要冲突返回 409。成功原子更新流程状态、将目标集加入制作并恢复作品调度，其他已加入制作的集可继续，但不将未请求的集加入制作。不增加内容版本，已采用媒体不会重复生成；重复旧请求返回冲突。通用分集 PATCH 不再接受流程确认字段。
+`POST /api/narration/episodes/:episodeId/workflow` 接收 `{ revision, expectedStateHash, action }`。`action` 为 `approve`（通过本集审阅）、`generate-media`（手动模式开始本集媒体生成）或 `approve-sample`（仅首集，要求全部镜头视频就绪且已保存最新成片）。动作校验当前用户、内容版本、必填状态摘要、SRT 复核状态与完整视频提示词，失败不改变状态；旧版本或摘要冲突返回 409。成功原子更新流程状态、将目标集加入制作并恢复作品调度，其他已加入制作的集可继续，但不将未请求的集加入制作。不增加内容版本，已采用媒体不会重复生成；重复旧请求返回冲突。通用分集 PATCH 不再接受流程确认字段。
 
 每集审阅与手动生成分别使用 `approved`、`mediaReleased`：自动参考图不受逐集审阅阻挡，自动视频须通过审阅；手动模式下参考图与视频均需用户启动。所有自动媒体仍遵守字幕复核、首集样片及参考图依赖。显式单项生成不放行整集。流程恢复由两秒周期的调度器消费，无需再次点击作品开始按钮。
 
 `POST /api/narration/episodes/:episodeId/canvas-prepare` 接收 `{ revision, kind: "image" | "video", targetId }`，校验用户归属、集版本及目标存在，返回 `{ prompt, mode, config, references, choice }`。画布与制作台共用生成准备逻辑，继承参考图方案、模型、合法时长、静音与同场景续接规则。此接口不创建模型任务或扣费；续接时可能抽取并保存上一镜头尾帧。缺失依赖或模型能力不支持时返回业务失败，画布提示后可重试。
 
-`settings.storyboard` 包含 `segmentMode=auto|fixed|range`、`segmentSeconds`、`segmentMinSeconds`、`segmentMaxSeconds`（1–60 秒，范围须有序）、`pacing=rapid|fast|standard|relaxed|slow`、`performance` 和 `cameraMotion`（1–10）、`transition=auto|cut|fadeblack|fadewhite`、`transitionMs`（150–1500）。省略整个对象时采用智能时长、标准节奏、表演 7、运镜 5、硬切和 150ms。固定时长须为模型可请求的档位，范围内须有可用档位；请求长度须覆盖镜头，实际采用长度仍由 SRT 时间轴决定。保存、采用分镜与提交视频均校验规则；分镜采用按创建任务时的规则与模型选择快照校验。节奏、表演、运镜与补充要求进入分镜、提示词和视频生成。
+`settings.storyboard` 包含 `segmentMode=auto|fixed|range`、`segmentSeconds`、`segmentMinSeconds`、`segmentMaxSeconds`（1–60 秒，范围须有序）、`pacing=rapid|fast|standard|relaxed|slow`、`performance` 和 `cameraMotion`（1–10）、`transition=auto|cut|fadeblack|fadewhite`、`transitionMs`（150–1500）。省略整个对象时采用智能时长、标准节奏、表演 7、运镜 5、硬切和 150ms。固定时长须为模型可请求的档位，范围内须有可用档位；请求长度须覆盖 SRT 规划的镜头，剪辑时可另行调整取用长度。保存、采用分镜与提交视频均校验规则；分镜采用按创建任务时的规则与模型选择快照校验。节奏、表演、运镜与补充要求进入分镜、提示词和视频生成。
 
-成片预览和浏览器 FFmpeg 导出共用转场参数：硬切不加效果，淡黑／闪白在原切点两侧处理；智能模式只在前后镜头明确引用不同的唯一场景资产时淡黑，其余硬切。转场按 30fps 换算并限制在相邻镜头各自一半帧数内，不重叠镜头、不缩短总帧数、不改变字幕或外部配音的入点。规则变化使当前导出结果失效，需重新导出。
+成片使用共用剪辑台的片段剪点和淡入淡出设置，不自动套用分镜规则中的 `transition` 与 `transitionMs`。
 
 流程设置使用 `reviewMode=every|sample|auto`（缺省每集确认，已有 `step` 设置按每集确认处理）、`mediaMode=manual|auto`（缺省自动生成素材）、`worldNotes`（最多 1500 字）、`storyboardRules`（最多 4000 字）、`videoContinuity=parallel|scene_tail`、`videoResolution` 和 `referenceLimit`（0–20，0 按模型上限）。每集确认在媒体阶段等待放行；首集审阅按集排序阻止其余集自动推进，首集视频完成并显式确认后继续。
 
 所有已提交任务成功后由后台自动采用，与是否开启自动制作、作品是否暂停、集是否放行分开处理；暂停只阻止后续任务派发。回写仅接受当前版本同一目标的最新任务，事务内再次核对，旧结果不得覆盖新结果。媒体资源解析和参考图实际画幅校验复用短剧处理；仍执行时间覆盖、资源归属及续接依赖校验，字幕待复核时不自动回写媒体或推进制作。校验失败保留生成结果与原选素材，不自动重新计费生成；手动采用接口保留用于显式重试或选择历史结果。
 
-`PATCH /episodes/:id` 支持 `mediaReleased`、`sampleApproved`，须携带当前 `revision`，网页同时携带 `expectedStateHash`。放行要求分镜及提示词完整，样片确认还要求所有镜头视频已采用。修改资产／分镜或替换字幕清除相关确认。已提交任务继续执行，生成节奏控制自动派发，单次手动生成仍是明确授权。
+修改资产／分镜或替换字幕会清除相关确认。已提交任务继续执行，生成节奏控制自动派发，单次手动生成仍需明确授权。
 
 同场景续接只连接引用同一个唯一场景资产、时间相邻的镜头；从前镜 `sourceInMs + endMs - startMs` 位置取结束帧，模型必须支持对应生成方式。前镜变化会使下游已采用续接视频失效，旧依赖任务不得采用。世界锚卡进入全部生成步骤；参考图超限时人物优先，未附图资产仍进入文字描述。预算控制、自动分集和有声视频不在本次范围。
 
@@ -75,7 +75,7 @@ description: 信封、错误码与 OpenAPI
 | `GET /projects`、`POST /projects` | 查询个人作品、创建作品（`name`、`style`、`aspectRatio`） |
 | `GET/PATCH/DELETE /projects/:id` | 查询、更新、删除作品；删除前须清空所属集 |
 | `GET /projects/:id/workbench` | 项目状态、设置、集列表、待处理事项、任务计数与独立队列 |
-| `POST /episodes/:id/final` | 保存已上传的 MP4 成片；请求 `{ resourceId, renderHash, cut }`，返回更新后的集详情 |
+| `POST /episodes/:id/final` | 提交 `{ resourceId, renderHash, source, durationMs, expectedStateHash }` 保存已上传的 MP4 成片，返回更新后的集详情 |
 | `PATCH /projects/:id/settings` | 使用 `expectedRevision` 保存 `settings`，可同时提交名称、风格和画幅；冲突返回 409 与 `narration_settings_revision_conflict` |
 | `POST /projects/:id/start`、`/pause` | 携带 `expectedRevision` 放行／恢复制作或暂停新派发；已受理任务继续完成 |
 | `POST /projects/:id/retry-failed` | 使用 `expectedRevision` 和 `scope=all\|images\|videos\|plan` 重试当前版本失败目标 |
@@ -94,15 +94,15 @@ description: 信封、错误码与 OpenAPI
 
 小影通过 `kind=narration` 绑定作品／集／镜头身份，独立工具为 `narration_studio_read`、`narration_model_list`、`narration_open_view`、`narration_shot_update` 和 `narration_settings_update`。写工具走公共审批和最终版本校验，不能修改 SRT 正文或时间码，不借用短剧对象身份。
 
-成片保存先通过公共资源上传取得视频资源 ID，再调用 `final`。集详情提供 `renderHash`、`final`（资源 ID、合成输入摘要和保存时间）及 `finalStale`。请求的摘要必须来自生成预览时的集详情，剪辑设置 `cut` 为该预览实际使用的设置。服务端核对素材归属、MP4 类型、就绪状态、时长及字幕复核状态；合成输入变化返回 HTTP 409 和 `narration_render_conflict`。项目版本与集状态联合检查，保存剪辑及成片绑定不会推进分镜输入版本；同一结果可幂等重试。字幕、镜头、参考素材、剪辑或画幅／转场设置变化后，已保存的成片保留并标记为过期。
+成片保存先通过公共资源上传取得视频资源 ID，再调用 `POST /api/narration/episodes/:episodeId/final`。请求携带 `resourceId` 和导出前集详情的 `renderHash`。服务端核对素材归属、MP4 类型、就绪状态、时长及字幕复核状态。合成输入变化返回 HTTP 409 和 `narration_render_conflict`。项目版本与集状态联合检查，登记成片不会推进分镜输入版本，同一结果可幂等重试。集详情返回 `final` 和 `finalStale`，输入变化时保留成片并标记过期。替换后，`finalHistory` 按保存顺序返回此前的成片记录，不含当前版本。
 
-`cut.editClips` 保存独立剪辑时间槽，包含 `id/shotId/startMs/endMs/resourceId/sourceInMs/sourceDurationMs/speed/framing/framingKeys/fadeInMs/fadeOutMs`；`audioTracks` 保存补充音轨，`overlay` 保存画中画。PATCH 校验连续覆盖 SRT、资源归属／类型、合法速度和构图；草稿允许空画面槽，成片保存拒绝空槽。实际媒体时长优先使用服务端资源记录，配音越界不能静默截断。新增媒体引用参与已有资源删除保护，资产包导出包含剪辑设置和资源映射，不自动覆盖导入目标集的剪辑。
+登记当前剪辑或原分镜合成时，分别提交 `source=timeline` 或 `source=storyboard`，同时传入导出前的 `expectedStateHash` 和与上传视频资源一致的 `durationMs`。分镜须已确认且各镜头均有视频。两种来源都按实际视频时长登记，允许与源 SRT 时长不同。该接口不接收剪辑稿，保存不改写原字幕和镜头。
 
-`POST /api/narration/episodes/:episodeId/jianying-draft/preview` 接收 `{ draftRoot, captions }`，由后端校验集归属、SRT 复核状态、分镜连续性、资源归属与视频首字节可读性，返回分镜清单、可用／缺失／旧版数量、媒体大小、字幕数量和 `revision` 指纹。
+`POST /api/narration/episodes/:episodeId/jianying-draft/preview` 接收 `{ draftRoot, captions }`，由后端校验集归属、分镜复核状态、资源归属、视频首字节和素材入点，返回分镜清单、可用／缺失／旧版数量、媒体大小、字幕数量和 `revision` 指纹。
 
-分镜清单的 `sourceDurationMs` 表示本次校验使用的素材时长，`durationEstimated` 标识是否为估算。优先使用资源实测时长；缺失时仅对生成视频查找同用户、成功任务、匹配输出资源及同次上游请求的成功创建记录，使用其中唯一的 `video_seconds` 估算。上传视频、关联不匹配或记录冲突不会回退；实测不足与缺少可信时长分别返回具体原因。估算会在清单和导入说明中提示，并参与下载复检指纹，不回写资源实测时长，也不改变 SRT 时间槽。
+清单的 `sourceDurationMs` 表示素材时长，`durationEstimated` 标识是否为估算。优先使用资源实测时长。缺失时仅对生成视频查找同用户、成功任务、匹配输出资源及同次上游请求的成功创建记录，使用其中唯一的 `video_seconds` 估算。上传视频、关联不匹配或记录冲突不会回退。估算会在清单和导入说明中提示，并参与下载复检指纹，不回写资源表。片段从素材入点开始取用，优先使用已标记的正片时长，最长取到视频末尾。
 
-`POST /api/narration/episodes/:episodeId/jianying-draft` 使用浏览器表单提交 `draftRoot/captions/revision/allowStale`，后端重新预检并核对指纹；清单变化返回 409，缺段或未确认旧版返回 400，成功流式输出 ZIP。原视频不经过浏览器抓取、编码或内存打包，草稿参数保留素材入点和原 SRT 时间并关闭原声。关闭导出面板不取消浏览器附件下载。两接口请求上限均为 16 KiB，`draftRoot` 只在 POST 正文传递并写入草稿素材路径，不访问用户电脑、不保存目录配置。旧 `jianying-metadata` 接口已移除。
+`POST /api/narration/episodes/:episodeId/jianying-draft` 使用浏览器表单提交 `draftRoot/captions/revision/allowIncomplete/allowStale`。后端重新预检并核对指纹，清单变化返回 409。没有可用视频、缺段未确认跳过或使用旧版未确认返回 400。成功时流式输出 ZIP，保留视频原声和取用起点。可选字幕按各镜头与源字幕的交集映射到实际片段，跳过的镜头不占时间。关闭面板不取消浏览器下载。两接口请求上限均为 16 KiB，`draftRoot` 只在 POST 正文传递并写入草稿素材路径，服务端不访问用户电脑或保存目录配置。
 
 集详情的 `tasks[].billing` 复用通用任务计费摘要，包含冻结额、实收、退回额与订单状态；无计费订单时为 `null`。只按当前账号批量读取关联订单，读取失败返回错误，不能显示为零花费。队列累计已用仅统计已结算的 `chargedMicrocredits`，冻结额单独展示，已退回订单不计入已用或冻结。
 

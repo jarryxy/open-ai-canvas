@@ -307,7 +307,6 @@ export function JianyingDraftPanel({ projectId, episodeId, episodeLabel, onClose
             segmentLabel="剧情段"
             subtitleFile="台词字幕.srt"
             downloadLabel="确认并请求下载"
-            permitIncomplete
             renderSegment={(segment) => (
                 <>
                     第 {segment.index + 1} 段 · {segment.title}：{segment.included ? `${(segment.durationMs / 1000).toFixed(1)} 秒${segment.stale ? " · 旧版本" : ""}${segment.durationEstimated ? " · 时长估算" : ""}` : segment.reason}

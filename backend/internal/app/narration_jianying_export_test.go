@@ -26,6 +26,7 @@ func TestNarrationJianyingServerPreviewAndArchive(t *testing.T) {
 	}
 	state := narrationState(d.Episode)
 	state.Shots[0].SourceInMs = 800
+	state.VideoTakes = map[string][]NarrationVideoTake{"shot": {{ResourceID: "shot-video", ContentDurationMs: 2700}}}
 	state.Shots[0].AssetsStale = true
 	if err := db.Model(d.Episode).Update("state_json", narrationJSON(state)).Error; err != nil {
 		t.Fatal(err)
@@ -85,7 +86,7 @@ func TestNarrationJianyingServerPreviewAndArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip := doc["tracks"].([]any)[0].(map[string]any)["segments"].([]any)[0].(map[string]any)
-	if clip["volume"] != float64(0) || clip["source_timerange"].(map[string]any)["start"] != float64(800000) {
+	if clip["volume"] != float64(1) || clip["source_timerange"].(map[string]any)["start"] != float64(800000) {
 		t.Fatalf("clip: %+v", clip)
 	}
 	if _, err = s.PreviewNarrationJianyingDraft("other", d.Episode.ID, req); err == nil {

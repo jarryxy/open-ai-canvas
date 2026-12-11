@@ -19,7 +19,7 @@ description: 影策后端核心持久化表与状态边界
 
 段的可选 `referenceAssetIds` 保存手动参考图选择与编号顺序；省略时沿用镜头关联 `assetIds`，空数组表示手动清空。删除保护、合并重映射、素材变更失效和任务输入版本校验均包含手动参考及段内镜头引用。
 
-`narration_episodes.state_json.cut` 扩展独立剪辑设置：`editClips` 保存固定绝对时间槽、源镜头关联、视频资源、取用起点、速度、构图关键帧及淡化；`audioTracks` 保存补充配音／环境声／配乐及资源、源入点、时间线起点、音量和配乐闪避；`overlay` 保存画中画资源与显示范围。原主配音及 `trims` 保持现有含义。剪辑不写回 `shots` 或源 SRT，沿用 JSON 列，不新增关系表。资源引用与历史继续参与删除保护；完整剪辑参与 `renderHash` 和成片过期判断。
+`narration_episodes.state_json.cut` 中已有的剪辑设置与资源引用保留，继续参与 `renderHash` 和素材删除保护。共用剪辑台不读取这份数据作为初始时间线，保存成片也不覆盖它。
 
 版本 127 增加 `narration_projects.assets_json`，保存独立作品资产目录：稳定 ID、类型、分类、别名、所属角色 `parentId`、造型名、独立图像风格、锁定状态、资产版本及参考图历史。各集 `state_json.assets` 是目录的引用快照，镜头通过 `assetIds` 关联；目录和所有引用快照在同一事务更新。已有单集资产首次读取目录时登记，同 ID 的独立旧资产分别保留，不按名称自动合并。
 
@@ -48,7 +48,7 @@ description: 影策后端核心持久化表与状态边界
 
 字幕解析数据来自 SRT，不另设可独立编辑的剧本正文。制作状态保存素材与镜头关联以及成片设置；镜头时间与源视频裁切时间分别记录。当前及历史状态中的资源引用参与资源删除检查，替换字幕不直接删除旧媒体。更新操作使用版本检查，旧输入生成的结果不得覆盖新输入。
 
-`narration_episodes.state_json.final` 保存当前成片的 `resourceId`、`renderHash` 和 `savedAt`，与同次合成的 `cut` 一起原子写入，无新增数据库列。成片文件使用公共资源存储，其引用参与素材删除保护。详情接口根据当前 SRT、素材、镜头、剪辑、画幅及转场设置重算合成摘要，派生 `finalStale`；仅改标题或放行状态不会使成片过期。
+`narration_episodes.state_json.final` 保存当前成片的 `resourceId`、`renderHash`、`savedAt`、实际视频时长 `durationMs` 和来源 `source`。当前剪辑和原分镜合成分别使用 `timeline` 和 `storyboard`。替换时将前一版追加到 `state_json.finalHistory`，与新成片一起写入。当前和历史成片都参与素材删除保护，幂等重试不新增版本。保存不修改分集 SRT 时长，剪辑草稿与本机素材仅保存在浏览器。详情接口根据当前 SRT、素材、镜头、剪辑、画幅及分镜设置重算合成摘要，派生 `finalStale`。仅改标题或放行状态不会使成片过期。
 
 版本 124 增加项目控制字段、集放行标记及队列表，现有项目默认未开始，不会因升级自动派发任务。项目设置使用 revision 比较更新；集状态写入使用 state_json 比较更新，接口同时返回 stateHash，导入资产包、精修采用和 Agent 审批携带该摘要保护同版本内的素材变化。运行暂停与新任务受理在同一项目行上串行校验。升级前备份数据库，执行新版 `migrate-schema up` 与 `migrate-schema verify`；回退时恢复匹配旧程序的数据库备份。
 

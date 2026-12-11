@@ -6,6 +6,12 @@ export const DRAMA_CAST_KIND_LABEL: Record<DramaCastKind | "image", string> = { 
 
 export const DRAMA_STATUS_LABEL: Record<DramaStatus, string> = { draft: "未开始", running: "制作中", paused: "已暂停", completed: "已完成" };
 
+export function formatDuration(ms: number) {
+    const seconds = Math.max(0, Math.round(ms / 1000));
+    const minutes = Math.floor(seconds / 60);
+    return minutes ? `${minutes}分${String(seconds % 60).padStart(2, "0")}秒` : `${seconds}秒`;
+}
+
 export function dramaCastDisplayName(cast: Pick<DramaCast, "name" | "lookName">) {
     return cast.lookName ? `${cast.name} · ${cast.lookName}` : cast.name;
 }

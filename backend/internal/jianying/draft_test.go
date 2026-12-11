@@ -98,6 +98,12 @@ func TestBuildDraftRejectsUnsafeMaterialAndDuration(t *testing.T) {
 			t.Fatalf("unsafe material accepted: %s", name)
 		}
 	}
+	for _, start := range []int64{-1, 501, math.MaxInt64} {
+		base.Clips = []Clip{{FileName: "v.mp4", SourceInUs: start, SourceDurationUs: 1000, DurationUs: 500}}
+		if _, _, err := Build(base); err == nil {
+			t.Fatalf("out-of-range source start accepted: %d", start)
+		}
+	}
 	base.Clips = []Clip{{FileName: "v.mp4", SourceDurationUs: 1000, DurationUs: 1000}, {FileName: "V.mp4", SourceDurationUs: 1000, DurationUs: 1000}}
 	if _, _, err := Build(base); err == nil {
 		t.Fatal("case-insensitive filename collision accepted")

@@ -1,12 +1,13 @@
 import { memo } from "react";
 import type { CutClip } from "@/lib/drama/episode-cut";
 import { useCutThumbnails } from "@/hooks/use-cut-thumbnails";
-import { MediaThumb } from "../drama-shared";
+import { MediaThumb } from "../media";
 
 export const CutFilmstrip = memo(function CutFilmstrip({ clip, storageKey }: { clip: CutClip; storageKey: string }) {
     const { asset } = clip;
-    const { images, error } = useCutThumbnails(asset.origin === "file" ? asset : undefined, storageKey);
-    if (asset.origin === "episode")
+    const extract = asset.origin === "file" || asset.extractFrames;
+    const { root, images, error } = useCutThumbnails(extract ? asset : undefined, storageKey, !!extract && asset.origin === "episode");
+    if (!extract)
         return asset.posterId ? (
             <span className="cut-filmstrip">
                 <MediaThumb resourceId={asset.posterId} alt="" />
@@ -17,7 +18,7 @@ export const CutFilmstrip = memo(function CutFilmstrip({ clip, storageKey }: { c
         images.findLastIndex((frame) => frame.timeMs <= clip.inMs),
     );
     return (
-        <span className="cut-filmstrip">
+        <span className="cut-filmstrip" ref={root}>
             {error ? (
                 <small title={error}>缩略图不可用</small>
             ) : (

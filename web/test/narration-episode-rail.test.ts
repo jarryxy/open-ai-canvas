@@ -2,12 +2,14 @@ import { expect, test } from "bun:test";
 import { matchesNarrationEpisodeSearch, narrationEpisodeRailState } from "../src/lib/narration/episode-rail";
 import type { NarrationDetail } from "../src/services/api/narration";
 
-const detail = (overrides: Partial<NarrationDetail> = {}) => ({ episode: { revision: 1 }, shots: [{ resourceId: "video", videoPrompt: "prompt" }], assets: [], tasks: [], needsReview: false, finalStale: false, ...overrides }) as NarrationDetail;
+const detail = (overrides: Partial<NarrationDetail> = {}) =>
+    ({ episode: { revision: 1, durationMs: 3000 }, shots: [{ resourceId: "video", videoPrompt: "prompt" }], assets: [], tasks: [], needsReview: false, finalStale: false, ...overrides }) as NarrationDetail;
 
 test("footage is pending composition; only a current saved final is complete", () => {
     expect(narrationEpisodeRailState(detail())).toMatchObject({ status: "attention", label: "待本机合成" });
     const final = { resourceId: "final", renderHash: "hash", savedAt: "now" };
-    expect(narrationEpisodeRailState(detail({ final })).status).toBe("done");
+    expect(narrationEpisodeRailState(detail({ final }))).toMatchObject({ status: "done", label: "已完成 · 3秒" });
+    expect(narrationEpisodeRailState(detail({ final: { ...final, source: "timeline", durationMs: 64000 } })).label).toBe("已完成 · 1分04秒");
     expect(narrationEpisodeRailState(detail({ final, finalStale: true }))).toMatchObject({ status: "attention", label: "已修改 · 待重新合成" });
     expect(narrationEpisodeRailState(detail({ final, needsReview: true })).status).toBe("attention");
 });

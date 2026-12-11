@@ -66,7 +66,7 @@ function ModelFields({ settings, onChange, aspectRatio, group }: { group: "defau
                         resolutionHint="对之后提交的镜头视频生效"
                         resolution={<VideoResolutionField option={videoOption} value={settings.videoResolution} onChange={(videoResolution) => onChange({ ...settings, videoResolution })} />}
                     />
-                    <p className="drama-cfg-note">成片静音使用生成画面，配音在成片页单独导入。</p>
+                    <p className="drama-cfg-note">镜头视频按静音生成。可在成片页导入配音、调整素材原声。</p>
                 </>
             )}
             {group === "text" && (
@@ -332,7 +332,7 @@ export function NarrationSettingsPanel({ project, busy, onChanged }: { project: 
                                         </section>
                                         <section className="drama-cfg-card">
                                             <SettingsTitle title="文案、声音与世界观" />
-                                            <p className="drama-cfg-note">每集以 SRT 文案和时间码为准。人物可按剧情做说话动作，成片静音使用生成画面，配音在成片页单独导入。</p>
+                                            <p className="drama-cfg-note">分镜以每集 SRT 文案和时间码为准。镜头视频按静音生成，人物可按剧情做说话动作。可在成片页导入配音、调整素材原声。</p>
                                             <label className="drama-field">
                                                 <span>作品世界锚卡</span>
                                                 <Input.TextArea

@@ -3,7 +3,7 @@ import { Fragment, useState } from "react";
 import { Button } from "antd";
 import { AudioLines, Captions, Copy, Diamond, Film, Music2, PictureInPicture2, Plus, Trash2 } from "lucide-react";
 import { CUT_FPS, clipOffsetAt, cutInsertionTime, cutTimecode, type cutLayout, type CutAudioLayer, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
-import { formatClock } from "../drama-shared";
+import { formatClock } from "../media";
 import { CutPictureLane } from "./cut-picture-lane";
 import { CutSplitTools } from "./cut-split-tools";
 import { CutTitleCardTool } from "./cut-title-card-tool";

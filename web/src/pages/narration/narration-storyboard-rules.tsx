@@ -1,5 +1,5 @@
 import { Input, InputNumber } from "antd";
-import { PACING, TRANSITIONS, Segmented, StoryboardMotionLevels, StoryboardPacingField } from "../projects/storyboard-rules";
+import { PACING, Segmented, StoryboardMotionLevels, StoryboardPacingField } from "../projects/storyboard-rules";
 import { narrationStoryboard } from "@/lib/narration/storyboard";
 import type { NarrationSettings } from "@/services/api/narration";
 import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
@@ -54,27 +54,16 @@ export function NarrationStoryboardRules({ settings, onChange }: { settings: Nar
                             {number("segmentMaxSeconds", "生成时长最长")}
                         </>
                     )}
-                    <span className="drama-sbrules-hint">生成时长是模型请求长度，镜头按 SRT 时间轴取用；多余画面不延长字幕或成片。</span>
+                    <span className="drama-sbrules-hint">生成时长用于请求模型。分镜按 SRT 规划，成片时长由剪辑决定。</span>
                 </div>
             </div>
             <StoryboardPacingField value={rules.pacing} options={pacingOptions} onChange={(pacing) => set({ pacing })} />
             <StoryboardMotionLevels rules={rules} performanceBands={performanceBands} onChange={set} />
             <div className="drama-sbrules-row">
-                <span className="drama-sbrules-label">转场</span>
-                <Segmented label="镜头转场" value={rules.transition} options={TRANSITIONS.map((item) => (item.value === "auto" ? { ...item, detail: "同场硬切，明确换场淡黑" } : item))} onChange={(transition) => set({ transition })} />
-            </div>
-            {rules.transition !== "cut" && (
-                <div className="drama-sbrules-row">
-                    <span className="drama-sbrules-label">转场时长</span>
-                    <InputNumber className="drama-sbrules-number" aria-label="转场时长" min={150} max={1500} step={50} value={rules.transitionMs} suffix="毫秒" onChange={(value) => value !== null && set({ transitionMs: value })} />
-                    <span className="drama-sbrules-hint">效果分配在原切点两侧，短镜头自动缩短；不改变字幕和配音时间。</span>
-                </div>
-            )}
-            <div className="drama-sbrules-row">
                 <span className="drama-sbrules-label">补充要求</span>
                 <Input.TextArea aria-label="分镜补充要求" rows={3} maxLength={4000} value={settings.storyboardRules || ""} onChange={(e) => onChange({ ...settings, storyboardRules: e.target.value })} />
             </div>
-            <div className="drama-sbrules-summary">一镜一任务 · SRT 总时长固定 · 文字规则用于之后生成的分镜和提示词，转场用于成片预览与导出</div>
+            <div className="drama-sbrules-summary">一镜一任务 · 规则用于之后生成的分镜和提示词 · 淡入淡出可在成片页调整</div>
             {warning && (
                 <p className="drama-sbrules-warn" role="alert">
                     {warning}

@@ -115,12 +115,7 @@ export default function NarrationEpisodeRail({
                             current={activeEpisode === episode.id}
                             onSelect={onSelectEpisode}
                             to={`/narration/${projectId}/episodes/${episode.id}?stage=${stage}`}
-                            status={
-                                <>
-                                    {label}
-                                    {status === "done" ? ` · ${Math.floor(episode.durationMs / 60000)}分${String(Math.floor(episode.durationMs / 1000) % 60).padStart(2, "0")}秒` : ""}
-                                </>
-                            }
+                            status={label}
                             progress={
                                 <span className={`drama-pips is-sm is-${tone}`} aria-label="文案、资产、视频、成片进度">
                                     {(["copy", "assets", "studio", "final"] as const).map((step) => {

@@ -30,7 +30,7 @@ func registerNarrationExportRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, service.BadAuthRequest("导出请求格式错误或超出限制"))
 			return
 		}
-		archive, err := svc.PrepareNarrationJianyingDraft(user.ID, c.Param("episodeId"), service.NarrationJianyingDraftRequest{DraftRoot: c.PostForm("draftRoot"), Captions: c.PostForm("captions") == "1", Revision: c.PostForm("revision"), AllowStale: c.PostForm("allowStale") == "1"})
+		archive, err := svc.PrepareNarrationJianyingDraft(user.ID, c.Param("episodeId"), service.NarrationJianyingDraftRequest{DraftRoot: c.PostForm("draftRoot"), Captions: c.PostForm("captions") == "1", Revision: c.PostForm("revision"), AllowIncomplete: c.PostForm("allowIncomplete") == "1", AllowStale: c.PostForm("allowStale") == "1"})
 		if err != nil {
 			failService(c, err)
 			return

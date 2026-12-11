@@ -3,8 +3,8 @@ import { Button } from "antd";
 import { ArrowRight, ChevronRight, Plus, Undo2, Upload } from "lucide-react";
 import { WorkspaceState } from "@/components/layout/workspace-state";
 import type { CutAsset } from "@/lib/drama/episode-cut";
-import type { DramaEpisodeDetail } from "@/services/api/drama";
-import { formatClock, MediaThumb } from "../drama-shared";
+import type { CutEpisode } from "./use-episode-cut";
+import { formatClock, MediaThumb } from "../media";
 
 export function CutStart({
     detail,
@@ -20,7 +20,7 @@ export function CutStart({
     onOpenStudio,
     onOpenSegment,
 }: {
-    detail: DramaEpisodeDetail;
+    detail: CutEpisode;
     assets: CutAsset[];
     draft: boolean;
     unavailable: boolean;
@@ -99,12 +99,12 @@ export function CutStart({
                     <h3>
                         本集分镜{" "}
                         <small>
-                            {segments.length} 段{detail.shots.length > 0 && ` · ${detail.shots.length} 镜`}
+                            {segments.length} 段{detail.shotCount > 0 && ` · ${detail.shotCount} 镜`}
                         </small>
                     </h3>
                     <div className="cut-source-rows thin-scrollbar">
                         {segments.map((segment) => {
-                            const still = segment.request.firstFrameResourceId || segment.request.references.find((ref) => ref.kind === "scene" && ref.resourceId)?.resourceId;
+                            const still = segment.still;
                             const number = String(segment.index + 1).padStart(2, "0");
                             return (
                                 <button type="button" key={segment.id || segment.index} className="cut-source-row" onClick={() => onOpenSegment(segment.index)}>
@@ -112,7 +112,7 @@ export function CutStart({
                                         <MediaThumb resourceId={still} alt="" fallback={number} />
                                     </span>
                                     <strong>{segment.title}</strong>
-                                    {segment.shotIds.length > 0 && <span>{segment.shotIds.length} 镜</span>}
+                                    {segment.shotCount > 0 && <span>{segment.shotCount} 镜</span>}
                                     <ChevronRight />
                                 </button>
                             );

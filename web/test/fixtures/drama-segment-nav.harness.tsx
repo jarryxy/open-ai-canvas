@@ -538,7 +538,7 @@ test("有素材可剪辑及按分镜合成，无素材只显示导入与片场�
 });
 
 test("成片导出在工具栏下显示实时阶段，取消或失败后恢复操作", async () => {
-    const editor = await import("../../src/pages/projects/studio/use-episode-cut");
+    const editor = await import("../../src/components/production/cut/use-episode-cut");
     const readEditor = spyOn(editor, "useEpisodeCut");
     const download = spyOn(cutMedia, "downloadCutFile").mockImplementation(() => {});
     spyOn(cutMedia, "readCutDraft").mockResolvedValue(null);

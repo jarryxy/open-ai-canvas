@@ -5,13 +5,14 @@ export { defaultJianyingDraftRoot, jianyingDraftRootProblem } from "@/lib/jianyi
 
 const JIANYING_ROOT_KEY = "yingce.narration.jianyingDraftRoot";
 
-export function downloadNarrationJianying(episodeId: string, options: NarrationJianyingOptions & { revision: string; allowStale: boolean }, onError: (message: string) => void) {
+export function downloadNarrationJianying(episodeId: string, options: NarrationJianyingOptions & { revision: string; allowIncomplete: boolean; allowStale: boolean }, onError: (message: string) => void) {
     return submitArchiveForm(
         `/narration/episodes/${encodeURIComponent(episodeId)}/jianying-draft`,
         [
             ["draftRoot", options.draftRoot.trim()],
             ["captions", options.captions ? "1" : "0"],
             ["revision", options.revision],
+            ["allowIncomplete", options.allowIncomplete ? "1" : "0"],
             ["allowStale", options.allowStale ? "1" : "0"],
         ],
         onError,

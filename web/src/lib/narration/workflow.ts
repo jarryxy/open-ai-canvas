@@ -7,6 +7,6 @@ export function narrationWorkflow(detail: NarrationDetail, settings: NarrationSe
     return {
         review: ready && !finished && needsApproval,
         generate: ready && !finished && !needsApproval && settings.mediaMode === "manual" && !detail.mediaReleased,
-        sample: ready && finished && firstEpisode && settings.reviewMode === "sample" && !detail.sampleApproved,
+        sample: ready && finished && firstEpisode && settings.reviewMode === "sample" && !detail.sampleApproved && !!detail.final?.resourceId && !detail.finalStale,
     };
 }

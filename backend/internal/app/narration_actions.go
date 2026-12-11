@@ -61,6 +61,9 @@ func (s *Service) ActNarrationEpisode(user, id string, req NarrationWorkflowActi
 		if p.Settings.ReviewMode != "sample" || len(episodes) == 0 || episodes[0].ID != id || d.SampleApproved {
 			return nil, BadAuthRequest("仅可确认当前作品的首集样片")
 		}
+		if !d.hasCurrentFinal() {
+			return nil, BadAuthRequest("请先合成并保存最新版首集样片")
+		}
 		for _, shot := range d.Shots {
 			if shot.ResourceID == "" {
 				return nil, BadAuthRequest("请先完成首集全部镜头视频")

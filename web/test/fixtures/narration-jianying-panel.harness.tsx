@@ -68,17 +68,17 @@ test("真实面板要求旧版确认，下载复检，并在源版本变化时�
         expect(inspect).toHaveBeenCalledTimes(1);
         expect(host.textContent).toContain("素材时长估算 6.0 秒");
         expect(host.textContent).toContain("部分视频缺少实测时长");
-        expect(button("下载剪映草稿 ZIP").disabled).toBe(true);
+        expect(button("确认并请求下载").disabled).toBe(true);
         await act(async () => (host.querySelectorAll('input[type="checkbox"]')[1] as HTMLInputElement).click());
-        expect(button("下载剪映草稿 ZIP").disabled).toBe(false);
-        await act(async () => button("下载剪映草稿 ZIP").click());
+        expect(button("确认并请求下载").disabled).toBe(false);
+        await act(async () => button("确认并请求下载").click());
         expect(inspect).toHaveBeenCalledTimes(1);
-        expect(download.mock.calls[0][1]).toEqual({ draftRoot: "/Users/editor/Drafts", captions: true, revision: "checked-v1", allowStale: true });
+        expect(download.mock.calls[0][1]).toEqual({ draftRoot: "/Users/editor/Drafts", captions: true, revision: "checked-v1", allowIncomplete: false, allowStale: true });
         expect(download).toHaveBeenCalledTimes(1);
         expect(host.textContent).toContain("关闭此面板不会中断下载");
-        expect(button("下载剪映草稿 ZIP").disabled).toBe(true);
+        expect(button("确认并请求下载").disabled).toBe(true);
         await mount("v2");
-        expect(button("下载剪映草稿 ZIP")).toBeUndefined();
+        expect(button("确认并请求下载")).toBeUndefined();
         expect(button("检查导出内容")).toBeDefined();
         expect(stopObserving).toHaveBeenCalled();
     } finally {
@@ -87,7 +87,7 @@ test("真实面板要求旧版确认，下载复检，并在源版本变化时�
     }
 });
 
-test("文案导出不能采用短剧的跳过缺段选项，连续点击不重复下载", async () => {
+test("文案导出与短剧一样需要确认跳过缺段，连续点击不重复下载", async () => {
     inspect.mockClear();
     download.mockClear();
     inspect.mockResolvedValueOnce({ ...preview, totalSegments: 2, missingSegments: 1, staleSegments: 0 });
@@ -98,19 +98,18 @@ test("文案导出不能采用短剧的跳过缺段选项，连续点击不重�
     try {
         await act(async () => root.render(<NarrationJianyingPanel input={{ episodeId: "strict", renderHash: "v1" }} title="SRT 分集" onClose={() => {}} />));
         await act(async () => button("检查导出内容").click());
-        expect(host.textContent).toContain("不能跳过缺段后压缩字幕时间");
-        expect(host.textContent).not.toContain("确认跳过");
-        expect(button("下载剪映草稿 ZIP").disabled).toBe(true);
-        await act(async () => button("下载剪映草稿 ZIP").click());
+        expect(host.textContent).toContain("确认跳过");
+        expect(button("确认并请求下载").disabled).toBe(true);
+        await act(async () => button("确认并请求下载").click());
         expect(download).not.toHaveBeenCalled();
-        inspect.mockResolvedValueOnce({ ...preview, staleSegments: 0 });
-        await act(async () => button("重新检查").click());
+        await act(async () => (host.querySelectorAll('input[type="checkbox"]')[1] as HTMLInputElement).click());
+        expect(button("确认并请求下载").disabled).toBe(false);
         await act(async () => {
-            button("下载剪映草稿 ZIP").click();
-            button("下载剪映草稿 ZIP").click();
+            button("确认并请求下载").click();
+            button("确认并请求下载").click();
         });
         expect(download).toHaveBeenCalledTimes(1);
-        expect(download.mock.calls[0][1]).not.toHaveProperty("allowIncomplete");
+        expect(download.mock.calls[0][1]).toMatchObject({ allowIncomplete: true, allowStale: false });
     } finally {
         await act(async () => root.unmount());
         host.remove();
@@ -142,10 +141,10 @@ test("切换分集取消旧预检，迟到结果不能成为新分集的下载�
         await mount("second");
         expect(signal.aborted).toBe(true);
         await act(async () => resolve(preview));
-        expect(button("下载剪映草稿 ZIP")).toBeUndefined();
+        expect(button("确认并请求下载")).toBeUndefined();
         await act(async () => button("检查导出内容")!.click());
         expect(inspect.mock.calls[1][0]).toBe("second");
-        expect(button("下载剪映草稿 ZIP")).toBeDefined();
+        expect(button("确认并请求下载")).toBeDefined();
     } finally {
         await act(async () => root.unmount());
         host.remove();

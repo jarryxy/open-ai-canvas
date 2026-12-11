@@ -51,12 +51,14 @@ export type NarrationFrame = { id: string; startMs: number; endMs: number; cueId
 export type NarrationShot = NarrationFrame & { continuity?: "scene_tail" | "restart"; frames?: NarrationFrame[]; referenceAssetIds?: string[]; resourceId?: string; sourceInMs?: number; assetsStale?: boolean };
 export type NarrationVideoTake = { id: string; resourceId: string; source: string; taskId?: string; durationMs: number; contentDurationMs?: number; model?: string; createdAt: string };
 export type NarrationTask = { id: string; episodeId: string; kind: string; revision: number; targetId?: string; taskId: string; applied: boolean; applyError?: string; task?: GenerationTask; billing: NonNullable<GenerationTask["billing"]> | null };
-export type NarrationFinal = { resourceId: string; renderHash: string; savedAt: string };
+export type NarrationFinal = { resourceId: string; renderHash: string; savedAt: string; source?: "timeline" | "storyboard"; durationMs?: number };
+export type NarrationFinalInput = { resourceId: string; renderHash: string; source: "timeline" | "storyboard"; durationMs: number; expectedStateHash: string };
 export type NarrationDetail = {
     videoTakes?: Record<string, NarrationVideoTake[]>;
     assetOperation?: { queued: number; skipped: number; failed: string[] };
     approved?: boolean;
     final?: NarrationFinal;
+    finalHistory?: NarrationFinal[];
     finalStale: boolean;
     renderHash: string;
     mediaReleased?: boolean;
@@ -98,7 +100,7 @@ export const updateNarrationProject = (id: string, input: Pick<NarrationProject,
 export const deleteNarrationProject = (id: string) => http.delete(projectPath(id));
 export const createNarrationEpisode = (id: string, input: { title: string; fileName: string; srt: string; anchorEpisodeId?: string; position?: "before" | "after" }) => http.post<NarrationDetail>(`${projectPath(id)}/episodes`, input);
 export const getNarrationEpisode = (id: string, signal?: AbortSignal) => http.get<NarrationDetail>(episodePath(id), { signal });
-export const saveNarrationFinal = (id: string, input: { resourceId: string; renderHash: string; cut: Record<string, unknown> }, signal?: AbortSignal) => http.post<NarrationDetail>(`${episodePath(id)}/final`, input, { signal });
+export const saveNarrationFinal = (id: string, input: NarrationFinalInput, signal?: AbortSignal) => http.post<NarrationDetail>(`${episodePath(id)}/final`, input, { signal });
 export const updateNarrationEpisode = (id: string, input: { revision: number; expectedStateHash?: string; voiceSamples?: Record<string, string>; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> }) =>
     http.patch<NarrationDetail>(episodePath(id), input);
 export const actNarrationEpisode = (id: string, input: { revision: number; expectedStateHash: string; action: "approve" | "generate-media" | "approve-sample" }) => http.post<NarrationDetail>(`${episodePath(id)}/workflow`, input);

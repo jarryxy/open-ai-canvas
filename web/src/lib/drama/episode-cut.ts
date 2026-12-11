@@ -1,4 +1,15 @@
-export type CutAsset = { id: string; origin: "episode" | "file"; name: string; durationMs: number; contentDurationMs?: number; segmentIndex?: number; posterId?: string };
+export type CutAsset = {
+    id: string;
+    origin: "episode" | "file";
+    name: string;
+    durationMs: number;
+    contentDurationMs?: number;
+    sourceInMs?: number;
+    segmentIndex?: number;
+    segmentId?: string;
+    posterId?: string;
+    extractFrames?: boolean;
+};
 export type CutFraming = { scale: number; panX: number; panY: number };
 export type CutFramingKey = { sourceMs: number; framing: CutFraming };
 export type CutClip = {
@@ -158,7 +169,9 @@ export function initialCutOutMs(durationMs: number, contentDurationMs = 0) {
 }
 
 export function wholeClip(asset: CutAsset, id: string): CutClip {
-    return { id, asset, inMs: 0, outMs: initialCutOutMs(asset.durationMs, asset.contentDurationMs), volume: 1, caption: "" };
+    const inMs = asset.sourceInMs ?? 0;
+    if (inMs < 0 || inMs >= asset.durationMs) throw new Error(`${asset.name}：素材取用起点超出视频范围，请回片场调整`);
+    return { id, asset, inMs, outMs: inMs + initialCutOutMs(asset.durationMs - inMs, asset.contentDurationMs), volume: 1, caption: "" };
 }
 
 export function cutLayout(clips: CutClip[]) {

@@ -1445,7 +1445,7 @@ paths:
     post:
       tags: [narration]
       summary: 文案解说分集审阅与生成操作
-      description: approve 通过本集审阅，generate-media 在手动模式下开始本集媒体生成，approve-sample 确认首集样片。校验内容版本与状态摘要，原子更新流程状态并恢复作品调度，只将目标集加入制作，不增加内容版本。媒体生成遵守审阅、样片与参考图依赖，不重新生成已采用媒体。
+      description: approve 通过本集审阅，generate-media 在手动模式下开始本集媒体生成，approve-sample 确认已保存且未过期的首集样片。校验内容版本与状态摘要，原子更新流程状态并恢复作品调度，只将目标集加入制作，不增加内容版本。媒体生成遵守审阅、样片与参考图依赖，不重新生成已采用媒体。
       requestBody:
         required: true
         content:
@@ -1469,20 +1469,22 @@ paths:
     post:
       tags: [narration]
       summary: 保存文案解说本集成片
-      description: 登记本人已上传、就绪且带时长的 MP4，并原子保存本次合成使用的剪辑设置。renderHash 使用开始合成时分集详情返回的值；输入或作品设置在上传期间变化返回 409。重复保存同一资源和剪辑设置幂等。成片时长须与本集 SRT 相差不超过 100 毫秒；后续输入变化保留成片并通过 finalStale 标识过期。
+      description: 登记本人的就绪 MP4。剪辑版与分镜版均按实际导出视频时长保存，要求分镜已核对且视频齐全。renderHash 和 expectedStateHash 取自合成前的分集详情，冲突返回 409，同一结果可幂等重试。
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [resourceId, renderHash, cut]
+              required: [resourceId, renderHash, source, durationMs, expectedStateHash]
               properties:
                 resourceId: { type: string, minLength: 1 }
                 renderHash: { type: string, minLength: 64, maxLength: 64 }
-                cut: { type: object, additionalProperties: true, description: 本次合成使用的完整剪辑设置 }
+                source: { type: string, enum: [timeline, storyboard], description: 本机自由剪辑版或按原分镜合成版 }
+                durationMs: { type: integer, format: int64, minimum: 1, description: 须与上传的视频资源时长一致 }
+                expectedStateHash: { type: string, minLength: 64, maxLength: 64 }
       responses:
-        "200": { description: 业务信封 data 为更新后的分集详情，包含 final（resourceId、renderHash、savedAt）、renderHash 和 finalStale }
+        "200": { description: 业务信封 data 为更新后的分集详情，包含 final（resourceId、renderHash、savedAt、durationMs 和可选的 source）、可选历史版本 finalHistory、renderHash 和 finalStale }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
@@ -1516,7 +1518,7 @@ paths:
     post:
       tags: [narration]
       summary: 复检并流式下载文案解说剪映草稿
-      description: 后端重建清单并比较 revision，拒绝缺段和未确认的旧视频。视频原件流式写入 ZIP，草稿保留源入点、原声静音和原 SRT 时间。不进行浏览器转码。draftRoot 仅用于草稿素材路径。
+      description: 后端重建清单并比较 revision。至少需要一个可用镜头，跳过缺段和使用旧视频分别确认。原视频流式写入 ZIP，保留取用起点和原声，按实际导出的片段顺序及时长生成可选字幕。draftRoot 仅用于草稿素材路径。
       requestBody:
         required: true
         content:
@@ -1528,6 +1530,7 @@ paths:
                 draftRoot: { type: string, maxLength: 400 }
                 revision: { type: string }
                 captions: { type: string, enum: ["0", "1"] }
+                allowIncomplete: { type: string, enum: ["0", "1"], description: 确认跳过缺段 }
                 allowStale: { type: string, enum: ["0", "1"] }
       responses:
         "200":

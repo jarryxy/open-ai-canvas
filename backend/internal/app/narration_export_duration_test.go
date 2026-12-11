@@ -76,7 +76,7 @@ func TestNarrationJianyingMissingDurationUsesGenerationRecord(t *testing.T) {
 	}
 	state := narrationState(d.Episode)
 	state.Shots[0].EndMs = 5407
-	state.VideoTakes = map[string][]NarrationVideoTake{"shot": {{ResourceID: "shot-video", TaskID: "task", Source: "generated"}}}
+	state.VideoTakes = map[string][]NarrationVideoTake{"shot": {{ResourceID: "shot-video", TaskID: "task", Source: "generated", ContentDurationMs: 5407}}}
 	if err := db.Model(d.Episode).Updates(map[string]any{"duration_ms": 5407, "srt": "1\n00:00:00,000 --> 00:00:05,407\n测试", "state_json": narrationJSON(state)}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestNarrationJianyingMissingDurationUsesGenerationRecord(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err = s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req)
-	if err != nil || !strings.Contains(p.Segments[0].Reason, "5.407") || !strings.Contains(p.Segments[0].Reason, "5.000") || p.Segments[0].DurationEstimated {
+	if err != nil || p.AvailableSegments != 1 || p.DurationMs != 5000 || p.Segments[0].DurationMs != 5000 || p.Segments[0].DurationEstimated {
 		t.Fatalf("actual short: %+v %v", p, err)
 	}
 	if err := db.Table("resources").Where("id = ?", "shot-video").Update("duration_ms", 0).Error; err != nil {

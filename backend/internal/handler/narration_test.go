@@ -94,14 +94,14 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if err := db.Model(&model.NarrationEpisode{}).Where("id = ?", "owned").Updates(map[string]any{"duration_ms": 1000, "state_json": `{"shots":[{"id":"shot","startMs":0,"endMs":1000,"resourceId":"shot-video"}]}`}).Error; err != nil {
+		if err := db.Model(&model.NarrationEpisode{}).Where("id = ?", "owned").Updates(map[string]any{"duration_ms": 1000, "state_json": `{"cut":{"captions":true},"shots":[{"id":"shot","startMs":0,"endMs":1000,"resourceId":"shot-video"}]}`}).Error; err != nil {
 			t.Fatal(err)
 		}
 		detail, err := svc.NarrationEpisode("narration-user", "owned")
 		if err != nil {
 			t.Fatal(err)
 		}
-		body, err := json.Marshal(map[string]any{"resourceId": "saved-final", "renderHash": detail.RenderHash, "cut": map[string]any{"captions": true}})
+		body, err := json.Marshal(map[string]any{"resourceId": "saved-final", "renderHash": detail.RenderHash, "expectedStateHash": detail.StateHash, "source": "storyboard", "durationMs": 1000})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,6 +131,49 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 			}
 			if w.Code != 200 || response.Code != 0 || response.Data.Final == nil || response.Data.Final.ResourceID != "saved-final" || response.Data.FinalStale || response.Data.Final.RenderHash != response.Data.RenderHash {
 				t.Fatalf("%s final round trip: %d %s", method, w.Code, w.Body.String())
+			}
+		}
+		detail, err = svc.NarrationEpisode("narration-user", "owned")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = db.Create(&model.Resource{ID: "timeline", UserID: "narration-user", Kind: "video", Status: model.ResourceStatusReady, MimeType: "video/mp4", DurationMs: 2500}).Error; err != nil {
+			t.Fatal(err)
+		}
+		for _, test := range []struct {
+			state  string
+			status int
+		}{{strings.Repeat("0", 64), 409}, {detail.StateHash, 200}, {detail.StateHash, 200}} {
+			body, err := json.Marshal(map[string]any{"resourceId": "timeline", "source": "timeline", "durationMs": 2500, "renderHash": detail.RenderHash, "expectedStateHash": test.state})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := httptest.NewRequest(http.MethodPost, "/api/narration/episodes/owned/final", strings.NewReader(string(body)))
+			r.Header.Set("Content-Type", "application/json")
+			r.AddCookie(&http.Cookie{Name: service.SessionCookieName, Value: "narration-session.test-token"})
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, r)
+			var response struct {
+				Code   int    `json:"code"`
+				Reason string `json:"reason"`
+				Data   struct {
+					Final *struct {
+						ResourceID string `json:"resourceId"`
+						Source     string `json:"source"`
+						DurationMs int64  `json:"durationMs"`
+					} `json:"final"`
+					Cut map[string]any `json:"cut"`
+				} `json:"data"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != test.status {
+				t.Fatalf("timeline response: %d %s", w.Code, w.Body.String())
+			}
+			if test.status == 409 {
+				if response.Code != 409 || response.Reason != "narration_render_conflict" {
+					t.Fatalf("conflict: %s", w.Body.String())
+				}
+			} else if f := response.Data.Final; response.Code != 0 || f == nil || f.ResourceID != "timeline" || f.Source != "timeline" || f.DurationMs != 2500 || response.Data.Cut["captions"] != true {
+				t.Fatalf("timeline binding: %s", w.Body.String())
 			}
 		}
 	})

@@ -16,11 +16,11 @@ description: 从产品功能快速定位主要代码入口
 两个制作台的作品资产路由共用 `ProjectAssetWorkspace` 与 `AssetEditorDialog`，角色试听、生成和批量选择位于 `components/assets/character-voice.tsx`。音频生成调用在 `services/character-voice.ts`，角色绑定由各自的业务 API 完成。片场视图切换与流水列表头位于 `components/production/board-layout.tsx`。
 
 
-`production/cut-controls.tsx` 提供播放、面板切换、时间线吸附／缩放／刻度、撤销重做按钮和任务进度；`lib/edit-history.ts` 统一最多 50 步的历史快照与分支清理。固定字幕时槽、播放时钟、素材编辑与持久化继续由各业务实现。
+`components/production/episode-cut-editor.tsx` 与 `components/production/cut/` 共用成片播放、空态导入、六面板、多轨编辑、草稿、导出及显式上传。`components/production/media.tsx` 解析播放、下载地址和缩略图。`pages/projects/studio/final-view.tsx` 与 `pages/narration/narration-final-view.tsx` 分别提供分镜素材、样片确认、保存接口和剪映面板。`cut/use-episode-cut.ts` 按账号、业务、作品和分集读取本机草稿，调用 `lib/drama/episode-cut.ts` 生成时间线。两边共用 `services/drama-cut-media.ts` 和 `services/drama-cut-render.ts` 处理素材与合成。
 
-参考图选择共用 `components/assets/reference-image-picker.tsx`，`services/reference-image.ts` 负责读取本机图片、复用服务端资源、上传并拒绝未落到服务端的结果。`hooks/use-cut-thumbnails.ts` 管理可见加载、迟到结果与 object URL 生命周期，剪点和 SRT 时间槽仍由各自组件决定。`services/archive-download.ts` 统一附件表单及错误监听，`lib/jianying-draft.ts` 统一桌面目录校验，`services/jianying-draft-preference.ts` 按各业务传入的键保存账号隔离偏好。`lib/narration/model-choice.ts` 只转换解说保存格式，模型身份和目录匹配复用 `lib/drama/model-choice.ts`。
+参考图选择共用 `components/assets/reference-image-picker.tsx`，`services/reference-image.ts` 负责读取本机图片、复用服务端资源、上传并拒绝未落到服务端的结果。`hooks/use-cut-thumbnails.ts` 管理可见加载、迟到结果与 object URL 生命周期。`services/archive-download.ts` 统一附件表单及错误监听，`lib/jianying-draft.ts` 统一桌面目录校验，`services/jianying-draft-preference.ts` 按各业务传入的键保存账号隔离偏好。`lib/narration/model-choice.ts` 只转换解说保存格式，模型身份和目录匹配复用 `lib/drama/model-choice.ts`。
 
-成片页 `narration-cut.tsx` 协调本集剪辑、用户隔离的本机草稿、服务端保存和导出；`narration-cut-tools.tsx`、`narration-cut-timeline.tsx`、`narration-cut-filmstrip.tsx` 提供属性、固定时间槽和缩略图。`lib/narration/cut-editor.ts` 保证精剪不移动 SRT 与配音，`lib/narration/render.ts` 保留独立合成规则并复用构图、画中画定位和混音函数。`services/narration-cut-export.ts` 复用 Timeline 工程格式，`app/narration_jianying_export.go` 独立处理服务端预检、指纹复检与剪映草稿适配，`handler/narration_export.go` 和 `app/narration_export.go` 输出流式 ZIP，前端 `services/api/narration-jianying.ts` 与 `services/narration-jianying-download.ts` 负责检查请求及浏览器表单下载；`app/narration_cut.go` 统一剪辑时间、资源归属及完整性校验。两种业务的时间轴、状态与接口规则分别维护，公共交互由上述组件承载。
+`components/production/jianying-export-panel.tsx` 统一剪映预检、缺段和旧版确认、下载状态。文案解说经 `services/api/narration-jianying.ts` 与 `services/narration-jianying-download.ts` 发起预检与表单下载。`app/narration_jianying_export.go` 负责归属与版本校验、可用片段选择和字幕映射，调用 `internal/jianying` 生成草稿。`handler/narration_export.go` 和 `app/narration_export.go` 负责流式 ZIP。
 
 片场入口 `narration-studio-view.tsx` 负责生成段卡片与编辑器，`narration-video-controls.tsx` 展示本次模型、实际请求、报价匹配和单段重写；`lib/narration/segments.ts` 保留 SRT 区间完成合并／拆段。`app/narration_studio.go` 复用生成准备并维护视频历史与恢复，`narration.go` 在保存及任务采用时登记版本；画布查询参数 `narrationShot` 定向投送本段。
 
@@ -30,13 +30,13 @@ description: 从产品功能快速定位主要代码入口
 
 页面状态复用公共 `components/layout/workspace-state.tsx`；制作台加载复用 `pages/projects/studio/studio-opening.tsx`，通过 `backTo` 指定返回文案解说列表，短剧默认返回地址保持 `/projects`。
 
-总览进度单元格与队列外壳位于 `components/tasks/production-progress-cell.tsx`、`collapsible-queue.tsx`，由短剧与文案解说共同使用。`lib/narration/progress.ts` 统一当前版本最新任务、分集／工序状态及轮询条件；过期视频保留资源，但不计入就绪数量，总览引导回片场更新，`pages/narration/use-narration-episodes.ts` 共用分集查询缓存；`narration-queue.tsx` 在作品层挂载，跨工序保留展开与筛选状态。SRT 时间码、原文定位和成片剪辑仍由文案解说模块维护。
+总览进度单元格与队列外壳位于 `components/tasks/production-progress-cell.tsx`、`collapsible-queue.tsx`，由短剧与文案解说共同使用。`lib/narration/progress.ts` 统一当前版本最新任务、分集／工序状态及轮询条件；过期视频保留资源，但不计入就绪数量，总览引导回片场更新，`pages/narration/use-narration-episodes.ts` 共用分集查询缓存；`narration-queue.tsx` 在作品层挂载，跨工序保留展开与筛选状态。SRT 时间码与原文定位仍由文案解说模块维护。
 
 `components/tasks/production-queue.tsx`、`production-task-status.tsx` 和 `lib/production-queue.ts` 统一两种制作台的队列统计、筛选、任务行、状态及时间展示。文案解说在 `lib/narration/queue.ts` 合并未派发作业和生成任务，独立计算实收／冻结额；`pages/narration/narration-queue-detail.tsx` 展示请求详情并定位分集，数据继续使用独立文案解说 API。
 
-`components/tasks/production-run-trace.tsx` 与 `production-overview-panels.tsx` 承载两种制作台共用的轨迹、参数、待处理和助手面板。`lib/narration/overview.ts` 从真实分集和待处理信息推导轨迹与下一步。`app/narration_final.go` 与 `repository/narration_final.go` 保存成片及合成输入摘要，复用短剧的成片资源校验与公共上传流程；`narration-cut.tsx` 负责上传重试、登记、刷新回显及过期提示。
+`components/tasks/production-run-trace.tsx` 与 `production-overview-panels.tsx` 承载两种制作台共用的轨迹、参数、待处理和助手面板。`lib/narration/overview.ts` 从真实分集和待处理信息推导轨迹与下一步。`app/narration_final.go` 与 `repository/narration_final.go` 保存成片及合成输入摘要，复用成片资源校验与公共上传流程。保存时核对分集状态摘要和实际视频时长，替换后保留历史成片。
 
-`app/narration_storyboard.go` 负责结构化分镜规则校验、提示词和模型时长选择；`narration.go` 保存分镜任务规则快照并在采用时检查。`pages/narration/narration-storyboard-rules.tsx` 直接复用短剧 `storyboard-rules.tsx` 的滑杆和分段控件、`drama-sbrules` 样式。`lib/narration/transitions.ts` 统一生成预览遮罩和浏览器 FFmpeg 转场滤镜参数，分别接入 `narration-cut-preview.tsx` 与 `lib/narration/render.ts`。
+`app/narration_storyboard.go` 负责结构化分镜规则校验、提示词和模型时长选择；`narration.go` 保存分镜任务规则快照并在采用时检查。`pages/narration/narration-storyboard-rules.tsx` 直接复用短剧 `storyboard-rules.tsx` 的滑杆和分段控件、`drama-sbrules` 样式。
 
 `narration_workflow.go` 定义流程参数校验、独立的审阅与媒体生成判断、场景衔接依赖、视频能力与参考图数量处理；`narration_actions.go` 校验分集审阅、手动生成及首集样片动作，`repository/narration_controls.go` 原子更新状态并恢复调度，不递增内容版本。调度器自动采用合格结果并执行首集和逐集门禁。`narration-workflow-settings.tsx` 提供设置卡片，`lib/narration/workflow.ts` 派生阶段操作，分集页提示栏按阶段显示审阅、生成或样片确认。
 
@@ -47,7 +47,7 @@ description: 从产品功能快速定位主要代码入口
 
 - `web/src/pages/narration/` 提供独立作品和按集制作页面；`web/src/services/api/narration.ts` 定义业务 API，`web/src/lib/narration/` 负责独立剪辑时间轴和浏览器媒体导出。
 - `narration-episode-rail.tsx` 管理分集搜索与真实进度筛选，`narration-copy-view.tsx` 管理分场分镜、行内编辑入口与 SRT 双栏定位；数据写入与生成任务仍由文案页面 `index.tsx` 协调。
-- `narration-assets.tsx` 和 `narration-studio-view.tsx` 分别提供独立资产工作区、分镜网格与检查器；`narration-cut.tsx` 和 `narration-cut-preview.tsx` 提供成片编辑与同步预览。制作流程与业务 API 独立；设置复用短剧的文字步骤、参考图方案与分镜规则控件及样式。
+- `narration-assets.tsx` 和 `narration-studio-view.tsx` 分别提供独立资产工作区、分镜网格与检查器；`narration-final-view.tsx` 将镜头、视频版本和成片记录交给共用剪辑台。制作流程与业务 API 独立；设置复用短剧的文字步骤、参考图方案与分镜规则控件及样式。
 - `backend/internal/narration/` 负责 SRT 解析、时间范围和分镜合同；`internal/app/narration*.go` 接入公共模型任务、资源与权限；`internal/handler/narration*.go` 注册独立 HTTP 接口。
 - `internal/model/models_narration.go` 和 `internal/repository/narration.go` 保存独立作品、集、历史版本和任务关联。不依赖短剧业务模型、页面或提示词。
 

@@ -28,9 +28,7 @@ type Props<T extends JianyingExportPreview> = {
     segmentLabel: string;
     subtitleFile: string;
     downloadLabel: string;
-    permitIncomplete?: boolean;
     renderSegment: (segment: T["segments"][number]) => ReactNode;
-    previewNote?: (preview: T) => ReactNode;
     readRoot: () => string;
     saveRoot: (root: string) => void;
     onInspect: (options: JianyingExportOptions, signal: AbortSignal) => Promise<T>;
@@ -38,23 +36,7 @@ type Props<T extends JianyingExportPreview> = {
     onClose: () => void;
 };
 
-export function JianyingExportPanel<T extends JianyingExportPreview>({
-    sourceKey,
-    title,
-    description,
-    captionsLabel,
-    segmentLabel,
-    subtitleFile,
-    downloadLabel,
-    permitIncomplete = false,
-    renderSegment,
-    previewNote,
-    readRoot,
-    saveRoot,
-    onInspect,
-    onDownload,
-    onClose,
-}: Props<T>) {
+export function JianyingExportPanel<T extends JianyingExportPreview>({ sourceKey, title, description, captionsLabel, segmentLabel, subtitleFile, downloadLabel, renderSegment, readRoot, saveRoot, onInspect, onDownload, onClose }: Props<T>) {
     const [root, setRoot] = useState(() => readRoot() || defaultJianyingDraftRoot());
     const [captions, setCaptions] = useState(true);
     const [checked, setChecked] = useState<{ value: T; key: string; session: UserSessionSnapshot }>();
@@ -118,7 +100,7 @@ export function JianyingExportPanel<T extends JianyingExportPreview>({
             }
         }
     };
-    const canDownload = Boolean(preview?.availableSegments && (!preview.missingSegments || (permitIncomplete && allowIncomplete)) && (!preview.staleSegments || allowStale));
+    const canDownload = Boolean(preview?.availableSegments && (!preview.missingSegments || allowIncomplete) && (!preview.staleSegments || allowStale));
     const submit = () => {
         if (problem || !preview || !checked || !canDownload || submitted.current || request.current) return;
         submitted.current = true;
@@ -134,7 +116,7 @@ export function JianyingExportPanel<T extends JianyingExportPreview>({
             saveRoot(preview.draftRoot);
             setRequested(true);
             setError("");
-            download.current = onDownload({ draftRoot: preview.draftRoot, captions, revision: preview.revision, allowIncomplete: permitIncomplete && allowIncomplete, allowStale }, fail);
+            download.current = onDownload({ draftRoot: preview.draftRoot, captions, revision: preview.revision, allowIncomplete, allowStale }, fail);
         } catch (cause) {
             fail(cause instanceof Error ? cause.message : "浏览器没有提交下载，请重新检查后重试");
         }
@@ -209,7 +191,6 @@ export function JianyingExportPanel<T extends JianyingExportPreview>({
                             可导出 {preview.availableSegments} / {preview.totalSegments} 段 · {(preview.durationMs / 1000).toFixed(1)} 秒 · 媒体约 {formatBytes(preview.mediaBytes)}
                         </strong>
                         {!preview.availableSegments ? <p className="drama-transfer-problem">没有可导出的视频，请先生成或修复下列素材后重新检查。</p> : null}
-                        {previewNote?.(preview)}
                         {preview.warnings.length ? (
                             <ul>
                                 {preview.warnings.map((warning) => (
@@ -228,7 +209,7 @@ export function JianyingExportPanel<T extends JianyingExportPreview>({
                             </ul>
                         </details>
                         <div className="drama-transfer-options">
-                            {preview.missingSegments > 0 && permitIncomplete ? (
+                            {preview.missingSegments > 0 ? (
                                 <Checkbox checked={allowIncomplete} disabled={requested} onChange={(event) => setAllowIncomplete(event.target.checked)}>
                                     确认跳过 {preview.missingSegments} 个不可用{segmentLabel}，仅导出当前可用片段
                                 </Checkbox>

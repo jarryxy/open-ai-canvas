@@ -370,7 +370,7 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 				out.Inbox = append(out.Inbox, item)
 				out.Counts.AwaitingReview++
 			}
-			if finished && p.Settings.ReviewMode == "sample" && len(episodes) > 0 && e.ID == episodes[0].ID && !d.SampleApproved {
+			if ready && finished && d.hasCurrentFinal() && p.Settings.ReviewMode == "sample" && e.ID == episodes[0].ID && !d.SampleApproved {
 				item := base
 				item.ID = "sample-review:" + e.ID
 				item.Kind = "review"

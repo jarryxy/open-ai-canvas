@@ -1,11 +1,13 @@
-import { memo, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, type CSSProperties } from "react";
 import { Input, InputNumber, Select } from "antd";
 import { AlertTriangle } from "lucide-react";
+import { formatDuration } from "@/lib/drama/drama-format";
 
-import { CachedResourceImage } from "@/components/cached-resource-image";
 import type { DramaSoundMode } from "@/services/api/drama";
-import { getResourceAccess, resolveResourceAccessURL, resourceFileUrl, type ResourceAccessVariant } from "@/services/api/resources";
 import type { DramaEpisodeRow, DramaEpisodeStage, DramaMediaMode, DramaMediaStatus, DramaNovelDialogueMode, DramaSourceFormat, DramaVideoContinuity } from "@/services/api/drama";
+
+export { downloadResource, formatClock, MediaThumb, resourceUrl, useResourceMediaUrl } from "@/components/production/media";
+export { formatDuration };
 
 export const PIPELINE_STEPS: Array<{ key: Exclude<DramaEpisodeStage, "queued" | "review" | "done">; label: string }> = [
     { key: "script", label: "剧本" },
@@ -213,17 +215,6 @@ export function StagePips({ episode, size = "sm" }: { episode: DramaEpisodeRow; 
     );
 }
 
-export function formatDuration(ms: number) {
-    const seconds = Math.max(0, Math.round(ms / 1000));
-    const minutes = Math.floor(seconds / 60);
-    return minutes ? `${minutes}分${String(seconds % 60).padStart(2, "0")}秒` : `${seconds}秒`;
-}
-
-export function formatClock(ms: number) {
-    const seconds = Math.max(0, ms / 1000);
-    return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
-}
-
 export function formatCount(value: number) {
     if (value >= 10_000) return `${(value / 10_000).toFixed(value >= 100_000 ? 0 : 1)}万`;
     return value.toLocaleString("zh-CN");
@@ -232,43 +223,6 @@ export function formatCount(value: number) {
 export function aspectRatioValue(aspect: string) {
     const [width, height] = aspect.split(":").map(Number);
     return width && height ? `${width} / ${height}` : "9 / 16";
-}
-
-export function resourceUrl(id?: string) {
-    return id ? resourceFileUrl(id) : "";
-}
-
-/** 加载失败后的自动重试间隔：访问地址过期、缩略图尚未生成或解码排队超时多是暂时的。 */
-const THUMB_RETRY_DELAYS_MS = [1500, 5000];
-
-/**
- * 资源缩略图。加载失败会自动重试两次，之后显示 failed（缺省为 fallback）；
- * loading 是加载中的占位（缺省为 fallback）。
- */
-export function MediaThumb({ resourceId, alt, className, fallback, loading, failed }: { resourceId?: string; alt: string; className?: string; fallback?: ReactNode; loading?: ReactNode; failed?: ReactNode }) {
-    const [retry, setRetry] = useState({ resourceId, attempt: 0 });
-    const attempt = retry.resourceId === resourceId ? retry.attempt : 0;
-    if (!resourceId) return <>{fallback ?? null}</>;
-    const pending = loading ?? fallback ?? null;
-    const delay = THUMB_RETRY_DELAYS_MS[attempt];
-    const failure =
-        delay === undefined ? (
-            (failed ?? fallback ?? null)
-        ) : (
-            <ThumbRetry delayMs={delay} onRetry={() => setRetry({ resourceId, attempt: attempt + 1 })}>
-                {pending}
-            </ThumbRetry>
-        );
-    return <CachedResourceImage key={`${resourceId}:${attempt}`} storageKey={`resource:${resourceId}`} alt={alt} className={className} variant="thumbnail" fallback={failure} loadingFallback={pending} draggable={false} />;
-}
-
-function ThumbRetry({ delayMs, onRetry, children }: { delayMs: number; onRetry: () => void; children: ReactNode }) {
-    const [handler] = useState(() => onRetry);
-    useEffect(() => {
-        const timer = window.setTimeout(handler, delayMs);
-        return () => window.clearTimeout(timer);
-    }, [delayMs, handler]);
-    return <>{children}</>;
 }
 
 export function mediaBusy(status: DramaMediaStatus) {
@@ -287,39 +241,6 @@ export function parseList(raw: string | undefined): string[] {
 /** 把 SRT 转成浏览器 <track> 需要的 WebVTT。 */
 export function srtToVtt(srt: string) {
     return `WEBVTT\n\n${srt.replace(/\r/g, "").replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2")}`;
-}
-
-/** 解析资源的授权播放地址；视频优先使用浏览器兼容的播放副本。 */
-export function useResourceMediaUrl(resourceId: string | undefined, variant: ResourceAccessVariant = "original") {
-    const [url, setUrl] = useState("");
-    useEffect(() => {
-        setUrl("");
-        if (!resourceId) return;
-        let active = true;
-        void getResourceAccess(`resource:${resourceId}`, "display", variant)
-            .catch(() => getResourceAccess(`resource:${resourceId}`, "display", "original"))
-            .then((access) => {
-                if (active) setUrl(resolveResourceAccessURL(access.url));
-            })
-            .catch(() => {
-                if (active) setUrl(resourceUrl(resourceId));
-            });
-        return () => {
-            active = false;
-        };
-    }, [resourceId, variant]);
-    return url;
-}
-
-export async function downloadResource(resourceId: string, fileName: string) {
-    const access = await getResourceAccess(`resource:${resourceId}`, "download", "original", fileName);
-    const anchor = document.createElement("a");
-    anchor.href = resolveResourceAccessURL(access.url);
-    anchor.download = fileName;
-    anchor.rel = "noopener";
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
 }
 
 export function downloadText(content: string, fileName: string, mime = "text/plain") {

@@ -7,19 +7,17 @@ import { narrationNeedsPolling, narrationEpisodeProgress, narrationStageProgress
 import { narrationAssetEditingBlocked } from "@/lib/narration/asset-status";
 import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
 import { NarrationCueEditor } from "./narration-cue-editor";
-import { useEffect, useRef, useState, type ChangeEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { App, Button, Input, InputNumber, Popconfirm, Select, Upload as AntUpload } from "antd";
-import { ArrowLeft, Clapperboard, Film, LayoutDashboard, Pencil, ScrollText, Brush, Upload, UsersRound } from "lucide-react";
+import { ArrowLeft, CheckCheck, Clapperboard, Film, LayoutDashboard, Pencil, ScrollText, Brush, Upload, UsersRound } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { narrationWorkflow } from "@/lib/narration/workflow";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useUserStore } from "@/stores/use-user-store";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
-import { resourceFileUrl, uploadResourceFile } from "@/services/api/resources";
+import { uploadResourceFile } from "@/services/api/resources";
 import * as api from "@/services/api/narration";
-import NarrationCut from "./narration-cut";
-import type { NarrationCutSettings } from "@/lib/narration/cut";
 import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
@@ -42,6 +40,8 @@ import { narrationChoiceKey, narrationModelOptions } from "@/lib/narration/model
 import "../projects/drama.css";
 import "./narration.css";
 import "./narration-workbench.css";
+
+const NarrationFinalView = lazy(() => import("./narration-final-view"));
 
 function download(blob: Blob, name: string) {
     const url = URL.createObjectURL(blob);
@@ -573,6 +573,13 @@ function Episode({
             void message.error(error instanceof Error ? error.message : "操作失败，请重试");
             throw error;
         });
+    const sampleApproval = workflow.sample && (
+        <Popconfirm title="确认样片，继续后续集？" description="会恢复制作，后续任务按生成节奏继续并按实际用量计费。" onConfirm={() => act("approve-sample")}>
+            <Button icon={<CheckCheck />} disabled={busy}>
+                确认样片，继续全剧
+            </Button>
+        </Popconfirm>
+    );
     const planningControls = (
         <>
             {modelSelect("text")}
@@ -731,18 +738,10 @@ function Episode({
                     </Popconfirm>
                 </div>
             )}
-            {workflow.sample && (
+            {workflow.sample && tab !== "成片" && (
                 <div className="narration-notice narration-workflow-notice" role="status">
                     <span>首集样片待确认，确认后继续后续集。</span>
-                    {tab === "成片" ? (
-                        <Popconfirm title="确认样片，继续后续集？" description="会恢复制作，后续任务按生成节奏继续并按实际用量计费。" onConfirm={() => act("approve-sample")}>
-                            <Button type="primary" disabled={busy}>
-                                确认样片，继续后续集
-                            </Button>
-                        </Popconfirm>
-                    ) : (
-                        <Button onClick={() => setTab("成片")}>观看样片</Button>
-                    )}
+                    <Button onClick={() => setTab("成片")}>观看样片</Button>
                 </div>
             )}
             {data.needsReview && (
@@ -837,52 +836,24 @@ function Episode({
                     }
                 />
             )}
-            {tab === "成片" && !data.shots.length && <WorkspaceState icon="projects" title="本集还没有可剪的视频" description="先在片场完成分镜和视频制作，再进入成片工作区。" action={<Button onClick={() => setTab("片场")}>去片场</Button>} />}
-            {tab === "成片" && data.shots.length > 0 && (
-                <NarrationCut
-                    renderHash={data.renderHash}
-                    railCollapsed={railCollapsed}
-                    onToggleRail={onToggleRail}
-                    episodeNumber={episodeNumber}
-                    savedFinal={data.final}
-                    finalStale={data.finalStale}
-                    onPublish={async (resourceId, renderHash, cut, signal) => {
-                        const saved = await api.saveNarrationFinal(id, { resourceId, renderHash, cut }, signal);
-                        queryClient.setQueryData(["narration", userId, "episode", id], saved);
-                        void queryClient.invalidateQueries({ queryKey: ["narration", userId, "project", project.id] });
-                    }}
-                    storyboard={project.settings.storyboard}
-                    needsReview={data.needsReview}
-                    title={data.episode.title}
-                    onOpenStudio={() => setTab("片场")}
-                    onOpenCopy={() => setTab("文案")}
-                    onOpenShot={(shotId) => navigate(`/narration/${project.id}/episodes/${id}?stage=studio&shot=${encodeURIComponent(shotId)}`)}
-                    episodeId={id}
-                    revision={data.episode.revision}
-                    durationMs={data.episode.durationMs}
-                    aspectRatio={project.aspectRatio}
-                    initialCut={data.cut as NarrationCutSettings}
-                    onSave={async (cut) => {
-                        await save({ revision: data.episode.revision, cut });
-                        await query.refetch();
-                    }}
-                    clips={data.shots.map((shot, index) => ({
-                        id: shot.id,
-                        resourceId: shot.resourceId,
-                        sourceInMs: shot.sourceInMs,
-                        stale: shot.assetsStale,
-                        sourceDurationMs: data.videoTakes?.[shot.id]?.find((take) => take.resourceId === shot.resourceId)?.durationMs,
-                        url: shot.resourceId ? resourceFileUrl(shot.resourceId) : "",
-                        startMs: shot.startMs,
-                        endMs: shot.endMs,
-                        title: `镜头 ${index + 1}`,
-                        sceneId: (() => {
-                            const scenes = data.assets.filter((asset) => asset.kind === "scene" && shot.assetIds.includes(asset.id));
-                            return scenes.length === 1 ? scenes[0].id : undefined;
-                        })(),
-                    }))}
-                    subtitles={data.cues}
-                />
+            {tab === "成片" && (
+                <Suspense fallback={<WorkspaceLoadingState label="正在打开成片工作区" />}>
+                    <NarrationFinalView
+                        project={project}
+                        detail={data}
+                        episodeNumber={episodeNumber}
+                        railCollapsed={railCollapsed}
+                        onToggleRail={onToggleRail}
+                        sampleReview={sampleApproval}
+                        onPublish={async (input, signal) => {
+                            const saved = await api.saveNarrationFinal(id, input, signal);
+                            queryClient.setQueryData(["narration", userId, "episode", id], saved);
+                            void queryClient.invalidateQueries({ queryKey: ["narration", userId, "project", project.id] });
+                        }}
+                        onOpenStudio={() => setTab("片场")}
+                        onOpenShot={(shotId) => navigate(`/narration/${project.id}/episodes/${id}?stage=studio&shot=${encodeURIComponent(shotId)}`)}
+                    />
+                </Suspense>
             )}
             <AppModal
                 title="修改集名称"

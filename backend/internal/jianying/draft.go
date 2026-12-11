@@ -27,6 +27,7 @@ type Clip struct {
 	// FileName 是 materials 目录内的文件名。
 	FileName         string
 	Name             string
+	SourceInUs       int64
 	SourceDurationUs int64
 	DurationUs       int64
 	Width            int
@@ -266,7 +267,7 @@ func Build(d Draft) ([]byte, []byte, error) {
 	var cursor int64
 	fileNames := map[string]bool{}
 	for _, clip := range d.Clips {
-		if clip.DurationUs <= 0 || clip.DurationUs > clip.SourceDurationUs || clip.FileName == "" || SafeName(clip.FileName, "", 160) != clip.FileName || clip.DurationUs > math.MaxInt64-cursor {
+		if clip.DurationUs <= 0 || clip.SourceInUs < 0 || clip.SourceInUs >= clip.SourceDurationUs || clip.DurationUs > clip.SourceDurationUs-clip.SourceInUs || clip.FileName == "" || SafeName(clip.FileName, "", 160) != clip.FileName || clip.DurationUs > math.MaxInt64-cursor {
 			return nil, nil, fmt.Errorf("视频片段 %q 的时长或文件名无效", clip.Name)
 		}
 		if fileNames[strings.ToLower(clip.FileName)] {
@@ -288,7 +289,7 @@ func Build(d Draft) ([]byte, []byte, error) {
 		speed := speedMaterial()
 		speeds = append(speeds, speed)
 		segment := baseSegment(materialID, cursor, clip.DurationUs, 0, []string{speed["id"].(string)}, clipSettings(0))
-		segment["source_timerange"] = timerange(0, clip.DurationUs)
+		segment["source_timerange"] = timerange(clip.SourceInUs, clip.DurationUs)
 		segment["hdr_settings"] = map[string]any{"intensity": 1.0, "mode": 1, "nits": 1000}
 		videoSegments = append(videoSegments, segment)
 		cursor += clip.DurationUs

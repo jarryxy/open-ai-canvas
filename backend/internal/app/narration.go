@@ -34,6 +34,7 @@ type NarrationState struct {
 	VideoTakes     map[string][]NarrationVideoTake `json:"videoTakes,omitempty"`
 	Approved       bool                            `json:"approved"`
 	Final          *NarrationFinal                 `json:"final,omitempty"`
+	FinalHistory   []NarrationFinal                `json:"finalHistory,omitempty"`
 	MediaReleased  bool                            `json:"mediaReleased"`
 	SampleApproved bool                            `json:"sampleApproved"`
 	AssetsPrepared bool                            `json:"assetsPrepared"`

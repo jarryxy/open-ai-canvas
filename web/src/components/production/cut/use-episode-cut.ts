@@ -3,32 +3,41 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { applyCutEdit, wholeClip, type CutAsset, type CutEdit, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { probeMediaUrlDurationMs } from "@/lib/media-metadata";
 import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
-import type { DramaEpisodeDetail } from "@/services/api/drama";
 import { cutAssetUrl, readCutDraft, writeCutDraft } from "@/services/drama-cut-media";
+
+export type CutSegment = {
+    id: string;
+    index: number;
+    title: string;
+    still?: string;
+    shotCount: number;
+    stale?: boolean;
+    asset?: CutAsset;
+};
+export type CutEpisode = {
+    id: string;
+    number: number;
+    title: string;
+    synopsis?: string;
+    revision: number | string;
+    finalResourceId?: string;
+    finalDurationMs?: number;
+    finalStale?: boolean;
+    segments: CutSegment[];
+    shotCount: number;
+    draftScope: string[];
+};
 
 type History = EditHistory<EpisodeCut>;
 type SourceMetadata = { durationMs: number } | { error: string };
 const reasonText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
-export function useEpisodeCut(projectId: string, detail: DramaEpisodeDetail, mode: "original" | "cut" | "segments", showAssets: boolean) {
+export function useEpisodeCut(episode: CutEpisode, mode: "original" | "cut" | "segments", showAssets: boolean) {
     const [session] = useState(() => captureUserSession(true));
-    const { episode, segments } = detail;
-    const key = JSON.stringify([session.scope, projectId, episode.id]);
-    const sources = useMemo(() => segments.filter((item) => item.videoResourceId && (item.videoStatus === "ready" || item.videoStatus === "stale")).sort((left, right) => left.index - right.index), [segments]);
-    const segmentAssets = useMemo<CutAsset[]>(
-        () =>
-            sources.map((source) => ({
-                id: source.videoResourceId!,
-                origin: "episode",
-                name: `第 ${source.index + 1} 段 · ${source.title}`,
-                segmentIndex: source.index,
-                posterId: source.tailFrameResourceId,
-                durationMs: source.videoDurationMs || 0,
-                contentDurationMs: source.videoContentDurationMs,
-            })),
-        [sources],
-    );
-    const finalDuration = detail.finalDurationMs || (episode.stage === "done" && !episode.finalStale ? episode.durationMs : 0);
+    const key = JSON.stringify([session.scope, ...episode.draftScope, episode.id]);
+    const sources = useMemo(() => episode.segments.filter((item) => item.asset).sort((left, right) => left.index - right.index), [episode.segments]);
+    const segmentAssets = useMemo(() => sources.map((source) => source.asset!), [sources]);
+    const finalDuration = episode.finalDurationMs || 0;
     const final = useMemo<CutAsset | undefined>(
         () => (episode.finalResourceId ? { id: episode.finalResourceId, origin: "episode", name: `第 ${episode.number} 集成片`, durationMs: finalDuration } : undefined),
         [episode.finalResourceId, episode.number, finalDuration],
@@ -105,16 +114,24 @@ export function useEpisodeCut(projectId: string, detail: DramaEpisodeDetail, mod
         let measuring = false;
         for (const asset of candidates) {
             const result = metadata.get(asset.id);
-            if (asset.durationMs > 0) assets.push(asset);
-            else if (!result) measuring = true;
-            else if ("error" in result) sourceErrors.push(`${asset.name}：${result.error}`);
-            else assets.push({ ...asset, durationMs: result.durationMs });
+            const durationMs = asset.durationMs || (result && "durationMs" in result ? result.durationMs : 0);
+            if (!durationMs) {
+                if (result && "error" in result) sourceErrors.push(`${asset.name}：${result.error}`);
+                else measuring = true;
+                continue;
+            }
+            if ((asset.sourceInMs ?? 0) < 0 || (asset.sourceInMs ?? 0) >= durationMs) {
+                sourceErrors.push(`${asset.name}：素材取用起点超出视频范围，请回片场调整`);
+                continue;
+            }
+            assets.push({ ...asset, durationMs });
         }
         return { assets, sourceErrors, measuring };
     }, [metadata, candidates]);
     const original = useMemo<EpisodeCut>(() => {
         if (seedFinal) return cutFromAssets(assets.filter((asset) => asset.segmentIndex === undefined));
-        return cutFromAssets(measuring || sourceErrors.length ? [] : assets.filter((asset) => asset.segmentIndex !== undefined));
+        const available = measuring || sourceErrors.length ? [] : assets.filter((asset) => asset.segmentIndex !== undefined);
+        return cutFromAssets(available);
     }, [assets, seedFinal, sourceErrors, measuring]);
     const cut = history?.present ?? original;
     function commit(next: History) {

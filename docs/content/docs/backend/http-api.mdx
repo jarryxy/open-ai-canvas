@@ -7,6 +7,8 @@ description: 信封、错误码与 OpenAPI
 
 ## 文案解说
 
+- 分集详情的 `mentionNames` 按生成段 ID 返回名称到资产 ID 的映射，空值表示名称有歧义。普通正文匹配当前参考资产中至少两个字符的名称或别名，优先匹配长名称。手动选择可插入 `@[名称]`，服务端保存时绑定资产 ID。视频准备与任务提交均按尾帧和模型上限处理后的实发顺序补充图号，未发送图片时保留名称。旧稿中直接填写的图号仍需核对顺序。
+
 - 分集详情中的 `shots` 表示生成段，`frames` 表示按绝对毫秒排列的实际镜头。每镜的 `movement` 描述单镜运动，段级 `videoPrompt` 保存完整正文。`sceneIds` 表示场景归属，`assetIds` 表示出镜资产，`referenceAssetIds` 单独控制发图顺序。服务端保存时从实际镜头重新计算段级摘要和字幕交集。
 - 返回的 `promptStatus` 区分 `missing/ready/review`，`videoStatus` 区分 `missing/ready/review/stale`。客户端不能通过普通分集 PATCH 自行修改核对状态。
 - `POST /api/narration/episodes/:episodeId/review` 提交 `revision`、`expectedStateHash`、`targetId` 及 `action`。用 `confirm-prompt` 确认现有正文，用 `confirm-video` 继续采用当前视频，两项分别操作。`restore-prompt` 恢复上一版正文并重新判断与分镜的关系。成功返回当前分集详情，全程无生成任务。

@@ -85,13 +85,15 @@ func TestNarrationSceneOnlyLocationReference(t *testing.T) {
 		state.Assets = append(state.Assets, narration.Asset{ID: id, Name: id, Kind: kind, ResourceID: id})
 	}
 	p.Settings.ReferenceLimit = 2
+	state.Shots[0].VideoPrompt = "actor 的手部特写，背景为 @[room]。"
 	for _, tc := range []struct {
 		manual []string
 		want   string
+		body   string
 	}{
-		{nil, "actor,room"},
-		{[]string{"cup", "actor", "room"}, "cup,actor"},
-		{[]string{}, ""},
+		{nil, "actor,room", "actor（参考图1） 的手部特写，背景为 room（参考图2）。"},
+		{[]string{"cup", "actor", "room"}, "cup,actor", "actor（参考图2） 的手部特写，背景为 room。"},
+		{[]string{}, "", "actor 的手部特写，背景为 room。"},
 	} {
 		if tc.manual != nil {
 			state.Shots[0].ReferenceAssetIDs = &tc.manual
@@ -100,7 +102,7 @@ func TestNarrationSceneOnlyLocationReference(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Join(narrationReferenceIDs(got.References), ",") != tc.want || strings.Contains(got.Prompt, "参考图2：room（参考环境") != (tc.manual == nil) {
+		if strings.Join(narrationReferenceIDs(got.References), ",") != tc.want || strings.Contains(got.Prompt, "参考图2：room（参考环境") != (tc.manual == nil) || !strings.HasSuffix(got.Prompt, "\n\n"+tc.body) {
 			t.Fatalf("want %q, got %+v %s", tc.want, got.References, got.Prompt)
 		}
 	}

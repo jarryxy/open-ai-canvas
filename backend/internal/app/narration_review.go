@@ -46,6 +46,9 @@ func narrationVideoIntent(s narration.Shot, assets []narration.Asset) string {
 		a := pool[id]
 		refs = append(refs, ref{id, a.ResourceID, a.Name, a.LookName, a.Description})
 	}
+	if len(s.PromptBindings) > 0 {
+		return narrationDigest(s.VideoPrompt, s.EndMs-s.StartMs, narrationCutSeconds(s), s.Continuity, refs, s.PromptBindings)
+	}
 	return narrationDigest(s.VideoPrompt, s.EndMs-s.StartMs, narrationCutSeconds(s), s.Continuity, refs)
 }
 
@@ -177,6 +180,7 @@ func refreshNarrationVideoReview(s *narration.Shot, assets []narration.Asset, cu
 }
 
 func copyNarrationReview(dst *narration.Shot, src narration.Shot) {
+	dst.PromptBindings, dst.PreviousBindings = src.PromptBindings, src.PreviousBindings
 	dst.PromptStatus, dst.PromptSource, dst.PromptSourceHash = src.PromptStatus, src.PromptSource, src.PromptSourceHash
 	dst.PreviousPrompt, dst.PreviousPromptSource, dst.PreviousPromptHash = src.PreviousPrompt, src.PreviousPromptSource, src.PreviousPromptHash
 	dst.PromptReferenceHash, dst.PreviousReferenceHash = src.PromptReferenceHash, src.PreviousReferenceHash
@@ -185,6 +189,7 @@ func copyNarrationReview(dst *narration.Shot, src narration.Shot) {
 }
 func acceptNarrationBody(next *narration.Shot, old narration.Shot, source, basis string) {
 	if next.VideoPrompt != old.VideoPrompt && old.VideoPrompt != "" {
+		next.PreviousBindings = old.PromptBindings
 		next.PreviousReferenceHash = old.PromptReferenceHash
 		next.PreviousPrompt, next.PreviousPromptSource, next.PreviousPromptHash = old.VideoPrompt, old.PromptSource, old.PromptSourceHash
 	}
@@ -212,6 +217,7 @@ func normalizeNarrationEdit(before NarrationState, state *NarrationState, cues [
 			}
 		}
 		if next.VideoPrompt != old.VideoPrompt || req.Rewrite != nil && req.Rewrite.TargetID == next.ID {
+			bindNarrationMentions(next, state.Assets)
 			if req.Rewrite != nil && req.Rewrite.TargetID == next.ID && savedRewriteReferences != "" {
 				next.PromptReferenceHash = savedRewriteReferences
 			} else {
@@ -345,6 +351,7 @@ func (s *Service) ReviewNarrationShot(user, id string, req NarrationReviewReques
 			}
 			shot.PromptReferenceHash, shot.PreviousReferenceHash = shot.PreviousReferenceHash, shot.PromptReferenceHash
 			shot.VideoPrompt, shot.PreviousPrompt = shot.PreviousPrompt, shot.VideoPrompt
+			shot.PromptBindings, shot.PreviousBindings = shot.PreviousBindings, shot.PromptBindings
 			shot.PromptSource, shot.PreviousPromptSource = shot.PreviousPromptSource, shot.PromptSource
 			shot.PromptSourceHash, shot.PreviousPromptHash = shot.PreviousPromptHash, shot.PromptSourceHash
 			state.Approved, state.MediaReleased, state.SampleApproved = false, false, false

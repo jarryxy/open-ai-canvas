@@ -54,6 +54,13 @@ func RemapShotAsset(shot *Shot, from, to string) {
 		return result
 	}
 	shot.AssetIDs = remap(shot.AssetIDs)
+	for _, bindings := range []map[string]string{shot.PromptBindings, shot.PreviousBindings} {
+		for name, id := range bindings {
+			if id == from {
+				bindings[name] = to
+			}
+		}
+	}
 	if shot.SceneIDs != nil {
 		shot.SceneIDs = remap(shot.SceneIDs)
 	}

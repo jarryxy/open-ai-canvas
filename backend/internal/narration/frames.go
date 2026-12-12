@@ -169,6 +169,7 @@ func NormalizeShot(s Shot, assets []Asset, cues []Cue) Shot {
 
 // Review fields record decisions about a plan, not instructions to generators.
 func WithoutReview(s Shot) Shot {
+	s.PromptBindings, s.PreviousBindings = nil, nil
 	s.PromptStatus, s.PromptSource, s.PromptSourceHash = "", "", ""
 	s.PreviousPrompt, s.PreviousPromptSource, s.PreviousPromptHash = "", "", ""
 	s.VideoStatus, s.VideoSourceHash, s.VideoReviewHash = "", "", ""

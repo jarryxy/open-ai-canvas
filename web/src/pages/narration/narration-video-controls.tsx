@@ -6,6 +6,7 @@ import { generateNarrationTask, prepareNarrationVideo, type NarrationDetail, typ
 import { useUserStore } from "@/stores/use-user-store";
 import { modelOptionName, resolveModelChannel, useEffectiveConfig } from "@/stores/use-config-store";
 import { narrationReferenceIds } from "@/lib/narration/segments";
+import { narrationMentions, narrationMentionToken } from "@/lib/narration/mentions";
 import { narrationChoiceToModel } from "@/lib/narration/model-choice";
 import { priceTiersForCurrentSelection } from "@/lib/model-pricing";
 import type { ModelRequirements } from "@/lib/model-selection";
@@ -73,18 +74,20 @@ export function NarrationVideoControls({
         staleTime: 30000,
     });
     const prepared = preview.data;
-    const sent = narrationSentPrompt(prepared, shot.videoPrompt);
+    const names = detail.mentionNames?.[shot.id] ?? {};
+    const { matches, rendered } = narrationMentions(shot.videoPrompt, names, prepared?.references);
+    const sent = narrationSentPrompt(prepared, rendered);
     const sentChars = Array.from(sent).length;
     const maxChars = Number(prepared?.config.narrationPromptMaxChars) || 0;
     const maxSeconds = Number(prepared?.config.narrationMaxVideoSeconds) || 0;
-    const usage = narrationPromptUsage(shot.videoPrompt, prepared?.references.length || 0);
+    const usage = narrationPromptUsage(rendered, prepared?.references.length || 0);
     const overLimit = !!maxChars && sentChars > maxChars;
     const unmentioned = prepared?.references.filter((_, index) => !usage.used.has(index + 1)) || [];
+    const omitted = [...new Set(matches.filter((item) => !item.slot).map((item) => item.name))];
     async function commit() {
         if (saving || editingDisabled) throw new Error("当前无法保存，请稍后重试");
         if (!dirty) return;
-        const body = shot.videoPrompt;
-        if ((maxChars && Array.from(narrationSentPrompt(prepared, body)).length > maxChars) || (prepared && narrationPromptUsage(body, prepared.references.length).unknown.length)) {
+        if (overLimit || (prepared && usage.unknown.length)) {
             const error = new Error("请先修正提示词字数和引用编号");
             setSaveError(error.message);
             throw error;
@@ -104,14 +107,17 @@ export function NarrationVideoControls({
         const asset = detail.assets.find((item) => item.id === ref.id);
         const kind = asset?.category === "material" ? "image" : asset?.kind === "character" || asset?.kind === "scene" || asset?.kind === "prop" ? asset.kind : "image";
         const label = `参考图${index + 1}`;
+        const title = ref.name || "上一段尾帧";
+        const token = narrationMentionToken(names, ref.id, title);
         return {
             id: ref.id,
             nodeId: "",
             kind: "image",
             label,
-            mentionToken: label,
-            displayLabel: `${label} · ${ref.name || "上一段尾帧"}`,
-            title: ref.name || "上一段尾帧",
+            mentionToken: token ?? label,
+            inlineMatches: matches.filter((item) => item.id === ref.id),
+            displayLabel: token ? token.slice(2, -1) : title,
+            title,
             storageKey: ref.storageKey,
             assetKind: kind,
             assetKindLabel: { character: "角色", scene: "环境", prop: "道具", image: "素材" }[kind],
@@ -367,6 +373,7 @@ export function NarrationVideoControls({
                         mentionMenuLabels={{ connected: "本段参考图" }}
                     />
                 </div>
+                {prepared && omitted.length > 0 && <p className="drama-sg-note">本段未发送 {omitted.join("、")} 的图片，正文仅保留名称。请在本段资产中核对缺图、选择和发送上限。</p>}
                 {prepared && usage.unknown.length > 0 ? (
                     <p className="drama-sg-note is-error" role="alert">
                         正文里的 {usage.unknown.join("、")} 不是本段的参考图，请改成正确编号或用 @ 重新插入。

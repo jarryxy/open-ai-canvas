@@ -78,6 +78,9 @@ type Shot struct {
 	ResourceID            string    `json:"resourceId,omitempty"`
 	SourceInMs            int64     `json:"sourceInMs"`
 	AssetsStale           bool      `json:"assetsStale,omitempty"`
+
+	PromptBindings   map[string]string `json:"promptBindings,omitempty"`
+	PreviousBindings map[string]string `json:"previousBindings,omitempty"`
 }
 
 // Frames retain the SRT timing of individual shots inside one generated video.

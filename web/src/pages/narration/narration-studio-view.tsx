@@ -9,6 +9,7 @@ import { StoryboardThumbnail, useStoryboardThumbnailVisibility, type ObserveStor
 import { AppModal } from "@/components/ui/product/app-modal";
 import { WorkspaceState, WorkspaceNoResultsState } from "@/components/layout/workspace-state";
 import { resourceFileUrl } from "@/services/api/resources";
+import { narrationMentions } from "@/lib/narration/mentions";
 import type { NarrationDetail, NarrationModelChoice, NarrationSettings, NarrationShot, NarrationVideoTake, NarrationRewritePatch } from "@/services/api/narration";
 import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
 import { narrationChoiceKey, narrationModelOptions } from "@/lib/narration/model-choice";
@@ -331,6 +332,28 @@ export default function NarrationStudioView({
     const mergeTooLong = !!current && !!nextSegment && requestSeconds({ ...current, endMs: nextSegment.endMs }) === "超出当前档位";
     const mergedRefCount = current && nextSegment ? new Set([...narrationReferenceIds(current), ...narrationReferenceIds(nextSegment)]).size : 0;
     const referenceWarning = referenceLimit && mergedRefCount > referenceLimit ? `两段共关联 ${mergedRefCount} 个参考资产，作品设置上限为 ${referenceLimit}，请核对合并后的参考顺序。` : "";
+    function promptPreview(shot: NarrationShot) {
+        const body = shot.videoPrompt;
+        const { matches } = narrationMentions(body, detail.mentionNames?.[shot.id] ?? {});
+        const selected = new Set(narrationReferenceIds(shot));
+        const parts = [];
+        let start = 0;
+        for (const { offset, text, name, id } of matches) {
+            const asset = assetsById.get(id);
+            parts.push(body.slice(start, offset));
+            parts.push(
+                asset?.resourceId && selected.has(id) ? (
+                    <mark className="drama-sdx-mention" key={offset} title={asset.name}>
+                        <img className="inline-block size-4 rounded-sm object-cover align-middle" loading="lazy" src={resourceFileUrl(asset.resourceId)} alt="" />@{name}
+                    </mark>
+                ) : (
+                    name
+                ),
+            );
+            start = offset + text.length;
+        }
+        return [...parts, body.slice(start)];
+    }
     function references(shot: NarrationShot) {
         return (
             <div className="narration-studio-references">
@@ -478,7 +501,7 @@ export default function NarrationStudioView({
                                         </button>
                                     </div>
                                     <button type="button" className="drama-sheet-dialogue" onClick={() => openShot(shot)}>
-                                        <span className="drama-sheet-dialogue-text">{shot.videoPrompt || "编辑视频提示词"}</span>
+                                        <span className="drama-sheet-dialogue-text">{shot.videoPrompt ? promptPreview(shot) : "编辑视频提示词"}</span>
                                     </button>
                                     <div className="drama-sheet-script">
                                         <button type="button" className="drama-sheet-dialogue" onClick={() => openShot(shot)}>
@@ -565,7 +588,7 @@ export default function NarrationStudioView({
                                             编辑
                                         </Button>
                                     </div>
-                                    <p className="narration-studio-prompt">{focused.videoPrompt || "尚未填写视频提示词"}</p>
+                                    <p className="narration-studio-prompt">{focused.videoPrompt ? promptPreview(focused) : "尚未填写视频提示词"}</p>
                                 </section>
                                 <section>
                                     <div className="narration-studio-block-head">

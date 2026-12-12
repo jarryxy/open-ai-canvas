@@ -63,13 +63,14 @@ type NarrationTaskView struct {
 	Billing *TaskBillingSummary `json:"billing"`
 }
 type NarrationDetail struct {
-	AssetOperation *NarrationAssetBatchResult `json:"assetOperation,omitempty"`
-	RenderHash     string                     `json:"renderHash"`
-	FinalStale     bool                       `json:"finalStale"`
-	Episode        *model.NarrationEpisode    `json:"episode"`
-	StateHash      string                     `json:"stateHash"`
-	Cues           []narration.Cue            `json:"cues"`
-	Warnings       []string                   `json:"warnings"`
+	MentionNames   map[string]map[string]string `json:"mentionNames,omitempty"`
+	AssetOperation *NarrationAssetBatchResult   `json:"assetOperation,omitempty"`
+	RenderHash     string                       `json:"renderHash"`
+	FinalStale     bool                         `json:"finalStale"`
+	Episode        *model.NarrationEpisode      `json:"episode"`
+	StateHash      string                       `json:"stateHash"`
+	Cues           []narration.Cue              `json:"cues"`
+	Warnings       []string                     `json:"warnings"`
 	NarrationState
 	Tasks []NarrationTaskView `json:"tasks"`
 }
@@ -332,6 +333,14 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 		return nil, err
 	}
 	narrationUpgradeFinal(project, e, &out.NarrationState)
+	pool := make(map[string]narration.Asset, len(out.Assets))
+	for _, a := range out.Assets {
+		pool[a.ID] = a
+	}
+	out.MentionNames = make(map[string]map[string]string, len(out.Shots))
+	for _, shot := range out.Shots {
+		out.MentionNames[shot.ID] = narrationMentionNames(shot, pool)
+	}
 	out.RenderHash = narrationRenderHash(project, e, out.NarrationState)
 	out.FinalStale = out.Final != nil && (out.NeedsReview || out.Final.RenderHash != out.RenderHash)
 	for i := range rows {
@@ -847,6 +856,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 		}
 		mode = "video"
 		sceneRefs := map[string]bool{}
+		assets := make(map[string]narration.Asset, len(state.Assets))
 		for _, shot := range state.Shots {
 			if shot.ID != req.TargetID {
 				continue
@@ -860,7 +870,6 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			if !req.Preview && shot.PromptStatus == "review" && !req.UseCurrentPrompt {
 				return nil, BadAuthRequest("本段视频提示词待核对，请确认或更新正文")
 			}
-			body = strings.TrimSpace(shot.VideoPrompt)
 			prompt = narrationVideoHeader(p, shot)
 			{
 				seconds, durationErr := s.narrationRuleVideoSeconds(req.LogicalModelID, config, shot.EndMs-shot.StartMs, p.Settings.Storyboard)
@@ -874,7 +883,6 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 				return nil, BadAuthRequest("生成时长不能短于镜头计划时长")
 			}
 			referenceIDs := narration.VideoReferenceIDs(shot)
-			assets := make(map[string]narration.Asset, len(state.Assets))
 			for _, a := range state.Assets {
 				assets[a.ID] = a
 			}
@@ -934,6 +942,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 				if err := narration.ValidateReferenceNumbers(shot.VideoPrompt, len(refs)); err != nil && !req.Preview {
 					return nil, BadAuthRequest(err.Error())
 				}
+				body = narrationRenderMentions(shot, assets, refs)
 			}
 		}
 		for i, raw := range refs {
@@ -1409,6 +1418,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 			old := state.Shots[i]
 			state.Shots[i].VideoPrompt = prompt
 			acceptNarrationBody(&state.Shots[i], old, "ai", basis)
+			bindNarrationMentions(&state.Shots[i], state.Assets)
 			state.Shots[i].PromptReferenceHash = narrationLogicalReferences(state.Shots[i], state.Assets)
 		}
 		if len(prompts) != 0 {

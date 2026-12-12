@@ -93,6 +93,7 @@ export function createInlineMentionChip(reference: CanvasResourceReference, toke
     const chip = document.createElement("span");
     chip.contentEditable = "false";
     chip.dataset.mentionToken = token;
+    if (reference.inlineMatches?.some((match) => match.text === token)) chip.dataset.inlineMatch = "true";
     chip.dataset.mentionReferenceId = reference.id;
     const isDecorated = reference.kind === "skill" || reference.kind === "tool";
     chip.className = `canvas-resource-inline-mention ${isDecorated ? `is-${reference.kind}` : ""}`;

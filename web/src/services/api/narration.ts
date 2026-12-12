@@ -85,6 +85,7 @@ export type NarrationTask = {
 export type NarrationFinal = { resourceId: string; renderHash: string; savedAt: string; source?: "timeline" | "storyboard"; durationMs?: number };
 export type NarrationFinalInput = { resourceId: string; renderHash: string; source: "timeline" | "storyboard"; durationMs: number; expectedStateHash: string };
 export type NarrationDetail = {
+    mentionNames?: Record<string, Record<string, string>>;
     videoTakes?: Record<string, NarrationVideoTake[]>;
     assetOperation?: { queued: number; skipped: number; failed: string[] };
     approved?: boolean;

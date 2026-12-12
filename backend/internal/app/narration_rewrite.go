@@ -138,6 +138,7 @@ func (s *Service) checkNarrationRewrite(user string, p *model.NarrationProject, 
 		return nil, BadAuthRequest(err.Error())
 	}
 	acceptNarrationBody(target, old, "rewrite", narrationPromptBasis(*state, index, cues))
+	bindNarrationMentions(target, state.Assets)
 	target.PromptReferenceHash = narrationLogicalReferences(*target, state.Assets)
 	if narration.ValidateReferenceNumbers(target.VideoPrompt, 0) != nil {
 		target.PromptReferenceHash += "|" + narrationDigest(refs)

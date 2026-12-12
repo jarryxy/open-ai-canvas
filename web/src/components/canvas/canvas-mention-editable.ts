@@ -32,8 +32,12 @@ export function splitMentionText(value: string, references: CanvasResourceRefere
     if (!value) return [];
     if (!references.length) return [{ type: "text", text: value }];
     const referenceByToken = new Map<string, { reference: CanvasResourceReference; serializedToken: string }>();
+    const inline = new Map<number, { reference: CanvasResourceReference; text: string }>();
     // 别名（@名称、@[node:ID]）先登记、规范令牌后登记：同名时别的引用不能抢走已有的规范令牌。
     references.forEach((reference) => {
+        for (const { offset, text } of reference.inlineMatches ?? []) {
+            if (text && value.startsWith(text, offset)) inline.set(offset, { reference, text });
+        }
         const serializedToken = canvasResourceMentionToken(reference);
         if (reference.label) referenceByToken.set(`@${reference.label}`, { reference, serializedToken });
         if (reference.nodeId && !reference.assetId) referenceByToken.set(`@[node:${reference.nodeId}]`, { reference, serializedToken });
@@ -48,13 +52,14 @@ export function splitMentionText(value: string, references: CanvasResourceRefere
     let textStart = 0;
     let index = 0;
     while (index < value.length) {
-        const token = leadingCharacters.has(value[index]) ? tokens.find((item) => value.startsWith(item, index) && hasMentionTokenBoundary(item, value, index + item.length)) : undefined;
+        const match = inline.get(index);
+        const token = match?.text ?? (leadingCharacters.has(value[index]) ? tokens.find((item) => value.startsWith(item, index) && hasMentionTokenBoundary(item, value, index + item.length)) : undefined);
         if (!token) {
             index += 1;
             continue;
         }
         if (index > textStart) parts.push({ type: "text", text: value.slice(textStart, index) });
-        const matched = referenceByToken.get(token)!;
+        const matched = match ? { reference: match.reference, serializedToken: token } : referenceByToken.get(token)!;
         parts.push({ type: "mention", token: matched.serializedToken, reference: matched.reference });
         index += token.length;
         textStart = index;
@@ -153,7 +158,7 @@ export function staleEditableMentionParts(editor: HTMLElement, value: string, re
 export function repairEditableMentionBoundaries(root: HTMLElement) {
     const leaves = editableLeaves(root);
     const glued = leaves.filter((leaf, index) => {
-        if (leaf.token === undefined) return false;
+        if (leaf.token === undefined || (leaf.node as HTMLElement).dataset.inlineMatch) return false;
         const following = leaves.slice(index + 1).find((item) => item.text.length > 0);
         return Boolean(following && !hasMentionTokenBoundary(leaf.token, following.text, 0));
     });
@@ -171,7 +176,7 @@ export function repairEditableMentionBoundaries(root: HTMLElement) {
 
 /** offset 正好落在某个胶囊右侧时返回该胶囊的令牌。 */
 export function editableMentionTokenEndingAt(root: HTMLElement, offset: number) {
-    return editableLeaves(root).find((leaf) => leaf.token !== undefined && leaf.offset + leaf.token.length === offset)?.token ?? null;
+    return editableLeaves(root).find((leaf) => leaf.token !== undefined && !(leaf.node as HTMLElement).dataset.inlineMatch && leaf.offset + leaf.token.length === offset)?.token ?? null;
 }
 
 export function serializeEditableValue(root: HTMLElement) {

@@ -34,6 +34,8 @@ export type CanvasResourceReference = {
     assetId?: string;
     category?: AssetCategory;
     mentionToken?: string;
+    /** 已定位的正文引用，保留原词与相邻中文，不替换成菜单插入令牌。 */
+    inlineMatches?: { offset: number; text: string }[];
     /** 展示名可以包含资产名称与造型；序列化始终使用 mentionToken 或 label。 */
     displayLabel?: string;
     assetKind?: "character" | "scene" | "prop" | "image";

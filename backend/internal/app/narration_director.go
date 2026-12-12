@@ -282,7 +282,7 @@ func (scope narrationWritingContext) videoWritingPrompt(p *model.NarrationProjec
 	if req.Preview {
 		format = "片场修改候选只返回当前目标段的完整纯正文，不输出 JSON、解释或代码围栏。以 currentPrompt 为本次底稿，保留已确认的镜头和切点。遵循 instruction 和 maxChars，只可使用 references 列出的实发编号。"
 	}
-	prompt := narrationWritingDirection + "\n" + format + "\n画面风格：" + p.Style + "，画幅：" + p.AspectRatio +
+	prompt := narrationWritingDirection + "\n" + format + "\n出镜人物、场景和关键道具首次出现时使用本镜资产原名，区分同一角色的造型。保留仍适用的 @[名称] 引用，系统会按实际附图自动关联，勿自行编写图号或为引用增加出镜内容。\n画面风格：" + p.Style + "，画幅：" + p.AspectRatio +
 		"\n字幕：" + narrationJSON(cues) + "\n视觉资产：" + narrationJSON(narrationVisuals(state.Assets, selected)) +
 		context + "\n目标段：" + narrationJSON(shots)
 	if instruction := strings.TrimSpace(req.Instruction); instruction != "" {

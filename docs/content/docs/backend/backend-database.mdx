@@ -11,6 +11,8 @@ description: 影策后端核心持久化表与状态边界
 
 ## 文案解说（Schema 123–127、130）
 
+分集状态 JSON 中的生成段使用 `promptBindings` 和 `previousBindings` 保存当前、上一版提示词中手动引用的名称与资产 ID。恢复上一版正文时同步恢复绑定，模型图号按每次实际发送的图片计算。沿用现有状态字段，无需新增表或迁移。
+
 `state_json.shots[].continuity` 保存镜头衔接覆盖：省略跟随作品，`scene_tail` 同场景续接，`restart` 重新起幅。沿用 JSON 列，无新增表或列。
 
 片场每个生成段对应 `state_json.shots` 中的一个视频任务目标。单镜头与多镜头段统一从 `frames` 读取画面、动作、单镜运动 `movement`、SRT 区间和出镜资产。场景归属 `sceneIds` 独立于出镜资产。段级 `videoPrompt` 保存完整正文。合并与拆分不改写 SRT。

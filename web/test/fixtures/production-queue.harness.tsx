@@ -41,8 +41,16 @@ const data = {
         { id: "history", taskId: "history", episodeId: "e", revision: 0, kind: "video", applied: false, task: { id: "history", status: "succeeded", prompt: "历史任务提示词", createdAt: "2026-12-05T00:00:00Z" } },
     ],
 } as NarrationDetail;
-const workbench = { project: { status: "idle" }, episodes: [episode], jobs: [], counts: { running: 0, queued: 0, failed: 0, awaitingReview: 0 } } as NarrationWorkbench;
-const read = spyOn(http, "get").mockImplementation(async () => data);
+const workbench = { project: { id: "p", status: "idle" }, episodes: [episode], jobs: [], counts: { running: 0, queued: 0, failed: 0, awaitingReview: 0 } } as NarrationWorkbench;
+let applied = true;
+const read = spyOn(http, "get").mockImplementation(async (path, config) => {
+    if (path === "/narration/projects/p/queue") {
+        const history = config?.params?.scope === "history";
+        return { rows: data.tasks.filter((row) => (row.revision !== episode.revision) === history).map((row) => (row.id === "ok" ? { ...row, applied } : row)), next: "" };
+    }
+    if (path.startsWith("/tasks/")) return data.tasks.find((t) => path === "/tasks/" + t.taskId)?.task;
+    throw new Error("Unexpected queue read " + path);
+});
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
 const host = dom.document.createElement("div");
 dom.document.body.append(host);
@@ -72,7 +80,7 @@ test("collapsed queue preserves filter across toggles and data refresh and expos
             <App>
                 <QueryClientProvider client={client}>
                     <NarrationQueue
-                        workbench={workbench}
+                        workbench={{ ...workbench, queue: { running: 0, queued: 0, succeeded: applied ? 1 : 0, spent: 0, held: 0, billingKnown: false } }}
                         userId="u"
                         busy={false}
                         run={async (operation) => {
@@ -106,7 +114,7 @@ test("collapsed queue preserves filter across toggles and data refresh and expos
     expect(host.querySelector(".drama-job")?.textContent).toContain("模型返回错误");
     await click("收起队列");
     await act(async () => {
-        client.setQueryData(["narration", "u", "episode", "e"], { ...data });
+        await client.invalidateQueries({ queryKey: ["narration", "u", "queue", "p"] });
         root.render(render());
     });
     await click("展开队列");
@@ -123,13 +131,17 @@ test("collapsed queue preserves filter across toggles and data refresh and expos
     expect(host.querySelectorAll(".drama-job-row")).toHaveLength(0);
     expect(host.textContent).toContain("没有进行中的工作");
     await act(async () => {
-        client.setQueryData(["narration", "u", "episode", "e"], { ...data, tasks: data.tasks.map((task) => (task.id === "ok" ? { ...task, applied: false } : task)) });
+        applied = false;
+        root.render(render());
     });
     await flush();
     expect(host.querySelectorAll(".drama-job-row")).toHaveLength(1);
     expect(host.textContent).toContain("正在保存结果");
     expect(host.textContent).toContain("已完成 0");
-    await act(async () => client.setQueryData(["narration", "u", "episode", "e"], { ...data }));
+    await act(async () => {
+        applied = true;
+        root.render(render());
+    });
     await flush();
     expect(host.querySelectorAll(".drama-job-row")).toHaveLength(0);
     expect(host.textContent).toContain("已完成 1");

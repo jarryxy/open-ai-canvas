@@ -44,7 +44,11 @@ test("内容写入保持整集保护，已应用、旧版本及结束任务不�
 });
 
 test("分镜与提示词回写失败后释放操作，其他未结束的任务继续占用", () => {
-    for (const [kind, target] of [["plan", ""], ["prompts", ""], ["prompts", "a"]]) {
+    for (const [kind, target] of [
+        ["plan", ""],
+        ["prompts", ""],
+        ["prompts", "a"],
+    ]) {
         const data = detail(kind, target, "succeeded");
         expect(narrationPlanGenerationBlocked(data)).toBe(true);
         expect(narrationShotGenerationBlocked(data, shot)).toBe(true);

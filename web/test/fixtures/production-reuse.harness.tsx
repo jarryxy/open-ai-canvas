@@ -62,7 +62,7 @@ const settingsProject: NarrationProject = {
     aspectRatio: "16:9",
     revision: 9,
     status: "idle",
-    settings: { concurrency: 2, referenceLimit: 3, worldNotes: "旧设定", reviewMode: "every", models: { video: { logicalModelId: "saved-video" } } },
+    settings: { concurrency: 2, referenceLimit: 3, worldNotes: "旧设定", models: { video: { logicalModelId: "saved-video" } } },
     createdAt: "",
     updatedAt: "",
 };
@@ -98,7 +98,9 @@ test("文案批产设置按行编辑，转到完整设置不提交，保存仅�
         return document.querySelector<HTMLElement>('[role="dialog"]')!;
     };
     let dialog = await open(1);
-    expect([...dialog.querySelectorAll(".drama-batch-section > h3")].map((item) => item.textContent)).toEqual(["参考图与视频", "批量操作"]);
+    expect([...dialog.querySelectorAll(".drama-batch-section > h3")].map((item) => item.textContent)).toEqual(["参考图与视频"]);
+    expect(dialog.textContent).not.toContain("审阅方式");
+    expect(dialog.textContent).not.toContain("生成节奏");
     expect(dialog.querySelector('[aria-label="作品世界锚卡"]')).toBeNull();
     expect(button("保存设置").disabled).toBe(true);
     await editSettingsField(dialog, "每镜头最多参考图", "7");

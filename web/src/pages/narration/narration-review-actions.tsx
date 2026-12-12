@@ -37,13 +37,11 @@ function useReview(detail: NarrationDetail, disabled: boolean) {
     return { pending, error, apply };
 }
 
-export function NarrationBatchReview({ detail, disabled }: { detail: NarrationDetail; disabled: boolean }) {
+export function NarrationBatchReview({ detail, count, disabled }: { detail: NarrationDetail; count: number; disabled: boolean }) {
     const { pending, error, apply } = useReview(detail, disabled);
-    const count = detail.shots.filter((shot) => narrationPromptStatus(shot) === "review").length;
-    if (!count) return null;
     return (
         <>
-            <Popconfirm key={detail.stateHash} title={`确认本集 ${count} 段待核对提示词仍适用？`} description="保留原正文，不调用 AI，不改变视频核对状态。任一段校验失败，整批不保存。" onConfirm={() => apply({ action: "confirm-prompts" })}>
+            <Popconfirm title={`确认本集 ${count} 段待核对提示词仍适用？`} description="保留原正文，不调用 AI，不改变视频核对状态。任一段校验失败，整批不保存。" onConfirm={() => apply({ action: "confirm-prompts" })}>
                 <Button size="small" disabled={disabled || !!pending} loading={!!pending}>
                     一键核对（{count}）
                 </Button>

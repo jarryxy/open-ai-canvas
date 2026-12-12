@@ -502,6 +502,24 @@ test("文案真实组件共用场景与原文面板，选择镜头不会改写 S
     await act(async () => button("收起原文").click());
     expect(host.querySelector(".narration-copy-view")?.classList.contains("is-source-hidden")).toBe(true);
     expect(JSON.stringify(source)).toBe(before);
+    expect(host.textContent).not.toContain("一键核对");
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const client = new QueryClient();
+    const detail = {
+        ...source,
+        shots: [
+            { ...source.shots[0], promptStatus: "review" },
+            { ...source.shots[0], id: "video", videoStatus: "review" },
+        ],
+    };
+    await act(async () =>
+        root.render(
+            <QueryClientProvider client={client}>
+                <CopyView detail={detail as unknown as NarrationDetail} busy={false} onEditShot={select} onReplace={() => {}} onDownload={() => {}} planningControls={null} />
+            </QueryClientProvider>,
+        ),
+    );
+    expect(host.textContent).toContain("一键核对（1）");
 });
 
 test("角色音色使用音频模型并返回独立试听资源", async () => {

@@ -60,6 +60,7 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
     const [collapsedScenes, setCollapsedScenes] = useState<Set<string>>(new Set());
     const [expandedSegments, setExpandedSegments] = useState<Set<string>>(new Set());
     const [reviewOnly, setReviewOnly] = useState(false);
+    const reviewCount = shots.filter((shot) => narrationPromptStatus(shot) === "review").length;
     const selectedShot = shots.find((shot) => shot.id === selectedShotId);
     const selectedCueIds = useMemo(() => new Set(selectedShot && !needsReview ? selectedShot.cueIds : selectedCueId ? [selectedCueId] : []), [selectedShot, selectedCueId, needsReview]);
     const groups = useMemo(() => {
@@ -183,7 +184,7 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
                             仅看待核对
                         </button>
                     )}
-                    <NarrationBatchReview key={episode.id} detail={detail} disabled={busy || replacingDisabled || needsReview} />
+                    {reviewCount > 0 && <NarrationBatchReview key={detail.stateHash} detail={detail} count={reviewCount} disabled={busy || replacingDisabled || needsReview} />}
                     {planningControls ? <div className="narration-copy-planning">{planningControls}</div> : null}
                     {detail.warnings.length ? (
                         <div className="narration-copy-warnings" role="status" aria-label="SRT 解析提示">

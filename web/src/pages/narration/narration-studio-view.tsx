@@ -13,7 +13,7 @@ import type { NarrationDetail, NarrationModelChoice, NarrationSettings, Narratio
 import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
 import { narrationChoiceKey, narrationModelOptions } from "@/lib/narration/model-choice";
 import { useNarrationModels } from "./narration-model-picker";
-import { mergeNarrationSegments, narrationFrames, narrationSceneIds, splitNarrationSegment } from "@/lib/narration/segments";
+import { mergeNarrationSegments, narrationFrames, narrationReferenceIds, narrationSceneIds, splitNarrationSegment } from "@/lib/narration/segments";
 
 import { NarrationSegmentShots } from "./narration-segment-shots";
 import { NarrationStudioReview, useNarrationReview } from "./narration-studio-review";
@@ -172,7 +172,11 @@ export default function NarrationStudioView({
         ({ shot, index, state }) =>
             review.matches(index) &&
             matchesState(filter, detail, shot, state) &&
-            `${index + 1} ${shot.action} ${shot.videoPrompt} ${shot.assetIds.map((id) => assetsById.get(id)?.name || "").join(" ")}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()),
+            `${index + 1} ${shot.action} ${shot.videoPrompt} ${narrationReferenceIds(shot)
+                .map((id) => assetsById.get(id)?.name || "")
+                .join(" ")}`
+                .toLocaleLowerCase()
+                .includes(search.trim().toLocaleLowerCase()),
     );
     const {
         page,
@@ -325,12 +329,12 @@ export default function NarrationStudioView({
     const nextSegment = detail.shots[shotIndex + 1];
     const crossesScenes = !!current && !!nextSegment && new Set([...narrationSceneIds(current, detail.assets), ...narrationSceneIds(nextSegment, detail.assets)]).size > 1;
     const mergeTooLong = !!current && !!nextSegment && requestSeconds({ ...current, endMs: nextSegment.endMs }) === "超出当前档位";
-    const mergedRefCount = current && nextSegment ? new Set([...(current.referenceAssetIds ?? current.assetIds), ...(nextSegment.referenceAssetIds ?? nextSegment.assetIds)]).size : 0;
+    const mergedRefCount = current && nextSegment ? new Set([...narrationReferenceIds(current), ...narrationReferenceIds(nextSegment)]).size : 0;
     const referenceWarning = referenceLimit && mergedRefCount > referenceLimit ? `两段共关联 ${mergedRefCount} 个参考资产，作品设置上限为 ${referenceLimit}，请核对合并后的参考顺序。` : "";
     function references(shot: NarrationShot) {
         return (
             <div className="narration-studio-references">
-                {shot.assetIds.map((id) => {
+                {narrationReferenceIds(shot).map((id) => {
                     const asset = assetsById.get(id);
                     return (
                         <button
@@ -566,9 +570,9 @@ export default function NarrationStudioView({
                                 <section>
                                     <div className="narration-studio-block-head">
                                         <ImageIcon size={14} />
-                                        参考资产<span>{focused.assetIds.length} 项</span>
+                                        参考资产<span>{narrationReferenceIds(focused).length} 项</span>
                                     </div>
-                                    {focused.assetIds.length ? references(focused) : <p className="narration-studio-note">当前镜头没有关联资产。</p>}
+                                    {narrationReferenceIds(focused).length ? references(focused) : <p className="narration-studio-note">当前镜头没有关联资产。</p>}
                                 </section>
                                 <section>
                                     <div className="narration-studio-block-head">
@@ -964,7 +968,11 @@ const NarrationStoryboardCard = memo(function NarrationStoryboardCard({
 }) {
     const state = { id: stateId, label: stateLabel, error: stateError };
     const sceneAssets = (shot.sceneIds ?? shot.assetIds).map((id) => assetsById.get(id)).filter((a) => a?.kind === "scene");
-    const cover = sceneAssets.find((asset) => asset?.resourceId) || shot.assetIds.map((id) => assetsById.get(id)).find((asset) => asset?.resourceId);
+    const cover =
+        sceneAssets.find((asset) => asset?.resourceId) ||
+        narrationReferenceIds(shot)
+            .map((id) => assetsById.get(id))
+            .find((asset) => asset?.resourceId);
     return (
         <StoryboardCard
             observeCard={observeCard}
@@ -1026,12 +1034,12 @@ const NarrationStoryboardCard = memo(function NarrationStoryboardCard({
                 <>
                     {" "}
                     <div className="narration-card-references">
-                        {shot.assetIds.map((id, number) => {
+                        {narrationReferenceIds(shot).map((id) => {
                             const asset = assetsById.get(id);
                             return (
                                 <button type="button" key={id} title={asset?.name || id} onClick={() => actions.current.openShot(shot)}>
                                     {asset?.resourceId && <StoryboardThumbnail resourceId={asset.resourceId} alt="" visible={thumbnailsVisible} />}
-                                    <span>图 {number + 1}</span>
+                                    <span>{asset?.resourceId ? (asset.kind === "scene" ? "场景" : asset.kind === "character" ? "角色" : asset.kind === "prop" ? "道具" : "素材") : "缺图"}</span>
                                 </button>
                             );
                         })}

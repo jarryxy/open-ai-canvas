@@ -1,12 +1,12 @@
 import type { NarrationAsset, NarrationDetail } from "@/services/api/narration";
-import { narrationFrames } from "./segments";
+import { narrationAutoReferenceIds, narrationFrames, narrationReferenceIds } from "./segments";
 
 export function narrationAssetUsage(detail: NarrationDetail) {
     const assets = new Map(detail.assets.map((asset) => [asset.id, asset]));
     return detail.shots.map((shot) => {
         const frames = narrationFrames(shot);
-        const selected = shot.referenceAssetIds ?? shot.assetIds;
-        const ids = [...new Set([...shot.assetIds, ...selected, ...frames.flatMap((frame) => frame.assetIds)])];
+        const selected = narrationReferenceIds(shot);
+        const ids = [...new Set([...shot.assetIds, ...selected, ...narrationAutoReferenceIds(shot)])];
         return {
             shot,
             frames,

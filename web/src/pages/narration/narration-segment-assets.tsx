@@ -1,3 +1,4 @@
+import { narrationReferenceIds } from "@/lib/narration/segments";
 import { ReferenceAssetCard, ReferencePreviewTile, ReferenceGroupHeader } from "@/components/assets/reference-board";
 import { useRef, useState } from "react";
 import { App, Button, Input, Select } from "antd";
@@ -44,7 +45,7 @@ export function NarrationSegmentAssets({
     const client = useQueryClient();
     const userId = useUserStore((s) => s.user?.id);
     const { message } = App.useApp();
-    const selectedIds = shot.referenceAssetIds ?? shot.assetIds;
+    const selectedIds = narrationReferenceIds(shot);
     const assets = selectedIds.map((id) => detail.assets.find((a) => a.id === id)).filter((a) => !!a);
     const projectAssets = useQuery({ queryKey: ["narration", userId, "assets", detail.episode.projectId], queryFn: ({ signal }) => getNarrationAssets(detail.episode.projectId, signal), enabled: open && !!userId });
     const allAssets = [...new Map([...(Array.isArray(projectAssets.data) ? projectAssets.data : []), ...detail.assets].map((asset) => [asset.id, asset])).values()];
@@ -86,7 +87,7 @@ export function NarrationSegmentAssets({
             await updateNarrationEpisode(detail.episode.id, {
                 revision: result.episode.revision,
                 expectedStateHash: result.stateHash,
-                shots: result.shots.map((item) => (item.id === shot.id ? { ...item, referenceAssetIds: [...new Set([...(item.referenceAssetIds ?? item.assetIds), linked.id])] } : item)),
+                shots: result.shots.map((item) => (item.id === shot.id ? { ...item, referenceAssetIds: [...new Set([...narrationReferenceIds(item), linked.id])] } : item)),
             });
             void Promise.all([
                 client.invalidateQueries({ queryKey: ["narration", userId, "episode", detail.episode.id] }),
@@ -99,6 +100,13 @@ export function NarrationSegmentAssets({
         } finally {
             setPending(false);
         }
+    }
+    function omittedReason(asset: NarrationAsset) {
+        if (!asset.resourceId) return "暂无参考图";
+        if (!prepared) return "待计算";
+        if (prepared.config.narrationFirstFramePending) return "等待上一段尾帧";
+        if (prepared.config.narrationOperation === "image_to_video") return "仅发送续接首帧";
+        return "超出发送上限";
     }
     const card = (asset: NarrationAsset, _index: number, ordered = false) => {
         const group = assets.filter((item) => assetKind(item) === assetKind(asset));
@@ -121,7 +129,7 @@ export function NarrationSegmentAssets({
                 checked={selectedIds.includes(asset.id)}
                 disabled={busy || dirty}
                 openDisabled={dirty || pending}
-                note={prepared?.references.some((ref) => ref.id === asset.id) ? "随请求发送" : selectedIds.includes(asset.id) ? (asset.resourceId ? "未附图：超出本段发送范围或使用续接首帧" : "未附图：暂无参考图片") : "未选用参考图"}
+                note={prepared?.references.some((ref) => ref.id === asset.id) ? "随请求发送" : selectedIds.includes(asset.id) ? omittedReason(asset) : "未选用参考图"}
                 onToggle={() => void toggle(asset)}
                 onOpen={onOpenAssets ? () => onOpenAssets(asset.id) : undefined}
                 onPreview={setPreview}
@@ -145,7 +153,7 @@ export function NarrationSegmentAssets({
         await updateNarrationEpisode(detail.episode.id, {
             revision: result.episode.revision,
             expectedStateHash: result.stateHash,
-            shots: result.shots.map((item) => (item.id === shot.id ? { ...item, referenceAssetIds: [...(item.referenceAssetIds ?? item.assetIds), id] } : item)),
+            shots: result.shots.map((item) => (item.id === shot.id ? { ...item, referenceAssetIds: [...narrationReferenceIds(item), id] } : item)),
         });
         void Promise.all([
             client.invalidateQueries({ queryKey: ["narration", userId, "episode", detail.episode.id] }),
@@ -229,7 +237,7 @@ export function NarrationSegmentAssets({
                                 ariaLabel={`放大查看${asset.name}`}
                                 onPreview={asset.resourceId ? () => setPreview({ resourceId: asset.resourceId!, name: asset.name }) : undefined}
                                 label={index >= 0 ? `参考图 ${index + 1}` : undefined}
-                                note={index < 0 ? (prepared ? "未附图" : "待计算") : undefined}
+                                note={index < 0 ? omittedReason(asset) : undefined}
                             />
                         );
                     })}

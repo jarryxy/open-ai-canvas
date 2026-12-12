@@ -846,6 +846,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			return nil, BadAuthRequest("字幕已更新，请先重新确认分镜")
 		}
 		mode = "video"
+		sceneRefs := map[string]bool{}
 		for _, shot := range state.Shots {
 			if shot.ID != req.TargetID {
 				continue
@@ -872,10 +873,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			if parseErr != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds*1000 < float64(shot.EndMs-shot.StartMs) {
 				return nil, BadAuthRequest("生成时长不能短于镜头计划时长")
 			}
-			referenceIDs := shot.AssetIDs
-			if shot.ReferenceAssetIDs != nil {
-				referenceIDs = *shot.ReferenceAssetIDs
-			}
+			referenceIDs := narration.VideoReferenceIDs(shot)
 			assets := make(map[string]narration.Asset, len(state.Assets))
 			for _, a := range state.Assets {
 				assets[a.ID] = a
@@ -908,9 +906,6 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 				prompt += "\n仅在正文要求辨认道具时，让镜头正对待辨认的一面。本人查看时从其视线一侧取景，避开手指遮挡和反光，特征清晰后稳住。多视图只呈现同一件实物。"
 			}
 			for _, aid := range referenceIDs {
-				if p.Settings.ReferenceLimit > 0 && len(refs) >= p.Settings.ReferenceLimit {
-					break
-				}
 				a := assets[aid]
 				if a.ResourceID == "" {
 					continue
@@ -919,7 +914,9 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 				if resourceErr != nil {
 					return nil, resourceErr
 				}
-				refs = append(refs, map[string]any{"id": a.ID, "name": narrationAssetIdentity(a, assets), "type": resource.MimeType, "mimeType": resource.MimeType, "storageKey": "resource:" + resource.ID, "bytes": resource.Size, "width": resource.Width, "height": resource.Height})
+				name := narrationAssetIdentity(a, assets)
+				sceneRefs[a.ID] = a.Kind == "scene"
+				refs = append(refs, map[string]any{"id": a.ID, "name": name, "type": resource.MimeType, "mimeType": resource.MimeType, "storageKey": "resource:" + resource.ID, "bytes": resource.Size, "width": resource.Width, "height": resource.Height})
 			}
 			break
 		}
@@ -942,6 +939,9 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 		for i, raw := range refs {
 			if ref, ok := raw.(map[string]any); ok {
 				name := firstNonEmpty(stringValue(ref["name"]), "上一同场景段尾帧")
+				if sceneRefs[stringValue(ref["id"])] {
+					name += "（参考环境布局、光线和色调，保持正文景别，不扩大取景）"
+				}
 				prompt += fmt.Sprintf("\n参考图%d：%s。", i+1, name)
 			}
 		}

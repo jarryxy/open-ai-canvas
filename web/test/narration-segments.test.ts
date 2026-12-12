@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mergeNarrationSegments, splitNarrationSegment, insertNarrationFrame, deleteNarrationFrame, narrationFrames, narrationSceneIds, summarizeNarrationFrames } from "../src/lib/narration/segments";
+import { mergeNarrationSegments, splitNarrationSegment, insertNarrationFrame, deleteNarrationFrame, narrationFrames, narrationReferenceIds, narrationSceneIds, summarizeNarrationFrames } from "../src/lib/narration/segments";
 import type { NarrationShot } from "../src/services/api/narration";
 
 const shots: NarrationShot[] = [
@@ -7,6 +7,12 @@ const shots: NarrationShot[] = [
     { id: "two", startMs: 1250, endMs: 3000, cueIds: ["cue-1", "cue-2"], assetIds: ["room"], action: "坐下", imagePrompt: "桌前", videoPrompt: "固定" },
 ];
 describe("SRT 生成段", () => {
+    test("自动参考补入所属场景并去重，手动选择可排除全部场景", () => {
+        const shot = { ...shots[0], sceneIds: ["room", "garden"], frames: [{ ...narrationFrames(shots[0])[0], sceneIds: ["garden", "street"] }] };
+        expect(narrationReferenceIds(shot)).toEqual(["actor", "room", "garden", "street"]);
+        expect(narrationReferenceIds({ ...shot, referenceAssetIds: ["actor"] })).toEqual(["actor"]);
+        expect(narrationReferenceIds({ ...shot, referenceAssetIds: [] })).toEqual([]);
+    });
     test("插镜重新关联相交字幕，删镜交还时间，保持原段边界", () => {
         const cues = [
             { id: "early", startMs: 0, endMs: 600 },

@@ -1,5 +1,13 @@
 import type { NarrationFrame, NarrationShot } from "@/services/api/narration";
 
+export function narrationAutoReferenceIds(shot: NarrationShot) {
+    return [...new Set([...shot.assetIds, ...(shot.sceneIds ?? []), ...(shot.frames ?? []).flatMap((frame) => [...frame.assetIds, ...(frame.sceneIds ?? [])])])];
+}
+
+export function narrationReferenceIds(shot: NarrationShot) {
+    return shot.referenceAssetIds ?? narrationAutoReferenceIds(shot);
+}
+
 export function narrationFrames(shot: NarrationShot): NarrationFrame[] {
     return shot.frames?.length
         ? shot.frames
@@ -96,7 +104,7 @@ export function mergeNarrationSegments(shots: NarrationShot[], index: number, as
             endMs: right.endMs,
             cueIds: [...new Set([...left.cueIds, ...right.cueIds])],
             assetIds: [...new Set([...left.assetIds, ...right.assetIds])],
-            referenceAssetIds: left.referenceAssetIds || right.referenceAssetIds ? [...new Set([...(left.referenceAssetIds ?? left.assetIds), ...(right.referenceAssetIds ?? right.assetIds)])] : undefined,
+            referenceAssetIds: left.referenceAssetIds || right.referenceAssetIds ? [...new Set([...narrationReferenceIds(left), ...narrationReferenceIds(right)])] : undefined,
             action: frames.map((frame) => frame.action).join("；"),
             videoPrompt: "",
             sceneIds: left.sceneIds || right.sceneIds ? [...new Set([...(left.sceneIds ?? []), ...(right.sceneIds ?? [])])] : undefined,

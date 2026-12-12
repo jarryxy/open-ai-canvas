@@ -73,6 +73,39 @@ func TestNarrationShotContinuityReferences(t *testing.T) {
 	}
 }
 
+func TestNarrationSceneOnlyLocationReference(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	p := narrationTestModels(t, s, d.Episode.ProjectID, 1)
+	state := NarrationState{Shots: []narration.Shot{{ID: "s", AssetIDs: []string{"cup", "actor"}, SceneIDs: []string{"room"}, EndMs: 2700, VideoPrompt: "手部特写", Continuity: "restart"}}}
+	for id, kind := range map[string]string{"cup": "prop", "actor": "character", "room": "scene"} {
+		if err := db.Create(&model.Resource{ID: id, UserID: "owner", Kind: "image", Status: model.ResourceStatusReady, MimeType: "image/png"}).Error; err != nil {
+			t.Fatal(err)
+		}
+		state.Assets = append(state.Assets, narration.Asset{ID: id, Name: id, Kind: kind, ResourceID: id})
+	}
+	p.Settings.ReferenceLimit = 2
+	for _, tc := range []struct {
+		manual []string
+		want   string
+	}{
+		{nil, "actor,room"},
+		{[]string{"cup", "actor", "room"}, "cup,actor"},
+		{[]string{}, ""},
+	} {
+		if tc.manual != nil {
+			state.Shots[0].ReferenceAssetIDs = &tc.manual
+		}
+		got, err := s.prepareNarrationGeneration("owner", p, d.Episode, state, NarrationGenerationRequest{Kind: "video", TargetID: "s", Model: "video-test", Config: map[string]any{"channelId": "test", "model": "video-test"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(narrationReferenceIDs(got.References), ",") != tc.want || strings.Contains(got.Prompt, "参考图2：room（参考环境") != (tc.manual == nil) {
+			t.Fatalf("want %q, got %+v %s", tc.want, got.References, got.Prompt)
+		}
+	}
+}
+
 func TestNarrationVideoAssetPromptOmitsInternalFields(t *testing.T) {
 	s, _ := narrationTestService(t)
 	d := narrationTestEpisode(t, s)

@@ -1,3 +1,4 @@
+import { narrationAutoReferenceIds } from "./segments";
 import type { NarrationDetail, NarrationShot } from "@/services/api/narration";
 import { latestNarrationTasks, narrationAwaitingWriteback } from "./progress";
 
@@ -6,7 +7,7 @@ export function narrationPendingWrites(detail: NarrationDetail) {
 }
 
 export function narrationShotGenerationBlocked(detail: NarrationDetail, shot: NarrationShot): boolean {
-    const assets = new Set([...shot.assetIds, ...(shot.referenceAssetIds || [])]);
+    const assets = new Set([...narrationAutoReferenceIds(shot), ...(shot.referenceAssetIds || [])]);
     return narrationPendingWrites(detail).some((binding) => {
         if (binding.kind === "image") return assets.has(binding.targetId || "");
         if (binding.kind === "video" || binding.kind === "prompts") return !binding.targetId || binding.targetId === shot.id;
@@ -21,7 +22,7 @@ export function narrationImageGenerationBlocked(detail: NarrationDetail, assetId
         if (binding.kind === "video" || binding.kind === "prompts") {
             if (!binding.targetId) return true;
             const shot = detail.shots.find((item) => item.id === binding.targetId);
-            return !shot || shot.assetIds.includes(assetId) || !!shot.referenceAssetIds?.includes(assetId);
+            return !shot || narrationAutoReferenceIds(shot).includes(assetId) || !!shot.referenceAssetIds?.includes(assetId);
         }
         return true;
     });

@@ -92,7 +92,7 @@ func (g narrationGrouping) canJoin(left, right narration.Shot, assets map[string
 		left.ReferenceAssetIDs != nil || right.ReferenceAssetIDs != nil || right.Continuity == "scene_tail" {
 		return false
 	}
-	ids := narrationUnion(left.AssetIDs, right.AssetIDs)
+	ids := narrationUnion(narration.VideoReferenceIDs(left), narration.VideoReferenceIDs(right))
 	if len(ids) > g.maxImages {
 		return false
 	}
@@ -161,7 +161,7 @@ func (g narrationGrouping) organize(shots []narration.Shot, assets []narration.A
 		left.AssetIDs = narrationUnion(left.AssetIDs, shot.AssetIDs)
 		left.EndMs = shot.EndMs
 		left.Action += "；" + shot.Action
-		if !g.tailWithReferences || len(left.AssetIDs) == g.maxImages {
+		if !g.tailWithReferences || len(narration.VideoReferenceIDs(*left)) == g.maxImages {
 			left.Continuity = "restart"
 		}
 	}

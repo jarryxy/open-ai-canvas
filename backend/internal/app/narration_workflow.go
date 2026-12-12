@@ -195,6 +195,37 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 	}
 	config["narrationReferenceCapacity"] = capacity
 	if capacity > 0 && len(refs) > capacity {
+		// Select by priority, then restore the original order of the retained images.
+		for _, shot := range state.Shots {
+			if shot.ID != req.TargetID || shot.ReferenceAssetIDs != nil {
+				continue
+			}
+			rank := map[string]int{}
+			for _, a := range state.Assets {
+				switch a.Kind {
+				case "character":
+					rank[a.ID] = 2
+				case "scene":
+					rank[a.ID] = 1
+				}
+			}
+			rank["continuation"] = 3
+			indices := make([]int, len(refs))
+			priorities := make([]int, len(refs))
+			for i, raw := range refs {
+				ref, _ := raw.(map[string]any)
+				priorities[i] = rank[stringValue(ref["id"])]
+				indices[i] = i
+			}
+			sort.SliceStable(indices, func(i, j int) bool { return priorities[indices[i]] > priorities[indices[j]] })
+			sort.Ints(indices[:capacity])
+			selected := make([]any, capacity)
+			for i, index := range indices[:capacity] {
+				selected[i] = refs[index]
+			}
+			refs = selected
+			break
+		}
 		refs = refs[:capacity]
 	}
 	return operation, refs, nil

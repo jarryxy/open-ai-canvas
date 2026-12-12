@@ -40,10 +40,7 @@ func narrationVideoIntent(s narration.Shot, assets []narration.Asset) string {
 	for _, a := range assets {
 		pool[a.ID] = a
 	}
-	selected := s.AssetIDs
-	if s.ReferenceAssetIDs != nil {
-		selected = *s.ReferenceAssetIDs
-	}
+	selected := narration.VideoReferenceIDs(s)
 	refs := []ref{}
 	for _, id := range selected {
 		a := pool[id]
@@ -53,10 +50,7 @@ func narrationVideoIntent(s narration.Shot, assets []narration.Asset) string {
 }
 
 func narrationLogicalReferences(s narration.Shot, assets []narration.Asset) string {
-	ids := s.AssetIDs
-	if s.ReferenceAssetIDs != nil {
-		ids = *s.ReferenceAssetIDs
-	}
+	ids := narration.VideoReferenceIDs(s)
 	pool := map[string]string{}
 	for _, a := range assets {
 		pool[a.ID] = a.ResourceID

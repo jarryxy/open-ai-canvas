@@ -225,10 +225,7 @@ func PromptBasis(s Shot, assets []Asset, cues []Cue, context ...string) string {
 		a := byAsset[id]
 		visuals = append(visuals, visual{id, a.Name, a.Kind, a.LookName, a.ParentID, a.Description, a.Aliases})
 	}
-	refs := s.AssetIDs
-	if s.ReferenceAssetIDs != nil {
-		refs = *s.ReferenceAssetIDs
-	}
+	refs := VideoReferenceIDs(s)
 	b, _ := json.Marshal([]any{out, s.Continuity, visuals, refs, context})
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }

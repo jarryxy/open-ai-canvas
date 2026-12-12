@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { generateNarrationTask, prepareNarrationVideo, type NarrationDetail, type NarrationModelChoice, type NarrationShot, type NarrationRewritePatch } from "@/services/api/narration";
 import { useUserStore } from "@/stores/use-user-store";
 import { modelOptionName, resolveModelChannel, useEffectiveConfig } from "@/stores/use-config-store";
+import { narrationReferenceIds } from "@/lib/narration/segments";
 import { narrationChoiceToModel } from "@/lib/narration/model-choice";
 import { priceTiersForCurrentSelection } from "@/lib/model-pricing";
 import type { ModelRequirements } from "@/lib/model-selection";
@@ -137,8 +138,8 @@ export function NarrationVideoControls({
     const receipt = [
         {
             label: "参考图实发",
-            value: prepared ? `${prepared.references.filter((ref) => ref.id !== "continuation").length}/${(shot.referenceAssetIds ?? shot.assetIds).length} 张（不含续接首帧）` : "等待请求计算",
-            tone: prepared && prepared.references.filter((ref) => ref.id !== "continuation").length === (shot.referenceAssetIds ?? shot.assetIds).length ? "ok" : "warn",
+            value: prepared ? `${prepared.references.filter((ref) => ref.id !== "continuation").length}/${narrationReferenceIds(shot).length} 张（不含续接首帧）` : "等待请求计算",
+            tone: prepared && prepared.references.filter((ref) => ref.id !== "continuation").length === narrationReferenceIds(shot).length ? "ok" : "warn",
         },
         {
             label: prepared?.references.some((ref) => ref.id === "continuation" && ref.role === "reference_image") ? "开场参考" : "首帧",

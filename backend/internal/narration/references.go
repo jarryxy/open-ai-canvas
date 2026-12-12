@@ -8,6 +8,14 @@ import (
 
 var imageReferenceNumber = regexp.MustCompile(`(?:参考图|图)\s*([0-9]+)`)
 
+// An explicit selection, including an empty one, replaces automatic references.
+func VideoReferenceIDs(shot Shot) []string {
+	if shot.ReferenceAssetIDs != nil {
+		return *shot.ReferenceAssetIDs
+	}
+	return ShotAssetIDs(shot)
+}
+
 // Includes script and explicit generation references for deletion and version checks.
 func ShotAssetIDs(shot Shot) []string {
 	ids := append([]string{}, shot.AssetIDs...)

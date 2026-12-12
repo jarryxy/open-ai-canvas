@@ -11,7 +11,7 @@ description: 信封、错误码与 OpenAPI
 
 - 分集详情中的 `shots` 表示生成段，`frames` 表示按绝对毫秒排列的实际镜头。每镜的 `movement` 描述单镜运动，段级 `videoPrompt` 保存完整正文。`sceneIds` 表示场景归属，`assetIds` 表示出镜资产，`referenceAssetIds` 单独控制发图顺序。服务端保存时从实际镜头重新计算段级摘要和字幕交集。
 - 返回的 `promptStatus` 区分 `missing/ready/review`，`videoStatus` 区分 `missing/ready/review/stale`。客户端不能通过普通分集 PATCH 自行修改核对状态。
-- `POST /api/narration/episodes/:episodeId/review` 提交 `revision`、`expectedStateHash`、`targetId` 及 `action`。用 `confirm-prompt` 确认现有正文，用 `confirm-video` 继续采用当前视频，两项分别操作。`restore-prompt` 恢复上一版正文并重新判断与分镜的关系。成功返回当前分集详情，全程无生成任务。
+- `POST /api/narration/episodes/:episodeId/review` 提交 `revision`、`expectedStateHash` 及 `action`。单段操作另传 `targetId`，用 `confirm-prompt` 确认现有正文，用 `confirm-video` 继续采用当前视频，用 `restore-prompt` 恢复上一版正文。`confirm-prompts` 不传 `targetId`，仅确认本集所有待核对提示词，逐段校验通过后一次保存，失败时整批不写入。成功返回当前分集详情，全程无生成任务。
 - 批量撰写通过分集的 `POST /tasks` 提交 `kind: "prompts"`、所选 `targetIds` 和版本信息。只有显式允许 `includeProtected` 才能覆盖其中的人工精修、已采用候选或来源不明的正文。单段手动视频任务可显式指定 `useCurrentPrompt` 以使用待核对正文，仍须通过时长、素材与参考图等检查。
 
 - `POST /api/narration/episodes/:episodeId/prompt-rewrite-prepare` 传入 `revision`、`expectedStateHash`、`targetId`、`rewriteMode`。片场默认传 `smart`（智能联动），另有 `redesign`（重新设计本段镜头）和 `prompt`（仅修改正文，省略时使用）。服务端核对归属、分集版本、内容摘要及目标段，返回 `prompt` 与 `thinkingLevel`。上下文沿用作品技能和分镜要求，提供字幕、可用资产及只读的前后段接戏信息。片场以当前底稿或上一版候选发起一次文本任务。

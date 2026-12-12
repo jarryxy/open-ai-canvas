@@ -146,7 +146,8 @@ export const updateNarrationEpisode = (
     input: NarrationRewritePatch | { revision: number; expectedStateHash?: string; voiceSamples?: Record<string, string>; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> },
 ) => http.patch<NarrationDetail>(episodePath(id), input);
 export type NarrationReviewAction = "confirm-prompt" | "confirm-video" | "restore-prompt";
-export const reviewNarrationShot = (id: string, input: { revision: number; expectedStateHash: string; targetId: string; action: NarrationReviewAction }) => http.post<NarrationDetail>(`${episodePath(id)}/review`, input);
+export const reviewNarrationShot = (id: string, input: { revision: number; expectedStateHash: string } & ({ targetId: string; action: NarrationReviewAction } | { action: "confirm-prompts" })) =>
+    http.post<NarrationDetail>(`${episodePath(id)}/review`, input);
 export const replaceNarrationSrt = (id: string, input: { revision: number; fileName: string; srt: string }) => http.post<NarrationDetail>(`${episodePath(id)}/srt`, input);
 export const deleteNarrationEpisode = (id: string) => http.delete(episodePath(id));
 export const downloadNarrationSrt = (id: string) => http.raw<Blob>({ url: `${episodePath(id)}/srt`, method: "GET", responseType: "blob" }).then((result) => result.data);

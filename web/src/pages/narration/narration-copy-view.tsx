@@ -8,6 +8,7 @@ import { narrationFrames, narrationSceneIds } from "@/lib/narration/segments";
 import { narrationPromptStatus } from "@/lib/narration/review";
 import type { NarrationCue, NarrationDetail, NarrationShot } from "@/services/api/narration";
 
+import { NarrationBatchReview } from "./narration-review-actions";
 import "./narration-copy-view.css";
 
 type NarrationCopyViewProps = {
@@ -182,6 +183,7 @@ export default function NarrationCopyView({ detail, busy, replacingDisabled = bu
                             仅看待核对
                         </button>
                     )}
+                    <NarrationBatchReview key={episode.id} detail={detail} disabled={busy || replacingDisabled || needsReview} />
                     {planningControls ? <div className="narration-copy-planning">{planningControls}</div> : null}
                     {detail.warnings.length ? (
                         <div className="narration-copy-warnings" role="status" aria-label="SRT 解析提示">

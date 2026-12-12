@@ -272,8 +272,9 @@ func (s *Service) ReviewNarrationShot(user, id string, req NarrationReviewReques
 	if err != nil {
 		return nil, err
 	}
-	if req.ExpectedStateHash == "" || req.Revision <= 0 || req.TargetID == "" {
-		return nil, BadAuthRequest("必须提供目标段、分集修订与内容摘要")
+	batch := req.Action == "confirm-prompts"
+	if req.ExpectedStateHash == "" || req.Revision <= 0 || (req.TargetID == "") != batch {
+		return nil, BadAuthRequest("请检查核对范围、分集修订与内容摘要")
 	}
 	if req.Revision != e.Revision || req.ExpectedStateHash != fmt.Sprintf("%x", sha256.Sum256([]byte(e.StateJSON))) {
 		return nil, &AppError{Status: 409, Code: 409, Reason: "narration_state_conflict", Message: "本集内容已变化，请重新读取后核对"}
@@ -292,49 +293,23 @@ func (s *Service) ReviewNarrationShot(user, id string, req NarrationReviewReques
 	if err != nil {
 		return nil, BadAuthRequest(err.Error())
 	}
+	matched := false
 	for i := range state.Shots {
 		shot := &state.Shots[i]
-		if shot.ID != req.TargetID {
+		if batch && shot.PromptStatus != "review" || !batch && shot.ID != req.TargetID {
 			continue
 		}
-		basis := narrationPromptBasis(state, i, cues)
+		matched = true
 		switch req.Action {
-		case "confirm-prompt":
-			if strings.TrimSpace(shot.VideoPrompt) == "" {
-				return nil, BadAuthRequest("没有可确认的正文")
-			}
-			// Also validate model limits and actual reference numbers before approval.
-			choice := p.Settings.Models["video"]
-			var bound string
-			if narrationChoicePresent(choice) {
-				preview, err := s.prepareNarrationGeneration(user, p, e, state, NarrationGenerationRequest{Kind: "video", TargetID: shot.ID, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config, Preview: true, checkReferencesOnly: true})
-				if err != nil {
-					return nil, err
+		case "confirm-prompt", "confirm-prompts":
+			if err := s.confirmNarrationPrompt(user, p, e, state, i, cues); err != nil {
+				if appErr, ok := err.(*AppError); batch && ok {
+					failure := *appErr
+					failure.Message = fmt.Sprintf("第 %d 段：%s", i+1, appErr.Message)
+					return nil, &failure
 				}
-				if !narrationActualReferencesMatch(*shot, preview.References) {
-					return nil, BadAuthRequest("实发参考图顺序已变化，请先修改正文中的图号")
-				}
-				if err = narration.ValidateReferenceNumbers(shot.VideoPrompt, len(preview.References)); err != nil {
-					return nil, BadAuthRequest(err.Error())
-				}
-				if narration.ValidateReferenceNumbers(shot.VideoPrompt, 0) != nil {
-					bound = narrationLogicalReferences(*shot, state.Assets) + "|" + narrationDigest(narrationReferenceIDs(preview.References))
-				}
-				if limit, _ := preview.Config["narrationPromptMaxChars"].(int); limit > 0 && utf8.RuneCountInString(preview.Prompt) > limit {
-					return nil, BadAuthRequest("当前提示词超过模型上限")
-				}
+				return nil, err
 			}
-			if !narrationChoicePresent(choice) && narration.ValidateReferenceNumbers(shot.VideoPrompt, 0) != nil {
-				return nil, BadAuthRequest("请选择视频模型后核对参考图编号")
-			}
-			if narrationReferencePlan(shot.PromptReferenceHash) != narrationLogicalReferences(*shot, state.Assets) && narration.ValidateReferenceNumbers(shot.VideoPrompt, 0) != nil {
-				return nil, BadAuthRequest("参考图顺序已变化，请修改正文中的图号后再确认")
-			}
-			if bound != "" {
-				shot.PromptReferenceHash = bound
-			}
-			shot.PromptSourceHash = basis
-			shot.PromptSource = "manual"
 		case "confirm-video":
 			if shot.ResourceID == "" {
 				return nil, BadAuthRequest("没有可确认的视频")
@@ -359,20 +334,68 @@ func (s *Service) ReviewNarrationShot(user, id string, req NarrationReviewReques
 		default:
 			return nil, BadAuthRequest("不支持的核对操作")
 		}
-		refreshNarrationReviews(&state, cues)
-		e.StateJSON = narrationJSON(state)
-		if len(e.StateJSON) > 2<<20 {
-			return nil, BadAuthRequest("本集编辑数据过大")
+		if !batch {
+			break
 		}
-		if req.Action == "restore-prompt" {
-			err = s.repo.UpdateNarrationEpisode(e, req.Revision, newID(), previous)
-		} else {
-			err = s.repo.UpdateNarrationReview(e, previous)
-		}
-		if err != nil {
-			return nil, narrationError(err)
-		}
-		return s.NarrationEpisode(user, id)
 	}
-	return nil, BadAuthRequest("目标段不存在")
+	if !matched {
+		if batch {
+			return nil, BadAuthRequest("本集没有待核对的提示词")
+		}
+		return nil, BadAuthRequest("目标段不存在")
+	}
+	refreshNarrationReviews(&state, cues)
+	e.StateJSON = narrationJSON(state)
+	if len(e.StateJSON) > 2<<20 {
+		return nil, BadAuthRequest("本集编辑数据过大")
+	}
+	if req.Action == "restore-prompt" {
+		err = s.repo.UpdateNarrationEpisode(e, req.Revision, newID(), previous)
+	} else {
+		err = s.repo.UpdateNarrationReview(e, previous)
+	}
+	if err != nil {
+		return nil, narrationError(err)
+	}
+	return s.NarrationEpisode(user, id)
+}
+
+func (s *Service) confirmNarrationPrompt(user string, p *model.NarrationProject, e *model.NarrationEpisode, state NarrationState, i int, cues []narration.Cue) error {
+	shot := &state.Shots[i]
+	if strings.TrimSpace(shot.VideoPrompt) == "" {
+		return BadAuthRequest("没有可确认的正文")
+	}
+	// Also validate model limits and actual reference numbers before approval.
+	choice := p.Settings.Models["video"]
+	var bound string
+	if narrationChoicePresent(choice) {
+		preview, err := s.prepareNarrationGeneration(user, p, e, state, NarrationGenerationRequest{Kind: "video", TargetID: shot.ID, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config, Preview: true, checkReferencesOnly: true})
+		if err != nil {
+			return err
+		}
+		if !narrationActualReferencesMatch(*shot, preview.References) {
+			return BadAuthRequest("实发参考图顺序已变化，请先修改正文中的图号")
+		}
+		if err = narration.ValidateReferenceNumbers(shot.VideoPrompt, len(preview.References)); err != nil {
+			return BadAuthRequest(err.Error())
+		}
+		if narration.ValidateReferenceNumbers(shot.VideoPrompt, 0) != nil {
+			bound = narrationLogicalReferences(*shot, state.Assets) + "|" + narrationDigest(narrationReferenceIDs(preview.References))
+		}
+		if limit, _ := preview.Config["narrationPromptMaxChars"].(int); limit > 0 && utf8.RuneCountInString(preview.Prompt) > limit {
+			return BadAuthRequest("当前提示词超过模型上限")
+		}
+	}
+	if !narrationChoicePresent(choice) && narration.ValidateReferenceNumbers(shot.VideoPrompt, 0) != nil {
+		return BadAuthRequest("请选择视频模型后核对参考图编号")
+	}
+	if narrationReferencePlan(shot.PromptReferenceHash) != narrationLogicalReferences(*shot, state.Assets) && narration.ValidateReferenceNumbers(shot.VideoPrompt, 0) != nil {
+		return BadAuthRequest("参考图顺序已变化，请修改正文中的图号后再确认")
+	}
+	if bound != "" {
+		shot.PromptReferenceHash = bound
+	}
+	shot.PromptSourceHash = narrationPromptBasis(state, i, cues)
+	shot.PromptSource = "manual"
+	return nil
 }

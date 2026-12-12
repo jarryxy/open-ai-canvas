@@ -9,6 +9,51 @@ import (
 	"yingce/backend/internal/narration"
 )
 
+func TestNarrationConfirmPromptsAtomic(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	state := d.NarrationState
+	state.Shots = []narration.Shot{
+		{ID: "one", VideoPrompt: "开门", PromptSourceHash: "old", ResourceID: "video", VideoReviewHash: "unconfirmed"},
+		{ID: "two", VideoPrompt: "参考图1中的人物", PromptSourceHash: "old"},
+		{ID: "three", VideoPrompt: "停步", PromptSource: "ai"},
+		{ID: "four"},
+	}
+	save := func() NarrationReviewRequest {
+		t.Helper()
+		if err := db.Model(d.Episode).Update("state_json", narrationJSON(state)).Error; err != nil {
+			t.Fatal(err)
+		}
+		current, err := s.NarrationEpisode("owner", d.Episode.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NarrationReviewRequest{Revision: current.Episode.Revision, ExpectedStateHash: current.StateHash, Action: "confirm-prompts"}
+	}
+	req := save()
+	if _, err := s.ReviewNarrationShot("owner", d.Episode.ID, req); err == nil || !strings.Contains(err.Error(), "第 2 段") {
+		t.Fatalf("expected reference failure on segment 2: %v", err)
+	}
+	current, err := s.NarrationEpisode("owner", d.Episode.ID)
+	if err != nil || current.StateHash != req.ExpectedStateHash {
+		t.Fatalf("partial write: %v", err)
+	}
+	state.Shots[1].VideoPrompt = "进门"
+	req = save()
+	updated, err := s.ReviewNarrationShot("owner", d.Episode.ID, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shots := updated.Shots
+	if shots[0].VideoPrompt != "开门" || shots[0].PromptStatus != "ready" || shots[0].VideoStatus != "review" || shots[0].ResourceID != "video" ||
+		shots[1].PromptStatus != "ready" || shots[1].VideoPrompt != "进门" || shots[2].PromptSource != "ai" || shots[3].PromptStatus != "missing" {
+		t.Fatalf("unexpected review result: %+v", shots)
+	}
+	if _, err = s.ReviewNarrationShot("owner", d.Episode.ID, req); err == nil {
+		t.Fatal("accepted stale request")
+	}
+}
+
 func TestNarrationRetryRetainsProtectedPromptSelection(t *testing.T) {
 	s, db := narrationTestService(t)
 	d := narrationTestEpisode(t, s)

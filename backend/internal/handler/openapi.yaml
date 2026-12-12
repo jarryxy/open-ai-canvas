@@ -1345,21 +1345,28 @@ paths:
       - { name: episodeId, in: path, required: true, schema: { type: string } }
     post:
       tags: [narration]
-      summary: 核对单段提示词或视频，或恢复上一版提示词
+      summary: 核对单段或全集待核对提示词、核对单段视频或恢复上一版提示词
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [revision, expectedStateHash, targetId, action]
+              required: [revision, expectedStateHash, action]
+              oneOf:
+                - required: [targetId]
+                  properties:
+                    action: { type: string, enum: [confirm-prompt, confirm-video, restore-prompt] }
+                - properties:
+                    action: { type: string, enum: [confirm-prompts] }
+                  not: { required: [targetId] }
               properties:
                 revision: { type: integer, format: int64 }
                 expectedStateHash: { type: string, minLength: 1 }
-                targetId: { type: string }
-                action: { type: string, enum: [confirm-prompt, confirm-video, restore-prompt] }
+                targetId: { type: string, minLength: 1 }
+                action: { type: string, enum: [confirm-prompt, confirm-prompts, confirm-video, restore-prompt] }
       responses:
-        "200": { description: 返回更新后的分集详情。三种操作均不创建生成任务。 }
+        "200": { description: 返回更新后的分集详情。核对和恢复均不创建生成任务。 }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }

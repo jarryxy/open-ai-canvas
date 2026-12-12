@@ -49,7 +49,6 @@ func TestNarrationStepSettingsReachTaskAdmission(t *testing.T) {
 	d := narrationTestEpisode(t, s)
 	p := narrationTestModels(t, s, d.Episode.ProjectID, 1)
 	p.Settings.TextThinking = map[string]string{"bible": "low", "script": "high", "prompt": "medium"}
-	p.Settings.ReviewMode = "auto"
 	for _, step := range []string{"bible", "script", "prompt"} {
 		p.Settings.Models[step+"Text"] = model.NarrationModelChoice{Provider: "system", Model: step, Config: map[string]any{"channelId": "test", "model": step}}
 	}
@@ -59,9 +58,6 @@ func TestNarrationStepSettingsReachTaskAdmission(t *testing.T) {
 	}
 	requests := []CreateTaskRequest{}
 	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusSucceeded)
-	if _, err := s.SetNarrationRunning("owner", p.ID, NarrationRunRequest{ExpectedRevision: 1}, true); err != nil {
-		t.Fatal(err)
-	}
 	results := []string{
 		narrationJSON(NarrationState{Assets: []narration.Asset{{ID: "a1", Kind: "character", Name: "主角", Description: "红衣"}}}),
 		narrationJSON(NarrationState{Shots: []narration.Shot{{ID: "s1", CueIDs: []string{"cue-1"}, AssetIDs: []string{"a1"}, StartMs: 0, EndMs: 2700, Action: "推门"}}}),
@@ -69,6 +65,12 @@ func TestNarrationStepSettingsReachTaskAdmission(t *testing.T) {
 	}
 	for i, step := range []string{"bible", "script", "prompt"} {
 		if err := s.advanceNarrationProjects(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if len(requests) != i {
+			t.Fatal("unexpected automatic submission")
+		}
+		if _, err := s.CreateNarrationTask("owner", d.Episode.ID, NarrationGenerationRequest{Revision: d.Episode.Revision, Kind: []string{"assets", "plan", "prompts"}[i], IdempotencyKey: newID(), FillMissing: i == 2}); err != nil {
 			t.Fatal(err)
 		}
 		if len(requests) != i+1 {
@@ -96,11 +98,18 @@ func TestNarrationStepSettingsReachTaskAdmission(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		d = current
 		if !current.Tasks[0].Applied {
 			t.Fatal("successful text result was not adopted")
 		}
 	}
 	if err := s.advanceNarrationProjects(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 3 {
+		t.Fatal("automatically submitted images")
+	}
+	if _, err := s.CreateNarrationTask("owner", d.Episode.ID, NarrationGenerationRequest{Revision: d.Episode.Revision, Kind: "image", TargetID: "a1", IdempotencyKey: newID()}); err != nil {
 		t.Fatal(err)
 	}
 	if len(requests) != 4 || requests[3].Type != "canvas_image" {

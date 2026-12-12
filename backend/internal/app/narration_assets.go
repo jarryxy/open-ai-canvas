@@ -19,6 +19,9 @@ type NarrationAssetUsage struct {
 	Stale        bool   `json:"stale"`
 }
 type NarrationAssetView struct {
+	TaskID      string `json:"taskId,omitempty"`
+	CanCancel   bool   `json:"canCancel,omitempty"`
+	WriteFailed bool   `json:"writeFailed,omitempty"`
 	narration.Asset
 	Usage     []NarrationAssetUsage `json:"usage"`
 	EpisodeID string                `json:"episodeId"`
@@ -97,10 +100,14 @@ func (s *Service) NarrationAssets(user, project string) ([]NarrationAssetView, e
 	if err != nil {
 		return nil, err
 	}
-	catalogue, err := s.repo.NarrationAssetCatalogue(user, project)
-	if err != nil {
-		return nil, err
+	var catalogue []narration.Asset
+	if p.AssetsJSON != "" {
+		if err := json.Unmarshal([]byte(p.AssetsJSON), &catalogue); err != nil {
+			return nil, err
+		}
 	}
+	states := make([]NarrationState, len(episodes))
+	migrated := false
 	// One-time import of existing per-episode assets. Preserve identity; different
 	// assets that happened to use the same model-generated ID are kept separate.
 	{
@@ -108,9 +115,13 @@ func (s *Service) NarrationAssets(user, project string) ([]NarrationAssetView, e
 		for _, a := range catalogue {
 			seen[a.ID] = true
 		}
-		for _, e := range episodes {
-			state := narrationState(&e)
-			narrationUpgradeFinal(p, &e, &state)
+		for i, e := range episodes {
+			var state NarrationState
+			if e.StateJSON != "" {
+				if err := json.Unmarshal([]byte(e.StateJSON), &state); err != nil {
+					return nil, err
+				}
+			}
 			legacy := false
 			for _, a := range state.Assets {
 				if a.Version == 0 {
@@ -118,8 +129,17 @@ func (s *Service) NarrationAssets(user, project string) ([]NarrationAssetView, e
 				}
 			}
 			if !legacy {
+				cues, _, _ := narration.ParseSRT(e.SRT)
+				normalizeNarrationShots(&state, cues)
+				for j := range state.Shots {
+					refreshNarrationVideoReview(&state.Shots[j], state.Assets, cues)
+				}
+				states[i] = state
 				continue
 			}
+			state = narrationState(&e)
+			narrationUpgradeFinal(p, &e, &state)
+			migrated = true
 			for i, a := range state.Assets {
 				if a.Version > 0 {
 					continue
@@ -139,6 +159,8 @@ func (s *Service) NarrationAssets(user, project string) ([]NarrationAssetView, e
 				return nil, err
 			}
 		}
+	}
+	if migrated {
 		catalogue, err = s.repo.NarrationAssetCatalogue(user, project)
 		if err != nil {
 			return nil, err
@@ -147,96 +169,159 @@ func (s *Service) NarrationAssets(user, project string) ([]NarrationAssetView, e
 		if err != nil {
 			return nil, err
 		}
+		states = make([]NarrationState, len(episodes))
+		for i := range episodes {
+			states[i] = narrationState(&episodes[i])
+		}
 	}
-	out := make([]NarrationAssetView, 0, len(catalogue))
-	tasksByEpisode := map[string][]model.NarrationTask{}
-	for _, e := range episodes {
-		tasks, err := s.repo.NarrationTasks(e.ID)
-		if err != nil {
+	out := make([]NarrationAssetView, len(catalogue))
+	byID := make(map[string]*NarrationAssetView, len(catalogue))
+	for i, a := range catalogue {
+		view := &out[i]
+		*view = NarrationAssetView{Asset: a, Usage: []NarrationAssetUsage{}, Status: "draft"}
+		if a.ResourceID != "" {
+			view.Status = "ready"
+		}
+		byID[a.ID] = view
+	}
+	rows, err := s.repo.NarrationProjectImageStatuses(user, project)
+	if err != nil {
+		return nil, err
+	}
+	byEpisode := make(map[string][]repository.NarrationImageStatus)
+	for _, row := range rows {
+		byEpisode[row.EpisodeID] = append(byEpisode[row.EpisodeID], row)
+	}
+	for i, e := range episodes {
+		local := make(map[string]*NarrationAssetView, len(states[i].Assets))
+		for _, a := range states[i].Assets {
+			if view := byID[a.ID]; view != nil {
+				local[a.ID] = view
+				if view.EpisodeID == "" {
+					view.EpisodeID = e.ID
+				}
+			}
+		}
+		for _, shot := range states[i].Shots {
+			for _, id := range narration.ShotAssetIDs(shot) {
+				if view := local[id]; view != nil {
+					view.Usage = append(view.Usage, NarrationAssetUsage{e.ID, e.Title, shot.ID, shot.AssetsStale})
+				}
+			}
+		}
+		for _, row := range byEpisode[e.ID] {
+			if view := local[row.TargetID]; view != nil && row.Revision == e.Revision {
+				if err := applyNarrationImageRow(view, row); err != nil {
+					return nil, err
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func applyNarrationImageRow(v *NarrationAssetView, row repository.NarrationImageStatus) error {
+	if row.Status == nil {
+		if row.TaskID != "" {
+			return gorm.ErrRecordNotFound
+		}
+		v.Status = "busy"
+		return nil
+	}
+	previous := v.Status
+	applyNarrationImageResult(v, row.ApplyError, *row.Status, row.InputJSON)
+	if previous != v.Status || v.Status == "failed" && row.ApplyError != "" {
+		v.TaskID = row.TaskID
+		v.CanCancel = v.Status == "busy" && !taskUpstreamSubmitted(&model.Task{Status: model.TaskStatus(*row.Status), Stage: row.Stage, MediaStage: row.MediaStage, ProviderRequestID: row.ProviderRequestID})
+		v.WriteFailed = v.Status == "failed" && row.ApplyError != ""
+	}
+	return nil
+}
+
+func applyNarrationImageResult(v *NarrationAssetView, applyError, status, inputJSON string) {
+	if inputJSON != "" {
+		var input struct {
+			Version *int64 `json:"narrationAssetVersion"`
+		}
+		_ = json.Unmarshal([]byte(inputJSON), &input)
+		if input.Version != nil && *input.Version != v.Version {
+			return
+		}
+	}
+	if applyError == "" && (status == "queued" || status == "running") {
+		v.Status, v.Error = "busy", ""
+	} else if v.Status != "busy" && v.Status != "pending" {
+		switch {
+		case applyError != "":
+			v.Status, v.Error = "failed", applyError
+		case status == "succeeded":
+			v.Status, v.Error = "pending", ""
+		case status == "failed":
+			v.Status, v.Error = "failed", "参考图任务失败，请在待处理中查看任务详情"
+		}
+	}
+}
+
+func (s *Service) narrationGenerationAsset(user, project, id, episodeID string) (*NarrationAssetView, error) {
+	asset, linked, err := s.repo.NarrationGenerationAsset(user, project, id, episodeID)
+	if err != nil || asset == nil {
+		return nil, err
+	}
+	view := &NarrationAssetView{Asset: *asset, EpisodeID: linked, Status: "draft"}
+	if asset.ResourceID != "" {
+		view.Status = "ready"
+	}
+	rows, err := s.repo.NarrationProjectImageStatuses(user, project, id)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if err := applyNarrationImageRow(view, row); err != nil {
 			return nil, err
 		}
-		tasksByEpisode[e.ID] = tasks
 	}
-	for _, a := range catalogue {
-		v := NarrationAssetView{Asset: a, Usage: []NarrationAssetUsage{}, Status: "draft"}
+	return view, nil
+}
+
+func (s *Service) NarrationSelectedAssetStates(user, project string, ids []string) ([]NarrationAssetView, error) {
+	if _, err := s.repo.NarrationGenerationProject(user, project); err != nil {
+		return nil, narrationError(err)
+	}
+	return s.selectedNarrationAssets(user, project, ids, false)
+}
+
+func (s *Service) selectedNarrationAssets(user, project string, ids []string, links bool) ([]NarrationAssetView, error) {
+	if len(ids) == 0 {
+		return []NarrationAssetView{}, nil
+	}
+	assets, episodes, err := s.repo.NarrationSelectedAssets(user, project, ids, links)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.repo.NarrationProjectImageStatuses(user, project, ids...)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]NarrationAssetView, len(assets))
+	byID := map[string]*NarrationAssetView{}
+	for i, a := range assets {
+		v := &views[i]
+		*v = NarrationAssetView{Asset: a, EpisodeID: episodes[a.ID], Status: "draft"}
 		if a.ResourceID != "" {
 			v.Status = "ready"
 		}
-		for _, e := range episodes {
-			state := narrationState(&e)
-			belongs := false
-			for _, local := range state.Assets {
-				if local.ID == a.ID {
-					belongs = true
-					if v.EpisodeID == "" {
-						v.EpisodeID = e.ID
-					}
-					break
-				}
-			}
-			if !belongs {
-				continue
-			}
-			for _, shot := range state.Shots {
-				for _, id := range narration.ShotAssetIDs(shot) {
-					if id == a.ID {
-						v.Usage = append(v.Usage, NarrationAssetUsage{e.ID, e.Title, shot.ID, shot.AssetsStale})
-						break
-					}
-				}
-			}
-			tasks := tasksByEpisode[e.ID]
-			for _, t := range tasks {
-				if t.Kind != "image" || t.TargetID != a.ID || t.Revision != e.Revision {
-					continue
-				}
-				if !t.Applied {
-					if t.TaskID != "" {
-						raw, err := s.repo.TaskForUser(user, t.TaskID)
-						if err != nil {
-							return nil, err
-						}
-						var input struct {
-							Version *int64 `json:"narrationAssetVersion"`
-						}
-						_ = json.Unmarshal([]byte(raw.InputJSON), &input)
-						if input.Version != nil && *input.Version != a.Version {
-							break
-						}
-					}
-					if t.ApplyError != "" {
-						if v.Status != "busy" && v.Status != "pending" {
-							v.Status = "failed"
-							v.Error = t.ApplyError
-						}
-					} else if t.TaskID != "" {
-						task, readErr := s.repo.TaskForUser(user, t.TaskID)
-						if readErr != nil {
-							return nil, readErr
-						}
-						switch task.Status {
-						case model.TaskStatusQueued, model.TaskStatusRunning:
-							v.Status = "busy"
-							v.Error = ""
-						case model.TaskStatusSucceeded:
-							if v.Status != "busy" {
-								v.Status = "pending"
-								v.Error = ""
-							}
-						case model.TaskStatusFailed, model.TaskStatusCancelled:
-							if v.Status != "busy" && v.Status != "pending" {
-								v.Status = "failed"
-								v.Error = "参考图任务失败，请在待处理中查看任务详情"
-							}
-						}
-					}
-				}
-				break
-			}
-		}
-		out = append(out, v)
+		byID[a.ID] = v
 	}
-	return out, nil
+	for _, r := range rows {
+		v := byID[r.TargetID]
+		if v == nil {
+			continue
+		}
+		if err := applyNarrationImageRow(v, r); err != nil {
+			return nil, err
+		}
+	}
+	return views, nil
 }
 
 func onlyVoiceInstructionsChanged(a, b narration.Asset) bool {
@@ -601,13 +686,17 @@ func (s *Service) regenerateNarrationAssetShots(user, project, id string) *Narra
 }
 
 type NarrationAssetBatch struct {
-	IDs  []string `json:"ids"`
-	Mode string   `json:"mode"`
+	IDs       []string `json:"ids"`
+	Mode      string   `json:"mode"`
+	EpisodeID string   `json:"episodeId,omitempty"`
 }
 type NarrationAssetBatchResult struct {
-	Queued  int      `json:"queued"`
-	Skipped int      `json:"skipped"`
-	Failed  []string `json:"failed"`
+	TaskID    string   `json:"taskId,omitempty"`
+	CanCancel bool     `json:"canCancel,omitempty"`
+	QueuedIDs []string `json:"queuedIds,omitempty"`
+	Queued    int      `json:"queued"`
+	Skipped   int      `json:"skipped"`
+	Failed    []string `json:"failed"`
 }
 
 func (s *Service) GenerateNarrationAssets(user, project string, req NarrationAssetBatch) (*NarrationAssetBatchResult, error) {
@@ -617,14 +706,24 @@ func (s *Service) GenerateNarrationAssets(user, project string, req NarrationAss
 	if len(req.IDs) == 0 || len(req.IDs) > 500 {
 		return nil, BadAuthRequest("请选择 1–500 个资产")
 	}
-	p, err := s.narrationOwnedProject(user, project)
+	p, err := s.repo.NarrationGenerationProject(user, project)
 	if err != nil {
-		return nil, err
+		return nil, narrationError(err)
 	}
-	if p.Status == "paused" {
+	normalizeNarrationProject(p)
+	if p.Status == "paused" && len(req.IDs) != 1 {
 		return nil, BadAuthRequest("请先恢复作品再生成")
 	}
-	views, err := s.NarrationAssets(user, project)
+	var views []NarrationAssetView
+	if len(req.IDs) == 1 {
+		var view *NarrationAssetView
+		view, err = s.narrationGenerationAsset(user, project, req.IDs[0], req.EpisodeID)
+		if view != nil {
+			views = append(views, *view)
+		}
+	} else {
+		views, err = s.selectedNarrationAssets(user, project, req.IDs, true)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -638,41 +737,73 @@ func (s *Service) GenerateNarrationAssets(user, project string, req NarrationAss
 			continue
 		}
 		delete(requested, a.ID)
-		if a.Locked || a.Status == "busy" || a.Status == "pending" || (req.Mode == "missing" && a.ResourceID != "") || (req.Mode == "failed" && a.Status != "failed") {
+		if a.Locked || a.Status == "busy" || a.Status == "pending" || (a.WriteFailed && req.Mode != "regenerate") || (req.Mode == "missing" && a.ResourceID != "") || (req.Mode == "failed" && a.Status != "failed") {
 			result.Skipped++
 			continue
 		}
 		if a.EpisodeID == "" {
-			episodes, readErr := s.repo.NarrationEpisodes(user, project)
+			episodeID, readErr := s.linkNarrationImage(user, p, a.Asset)
 			if readErr != nil {
 				result.Failed = append(result.Failed, a.Name+"："+readErr.Error())
 				continue
 			}
-			if len(episodes) == 0 {
+			if episodeID == "" {
 				result.Failed = append(result.Failed, a.Name+"：请先新增分集")
 				continue
 			}
-			if _, linkErr := s.MutateNarrationAsset(user, project, NarrationAssetRequest{Action: "link", EpisodeID: episodes[0].ID, SourceProjectID: project, SourceAssetID: a.ID}); linkErr != nil {
-				result.Failed = append(result.Failed, a.Name+"："+linkErr.Error())
-				continue
-			}
-			a.EpisodeID = episodes[0].ID
+			a.EpisodeID = episodeID
 		}
-		d, readErr := s.NarrationEpisode(user, a.EpisodeID)
+		e, readErr := s.repo.NarrationImageEpisode(user, project, a.EpisodeID, a.ID)
 		if readErr != nil {
 			result.Failed = append(result.Failed, a.Name+"："+readErr.Error())
 			continue
 		}
-		choice := narrationChoiceFor(p, d, "image", a.ID)
-		_, generateErr := s.CreateNarrationTask(user, d.Episode.ID, NarrationGenerationRequest{Revision: d.Episode.Revision, Kind: "image", TargetID: a.ID, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config, IdempotencyKey: newID()})
+		task, generateErr := s.createNarrationTaskFromSnapshot(user, p, &e.NarrationEpisode, NarrationGenerationRequest{Revision: e.Revision, Kind: "image", TargetID: a.ID, IdempotencyKey: newID()}, len(req.IDs) == 1, e.AssetJSON)
 		if generateErr != nil {
 			result.Failed = append(result.Failed, a.Name+"："+generateErr.Error())
 		} else {
 			result.Queued++
+			result.QueuedIDs = append(result.QueuedIDs, a.ID)
+			if len(req.IDs) == 1 {
+				result.TaskID = task.ID
+				result.CanCancel = !taskUpstreamSubmitted(task)
+			}
 		}
 	}
 	for id := range requested {
 		result.Failed = append(result.Failed, id+"：资产不存在")
 	}
 	return result, nil
+}
+func (s *Service) linkNarrationImage(user string, p *model.NarrationProject, asset narration.Asset) (string, error) {
+	return s.repo.LinkNarrationGenerationAsset(user, p.ID, asset, newID(), func(e *model.NarrationEpisode, family []narration.Asset) error {
+		before := narrationState(e)
+		state := narrationState(e)
+		narrationUpgradeFinal(p, e, &state)
+		present := map[string]bool{}
+		for _, existing := range state.Assets {
+			present[existing.ID] = true
+		}
+		for _, member := range family {
+			if !present[member.ID] {
+				state.Assets = append(state.Assets, member)
+			}
+		}
+		cues, _, err := narration.ParseSRT(e.SRT)
+		if err != nil {
+			return err
+		}
+		normalizeNarrationEdit(before, &state, cues, NarrationPatch{})
+		if err := narration.ValidatePlan(cues, state.Assets, state.Shots); err != nil {
+			return err
+		}
+		e.Released, state.Approved, state.MediaReleased, state.SampleApproved = false, false, false, false
+		state.AssetsPrepared = true
+		refreshNarrationReviews(&state, cues)
+		e.StateJSON = narrationJSON(state)
+		if len(e.StateJSON) > 2<<20 {
+			return BadAuthRequest("本集编辑数据过大")
+		}
+		return nil
+	})
 }

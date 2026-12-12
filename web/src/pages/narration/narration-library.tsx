@@ -12,8 +12,8 @@ import { formatCredits, MediaThumb } from "../projects/drama-shared";
 import "./narration-library.css";
 
 const STATUS_LABELS = { idle: "待制作", running: "制作中", paused: "已暂停" };
-const STATUS_FILTERS = ["all", "running", "paused", "idle"] as const;
-const PIPELINE = ["上传 SRT 文案", "建立角色、道具与场景", "规划分镜与提示词", "生成镜头视频", "合成成片"];
+const STATUS_FILTERS = ["all", "running", "idle"] as const;
+const PIPELINE = ["上传 SRT 文案", "提取资产", "拆分分镜", "生成视频提示词", "生成参考图与视频", "合成成片"];
 
 export default function NarrationLibrary({
     projects,

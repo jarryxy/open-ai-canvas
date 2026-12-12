@@ -1,12 +1,12 @@
 import { AssetAuditEpisodes, AssetAuditFilters, AssetAuditCard, AssetAuditSegment } from "@/components/assets/asset-audit";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import { ImageIcon } from "lucide-react";
 import { CanvasImagePreview } from "@/components/canvas/canvas-image-preview";
 import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceNoResultsState, WorkspaceState } from "@/components/layout/workspace-state";
 import { narrationAssetUsage, type NarrationAssetPreview } from "@/lib/narration/asset-usage";
-import { getNarrationEpisode, getNarrationProject } from "@/services/api/narration";
+import { getNarrationEpisode, getNarrationWorkbench } from "@/services/api/narration";
 import { resourceFileUrl } from "@/services/api/resources";
 import { useUserStore } from "@/stores/use-user-store";
 import "../projects/studio/project-asset-audit.css";
@@ -20,12 +20,17 @@ export default function NarrationAssetAudit({ projectId, episodeId, onOpenAsset,
     const [kind, setKind] = useState("all");
     const [issuesOnly, setIssuesOnly] = useState(false);
     const [preview, setPreview] = useState<NarrationAssetPreview>();
-    const project = useQuery({ queryKey: ["narration", userId, "asset-project-episodes", projectId], queryFn: ({ signal }) => getNarrationProject(projectId, signal) });
+    const project = useQuery({ queryKey: ["narration", userId, "project", projectId], queryFn: ({ signal }) => getNarrationWorkbench(projectId, signal), staleTime: Infinity });
     const episodes = project.data?.episodes || [];
     const activeId = episodes.find((e) => e.id === selected)?.id || episodes.find((e) => e.id === episodeId)?.id || episodes[0]?.id;
-    const query = useQuery({ queryKey: ["narration", userId, "episode", activeId], queryFn: ({ signal }) => getNarrationEpisode(activeId!, signal), enabled: !!activeId, refetchInterval: 4000 });
+    const query = useQuery({
+        queryKey: ["narration", userId, "episode", activeId],
+        queryFn: ({ signal }) => getNarrationEpisode(activeId!, signal),
+        enabled: !!activeId,
+        refetchInterval: project.data?.progress?.[activeId || ""]?.active.length || project.data?.progress?.[activeId || ""]?.applying.length ? 4000 : false,
+    });
     const detail = query.data?.episode.id === activeId ? query.data : undefined;
-    const usage = detail ? narrationAssetUsage(detail) : [];
+    const usage = useMemo(() => (detail ? narrationAssetUsage(detail) : []), [detail]);
     const all = [...new Map(usage.flatMap((entry) => entry.assets).map((asset) => [asset.id, asset])).values()];
     const visible = usage
         .map((entry) => ({ ...entry, visible: entry.assets.filter((asset) => (kind === "all" || asset.kind === kind) && (!issuesOnly || asset.issue) && asset.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())) }))

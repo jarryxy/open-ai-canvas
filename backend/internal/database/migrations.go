@@ -13,7 +13,7 @@ import (
 	"gorm.io/gorm"
 )
 
-const CurrentSchemaVersion int64 = 129
+const CurrentSchemaVersion int64 = 130
 
 const baselineSchemaChecksum = "sha256:open-ai-canvas-schema-v1-20260830"
 const schemaMigrationAppliedAtIndexChecksum = "sha256:schema-migrations-applied-at-index-v2-20260830"
@@ -501,6 +501,19 @@ var schemaMigrations = []migration{
 	}},
 	{version: 129, name: "discover_canvases", checksum: "sha256:discover-canvases-v129-20261205", apply: func(tx *gorm.DB) error {
 		return tx.AutoMigrate(&model.DiscoverCanvas{}, &model.DiscoverCanvasLike{}, &model.DiscoverCanvasClone{})
+	}},
+	{version: 130, name: "narration_asset_batches", checksum: "sha256:narration-asset-batches-v130-20261212", apply: func(tx *gorm.DB) error {
+		if err := tx.AutoMigrate(&model.NarrationAssetBatch{}, &model.NarrationJob{}); err != nil {
+			return err
+		}
+		// Retire unsubmitted automation only. Existing task bindings still receive their results.
+		if err := tx.Model(&model.NarrationJob{}).Where("batch_id='' AND status IN ?", []string{"queued", "dispatching"}).UpdateColumn("status", "stale").Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.NarrationEpisode{}).Where("released=?", true).UpdateColumn("released", false).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.NarrationProject{}).Where("status IN ?", []string{"running", "paused"}).UpdateColumn("status", "idle").Error
 	}},
 }
 

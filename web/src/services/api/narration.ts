@@ -8,8 +8,6 @@ export type NarrationModelChoice = { logicalModelId?: string; provider?: string;
 export type NarrationModelKey = "text" | "bibleText" | "scriptText" | "promptText" | "image" | "video" | "characterImage" | "sceneImage" | "propImage";
 export type NarrationSettings = {
     storyboard?: NarrationStoryboard;
-    reviewMode?: "step" | "every" | "sample" | "auto";
-    mediaMode?: "manual" | "auto";
     worldNotes?: string;
     storyboardRules?: string;
     videoContinuity?: "parallel" | "scene_tail";
@@ -46,7 +44,15 @@ export type NarrationAsset = {
     sourceProjectId?: string;
     sourceAssetId?: string;
 };
-export type NarrationAssetView = NarrationAsset & { usage: { episodeId: string; episodeTitle: string; shotId: string; stale: boolean }[]; episodeId: string; status: "draft" | "ready" | "busy" | "pending" | "failed"; error?: string };
+export type NarrationAssetView = NarrationAsset & {
+    taskId?: string;
+    canCancel?: boolean;
+    writeFailed?: boolean;
+    usage: { episodeId: string; episodeTitle: string; shotId: string; stale: boolean }[];
+    episodeId: string;
+    status: "draft" | "ready" | "busy" | "pending" | "failed";
+    error?: string;
+};
 type NarrationVisual = { id: string; startMs: number; endMs: number; cueIds: string[]; action: string; imagePrompt: string; assetIds: string[]; sceneIds?: string[]; shotSize?: string; camera?: string; transition?: string };
 export type NarrationFrame = NarrationVisual & { movement?: string };
 export type NarrationShot = NarrationVisual & {
@@ -102,6 +108,9 @@ export type NarrationDetail = {
 const projectPath = (id: string) => `/narration/projects/${encodeURIComponent(id)}`;
 const episodePath = (id: string) => `/narration/episodes/${encodeURIComponent(id)}`;
 export const getNarrationAssets = (id: string, signal?: AbortSignal) => http.get<NarrationAssetView[]>(`${projectPath(id)}/assets`, { signal });
+export const getNarrationAssetStates = (id: string, ids: string[], signal?: AbortSignal) => http.post<NarrationAssetView[]>(`${projectPath(id)}/assets/status`, { ids }, { signal });
+export const getNarrationQueuePage = (id: string, history: boolean, before: string, signal?: AbortSignal) =>
+    http.get<{ rows: (NarrationTask & { targetLabel?: string })[]; next: string }>(`${projectPath(id)}/queue`, { params: { scope: history ? "history" : "current", before: before || undefined }, signal });
 export type NarrationAssetMutation = {
     action: "create" | "save" | "adopt" | "delete" | "restore" | "link" | "merge" | "voice";
     voice?: { voiceProfileId?: string; sampleResourceId?: string; voiceName?: string; clear?: boolean };
@@ -116,7 +125,8 @@ export type NarrationAssetMutation = {
 export const mutateNarrationAsset = (id: string, input: NarrationAssetMutation) => http.post<NarrationDetail>(`${projectPath(id)}/assets`, input);
 export const mutateNarrationProjectAsset = (id: string, input: Omit<NarrationAssetMutation, "episodeId">) => http.post<NarrationAssetView[]>(`${projectPath(id)}/assets`, input);
 export const rebuildNarrationAssetPrompt = (id: string, asset: NarrationAsset) => http.post<{ imagePrompt: string }>(`${projectPath(id)}/assets/image-prompt`, { asset });
-export const generateNarrationAssets = (id: string, input: { ids: string[]; mode: "missing" | "failed" | "regenerate" }) => http.post<{ queued: number; skipped: number; failed: string[] }>(`${projectPath(id)}/assets/generate`, input);
+export const generateNarrationAssets = (id: string, input: { ids: string[]; mode: "missing" | "failed" | "regenerate"; episodeId?: string }) =>
+    http.post<{ queued: number; queuedIds?: string[]; taskId?: string; canCancel?: boolean; skipped: number; failed: string[] }>(`${projectPath(id)}/assets/generate`, input);
 export type NarrationProjectListItem = NarrationProject & { coverResourceIds?: string[]; episodeCount: number; doneCount: number; spentMicrocredits: number; heldMicrocredits: number };
 export const listNarrationProjects = (signal?: AbortSignal) => http.get<NarrationProjectListItem[]>("/narration/projects", { signal });
 export const createNarrationProject = (input: Pick<NarrationProject, "name" | "style" | "aspectRatio">) => http.post<NarrationProject>("/narration/projects", input);
@@ -136,7 +146,6 @@ export const updateNarrationEpisode = (
 ) => http.patch<NarrationDetail>(episodePath(id), input);
 export type NarrationReviewAction = "confirm-prompt" | "confirm-video" | "restore-prompt";
 export const reviewNarrationShot = (id: string, input: { revision: number; expectedStateHash: string; targetId: string; action: NarrationReviewAction }) => http.post<NarrationDetail>(`${episodePath(id)}/review`, input);
-export const actNarrationEpisode = (id: string, input: { revision: number; expectedStateHash: string; action: "approve" | "generate-media" | "approve-sample" }) => http.post<NarrationDetail>(`${episodePath(id)}/workflow`, input);
 export const replaceNarrationSrt = (id: string, input: { revision: number; fileName: string; srt: string }) => http.post<NarrationDetail>(`${episodePath(id)}/srt`, input);
 export const deleteNarrationEpisode = (id: string) => http.delete(episodePath(id));
 export const downloadNarrationSrt = (id: string) => http.raw<Blob>({ url: `${episodePath(id)}/srt`, method: "GET", responseType: "blob" }).then((result) => result.data);
@@ -179,9 +188,47 @@ export type NarrationInboxItem = {
     revision: number;
 };
 export type NarrationJob = { id: string; episodeId: string; revision: number; kind: string; targetId?: string; taskId?: string; status: string; error?: string; attempt?: number; createdAt?: string; updatedAt?: string };
-export type NarrationWorkbench = { project: NarrationProject; episodes: NarrationEpisode[]; inbox: NarrationInboxItem[]; counts: { queued: number; running: number; failed: number; awaitingReview: number }; jobs: NarrationJob[] };
+export type NarrationProgressSummary = {
+    shots: number;
+    assets: number;
+    images: number;
+    videos: number;
+    staleVideos: number;
+    prompts: number;
+    written: number;
+    reviewPrompts: number;
+    textReady: boolean;
+    needsReview: boolean;
+    approved: boolean;
+    assetsPrepared: boolean;
+    final?: NarrationFinal;
+    finalStale: boolean;
+    planBlocked: boolean;
+    active: string[];
+    applying: string[];
+    failed: string[];
+    writeErrors: string[];
+};
+export type NarrationWorkbench = {
+    progress?: Record<string, NarrationProgressSummary>;
+    queue?: { running: number; queued: number; succeeded: number; spent: number; held: number; billingKnown: boolean };
+    project: NarrationProject;
+    episodes: NarrationEpisode[];
+    inbox: NarrationInboxItem[];
+    counts: { queued: number; running: number; failed: number; awaitingReview: number };
+    jobs: NarrationJob[];
+};
 export const getNarrationWorkbench = (id: string, signal?: AbortSignal) => http.get<NarrationWorkbench>(`${projectPath(id)}/workbench`, { signal });
 export const updateNarrationSettings = (id: string, input: { expectedRevision: number; settings: NarrationSettings; name?: string; style?: string; aspectRatio?: string }) => http.patch<NarrationWorkbench>(`${projectPath(id)}/settings`, input);
-export const startNarration = (id: string, expectedRevision: number) => http.post<NarrationWorkbench>(`${projectPath(id)}/start`, { expectedRevision });
-export const pauseNarration = (id: string, expectedRevision: number) => http.post<NarrationWorkbench>(`${projectPath(id)}/pause`, { expectedRevision });
 export const retryNarration = (id: string, expectedRevision: number, scope: NarrationRetryScope) => http.post<NarrationWorkbench>(`${projectPath(id)}/retry-failed`, { expectedRevision, scope });
+export type ImageBatchInput = { ids: string[]; mode: "missing" | "failed" | "regenerate"; concurrency: number; models: NarrationSettings["models"] };
+export type ImageBatchItem = { id: string; targetId: string; parentId?: string; name: string; status: string; error?: string; canCancel: boolean; episodeId: string; revision: number; taskId?: string };
+export type ImageBatch = { id: string; status: string; items: ImageBatchItem[]; finishedAt?: string; concurrency: number };
+const batchPath = (project: string) => projectPath(project) + "/asset-batches";
+export const getImageBatch = (project: string, signal?: AbortSignal) => http.get<ImageBatch | null>(batchPath(project), { signal });
+export const previewImageBatch = (project: string, input: ImageBatchInput, signal?: AbortSignal) =>
+    http.post<{ count: number; added: string[]; skipped: Record<string, number>; hash: string; amount: number; known: boolean }>(batchPath(project) + "/preview", input, { signal });
+export const submitImageBatch = (project: string, input: ImageBatchInput, requestKey: string, previewHash: string) => http.post<ImageBatch>(batchPath(project), { ...input, requestKey, previewHash });
+export const controlImageBatch = (project: string, batch: string, action: "pause" | "resume" | "cancel", ids?: string[], keepLooks = false) =>
+    http.post<ImageBatch>(batchPath(project) + "/" + encodeURIComponent(batch) + "/" + action, { ids, all: !ids, keepLooks });
+export const cancelNarrationImage = (project: string, asset: string, taskId: string) => http.post<boolean>(projectPath(project) + "/assets/" + encodeURIComponent(asset) + "/cancel-generation", { taskId });

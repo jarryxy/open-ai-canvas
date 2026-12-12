@@ -7,9 +7,9 @@ description: 影策后端核心持久化表与状态边界
 
 ## 定制版 v1.9.2.1 升级
 
-从 v1.9.0.8 升级时保留既有迁移 120–127 的编号、名称与校验值，上游短剧批产和发现广场分别追加为 128、129；当前主库版本为 129。升级前备份数据库、资源与设置密钥，再执行 `migrate-schema up` 和 `migrate-schema verify`。不要把上游 120、121 的迁移记录直接覆盖到定制版账本中。
+从 v1.9.0.8 升级时保留既有迁移 120–127 的编号、名称与校验值，上游短剧批产和发现广场分别追加为 128、129；文案解说手动批次追加为 130。升级前备份数据库、资源与设置密钥，再执行 `migrate-schema up` 和 `migrate-schema verify`。不要把上游 120、121 的迁移记录直接覆盖到定制版账本中。
 
-## 文案解说（Schema 123–127）
+## 文案解说（Schema 123–127、130）
 
 `state_json.shots[].continuity` 保存镜头衔接覆盖：省略跟随作品，`scene_tail` 同场景续接，`restart` 重新起幅。沿用 JSON 列，无新增表或列。
 
@@ -34,7 +34,7 @@ description: 影策后端核心持久化表与状态边界
 
 `narration_projects.settings.storyboard` 保存结构化分镜规则：生成时长模式与固定／范围秒数、镜头节奏、表演强度、运镜动感、转场及转场毫秒数；原 `storyboardRules` 保存补充要求。分镜任务输入记录规则与视频模型选择快照，用于采用结果时校验。沿用 JSON 列，不新增关系表或列。
 
-制作流程扩展现有 JSON：项目 `settings` 保存审阅方式、生成节奏、世界锚卡、分镜规则、镜头衔接、视频分辨率及参考图上限；集 `state_json` 保存 `approved`（本集文字审阅）、`mediaReleased`（手动生成许可）、`sampleApproved`（首集样片确认）。三个状态相互独立，不新增表或列。流程确认使用内容版本与状态摘要做并发校验，原子恢复项目调度及目标集制作，不递增内容版本。文字变化使审阅与媒体许可失效；单纯替换媒体或调整片段起点不撤销文字审阅。续接任务输入保存前镜快照用于采用时检查，旧素材保留在资源与历史记录中。
+版本 130 清除之前的自动制作放行状态，将旧队列中未派发的自动作业标记为过期。已提交的公共任务继续按原绑定回写。项目设置保留世界锚卡、分镜规则、镜头衔接、视频分辨率及参考图上限。
 
 `narration_projects.settings` JSON 增加三步文本模型覆盖、`skills`、`textThinking` 和完整 `assets` 参考图方案。`narration_episodes.state_json` 增加 `assetsPrepared`，用于区分尚未提取资产与已确认的空资产列表。三步文字任务种类为 `assets/plan/prompts`，采用资产或分镜均保存版本快照；本次不新增关系表或列。
 
@@ -45,16 +45,17 @@ description: 影策后端核心持久化表与状态边界
 | 表 | 保存内容 |
 | --- | --- |
 | `narration_projects` | 用户归属、作品名称、画风、画幅、设置版本、运行状态、模型与并发设置 JSON、独立精修画布关联和调度租约 |
-| `narration_episodes` | 所属作品及用户、集名称、排序 `sort_order`、当前 SRT 原文与文件名、时长、版本、制作状态 JSON 和显式放行标记 |
+| `narration_episodes` | 所属作品及用户、集名称、排序 `sort_order`、当前 SRT 原文与文件名、时长、版本、制作状态 JSON |
 | `narration_revisions` | 更新前的 SRT 和制作状态快照，按集与版本唯一 |
 | `narration_tasks` | 关联公共任务、所属集、输入版本、生成种类、目标素材或镜头及结果应用状态；`apply_error` 保存回写失败原因，成功回写时清空 |
-| `narration_jobs` | 独立持久队列，按集版本与目标唯一；保存排队／派发／提交／失败／过期状态、重试次数、模型请求快照及公共任务关联 |
+| `narration_asset_batches` | 作品参考图批次、模式、并发、设置快照、状态和完成时间，按作品与请求标识唯一 |
+| `narration_jobs` | 手动重试作业和批次明细。`batch_id` 关联批次，`asset_version`、`asset_name`、`parent_id` 保存目标快照与依赖，`cancel_requested` 记录撤回意图 |
 
 字幕解析数据来自 SRT，不另设可独立编辑的剧本正文。制作状态保存素材与镜头关联以及成片设置；镜头时间与源视频裁切时间分别记录。当前及历史状态中的资源引用参与资源删除检查，替换字幕不直接删除旧媒体。更新操作使用版本检查，旧输入生成的结果不得覆盖新输入。
 
 `narration_episodes.state_json.final` 保存当前成片的 `resourceId`、`renderHash`、`savedAt`、实际视频时长 `durationMs` 和来源 `source`。当前剪辑和原分镜合成分别使用 `timeline` 和 `storyboard`。替换时将前一版追加到 `state_json.finalHistory`，与新成片一起写入。当前和历史成片都参与素材删除保护，幂等重试不新增版本。保存不修改分集 SRT 时长，剪辑草稿与本机素材仅保存在浏览器。详情接口根据当前 SRT、素材、镜头、剪辑、画幅及分镜设置重算合成摘要，派生 `finalStale`。仅改标题或放行状态不会使成片过期。
 
-版本 124 增加项目控制字段、集放行标记及队列表，现有项目默认未开始，不会因升级自动派发任务。项目设置使用 revision 比较更新；集状态写入使用 state_json 比较更新，接口同时返回 stateHash，导入资产包、精修采用和 Agent 审批携带该摘要保护同版本内的素材变化。运行暂停与新任务受理在同一项目行上串行校验。升级前备份数据库，执行新版 `migrate-schema up` 与 `migrate-schema verify`；回退时恢复匹配旧程序的数据库备份。
+版本 124 增加项目控制字段、集放行标记及队列表，现有项目默认未开始，不会因升级自动派发任务。项目设置使用 revision 比较更新；集状态写入使用 state_json 比较更新，接口同时返回 stateHash，导入资产包、精修采用和 Agent 审批携带该摘要保护同版本内的素材变化。批次控制与新任务受理在同一项目行上串行校验。升级前备份数据库，执行新版 `migrate-schema up` 与 `migrate-schema verify`；回退时恢复匹配旧程序的数据库备份。
 
 ## 外部创作 CLI（Schema 120–121）
 

@@ -2,15 +2,13 @@ import { useState } from "react";
 import { App, Button, InputNumber, Select } from "antd";
 import { BatchSettingsDialog, BatchSettingsRow, BatchSettingsSection } from "@/components/production/batch-settings-dialog";
 import { updateNarrationSettings, type NarrationProject, type NarrationSettings } from "@/services/api/narration";
-import { NARRATION_CONTINUITY_OPTIONS, NARRATION_MEDIA_OPTIONS, NARRATION_REVIEW_OPTIONS } from "./narration-workflow-settings";
+import { NARRATION_CONTINUITY_OPTIONS } from "./narration-workflow-settings";
 
 function batchValues(settings: NarrationSettings) {
     return {
         concurrency: settings.concurrency || 2,
         referenceLimit: settings.referenceLimit ?? 0,
         videoContinuity: settings.videoContinuity || "parallel",
-        reviewMode: !settings.reviewMode || settings.reviewMode === "step" ? ("every" as const) : settings.reviewMode,
-        mediaMode: settings.mediaMode || "auto",
     };
 }
 
@@ -85,14 +83,6 @@ export function NarrationBatchSettings({ project, onChanged, onClose, onAdvanced
                 </BatchSettingsRow>
                 <BatchSettingsRow label="镜头衔接">
                     <Select aria-label="镜头衔接" className="w-36" options={[...NARRATION_CONTINUITY_OPTIONS]} value={values.videoContinuity} disabled={pending} onChange={(videoContinuity) => patch({ videoContinuity })} />
-                </BatchSettingsRow>
-            </BatchSettingsSection>
-            <BatchSettingsSection title="批量操作">
-                <BatchSettingsRow label="审阅方式">
-                    <Select aria-label="审阅方式" className="w-36" options={[...NARRATION_REVIEW_OPTIONS]} value={values.reviewMode} disabled={pending} onChange={(reviewMode) => patch({ reviewMode })} />
-                </BatchSettingsRow>
-                <BatchSettingsRow label="生成节奏">
-                    <Select aria-label="生成节奏" className="w-36" options={[...NARRATION_MEDIA_OPTIONS]} value={values.mediaMode} disabled={pending} onChange={(mediaMode) => patch({ mediaMode })} />
                 </BatchSettingsRow>
             </BatchSettingsSection>
         </BatchSettingsDialog>

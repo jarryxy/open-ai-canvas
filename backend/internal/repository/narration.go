@@ -12,7 +12,7 @@ import (
 var ErrNarrationRevision = errors.New("本集已修改，请刷新后重试")
 
 func (r *Repository) SetNarrationApplyError(id, message string) error {
-	return r.db.Model(&model.NarrationTask{}).Where("id = ? AND applied = ?", id, false).UpdateColumn("apply_error", message).Error
+	return r.db.Model(&model.NarrationTask{}).Where("id = ? AND applied = ? AND COALESCE(apply_error, '') <> ?", id, false, message).UpdateColumn("apply_error", message).Error
 }
 
 func (r *Repository) NarrationProjects(user string) ([]model.NarrationProject, error) {
@@ -24,6 +24,11 @@ func (r *Repository) NarrationProject(user, id string) (*model.NarrationProject,
 	var v model.NarrationProject
 	err := r.db.Where("user_id = ? AND id = ?", user, id).First(&v).Error
 	return &v, err
+}
+func (r *Repository) NarrationGenerationProject(user, id string) (*model.NarrationProject, error) {
+	var project model.NarrationProject
+	err := r.db.Omit("AssetsJSON").Where("user_id = ? AND id = ?", user, id).First(&project).Error
+	return &project, err
 }
 func (r *Repository) SaveNarrationProject(v *model.NarrationProject) error { return r.db.Save(v).Error }
 func (r *Repository) NarrationEpisodes(user, project string) ([]model.NarrationEpisode, error) {
@@ -105,17 +110,21 @@ func (r *Repository) UpdateNarrationEpisode(v *model.NarrationEpisode, expected 
 		if err := syncNarrationAssets(tx, v.UserID, v.ProjectID, v.ID, &v.StateJSON, previousState, source); err != nil {
 			return err
 		}
-		v.Revision = expected + 1
-		v.UpdatedAt = time.Now()
-		res := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND revision = ? AND state_json = ?", v.ID, v.UserID, expected, previousState).Updates(map[string]any{"title": v.Title, "file_name": v.FileName, "revision": v.Revision, "duration_ms": v.DurationMs, "srt": v.SRT, "state_json": v.StateJSON, "released": v.Released, "updated_at": v.UpdatedAt})
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected != 1 {
-			return ErrNarrationRevision
-		}
-		return tx.Create(&model.NarrationRevision{ID: snapshotID, EpisodeID: v.ID, Revision: expected, SRT: old.SRT, StateJSON: old.StateJSON, CreatedAt: time.Now()}).Error
+		return saveNarrationEpisodeRevision(tx, v, &old, snapshotID)
 	})
+}
+
+func saveNarrationEpisodeRevision(tx *gorm.DB, v, old *model.NarrationEpisode, snapshotID string) error {
+	v.Revision = old.Revision + 1
+	v.UpdatedAt = time.Now()
+	res := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND revision = ? AND state_json = ?", v.ID, v.UserID, old.Revision, old.StateJSON).Updates(map[string]any{"title": v.Title, "file_name": v.FileName, "revision": v.Revision, "duration_ms": v.DurationMs, "srt": v.SRT, "state_json": v.StateJSON, "released": v.Released, "updated_at": v.UpdatedAt})
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected != 1 {
+		return ErrNarrationRevision
+	}
+	return tx.Create(&model.NarrationRevision{ID: snapshotID, EpisodeID: v.ID, Revision: old.Revision, SRT: old.SRT, StateJSON: old.StateJSON, CreatedAt: time.Now()}).Error
 }
 func (r *Repository) DeleteNarrationEpisode(user, id string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
@@ -136,12 +145,141 @@ func (r *Repository) DeleteNarrationEpisode(user, id string) error {
 	})
 }
 func (r *Repository) DeleteNarrationProject(user, id string) error {
-	return r.db.Where("user_id = ? AND id = ?", user, id).Delete(&model.NarrationProject{}).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockNarrationBatchProject(tx, user, id); err != nil {
+			return err
+		}
+		if err := tx.Where("project_id=?", id).Delete(&model.NarrationJob{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("project_id=?", id).Delete(&model.NarrationAssetBatch{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("user_id = ? AND id = ?", user, id).Delete(&model.NarrationProject{}).Error
+	})
 }
 func (r *Repository) NarrationTasks(episode string) ([]model.NarrationTask, error) {
 	rows := []model.NarrationTask{}
 	err := r.db.Where("episode_id = ?", episode).Order("created_at desc, id desc").Find(&rows).Error
 	return rows, err
+}
+
+func (r *Repository) NarrationEpisodeTasks(user, episode string) ([]model.Task, error) {
+	var tasks []model.Task
+	err := r.db.Where("user_id = ? AND id IN (SELECT task_id FROM narration_tasks WHERE episode_id = ?)", user, episode).Find(&tasks).Error
+	return tasks, err
+}
+
+type NarrationQueueBinding struct {
+	model.NarrationTask
+	TargetLabel string `json:"targetLabel,omitempty"`
+}
+
+// History has its own cursor so older attempts cannot displace current work.
+func (r *Repository) NarrationQueueBindings(user, project string, history bool, before string) ([]NarrationQueueBinding, error) {
+	var rows []NarrationQueueBinding
+	current := "(n.revision = e.revision AND " + latestNarrationBinding + ")"
+	query := r.db.Table("narration_tasks AS n").Joins("JOIN narration_episodes e ON e.id=n.episode_id").Where("e.project_id=? AND e.user_id=?", project, user)
+	if history {
+		query = query.Where("NOT " + current).Limit(121)
+		if before != "" {
+			query = query.Where("(n.created_at,n.id) < (SELECT b.created_at,b.id FROM narration_tasks b JOIN narration_episodes ep ON ep.id=b.episode_id WHERE b.id=? AND ep.project_id=? AND ep.user_id=?)", before, project, user)
+		}
+	} else {
+		query = query.Where(current)
+	}
+	err := query.Select("n.id,n.episode_id,n.revision,n.kind,n.target_id,n.task_id,n.applied,n.apply_error,n.created_at").Order("n.created_at DESC,n.id DESC").Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	episodeIDs := map[string]bool{}
+	for _, row := range rows {
+		if row.TargetID != "" {
+			episodeIDs[row.EpisodeID] = true
+		}
+	}
+	if len(episodeIDs) == 0 {
+		return rows, nil
+	}
+	ids := make([]string, 0, len(episodeIDs))
+	for id := range episodeIDs {
+		ids = append(ids, id)
+	}
+	key := "json_extract(a.value,'$.id')"
+	name := "json_extract(a.value,'$.name')"
+	ordinal := "CAST(a.key + 1 AS TEXT)"
+	assets := "json_each(NULLIF(e.state_json,''),'$.assets') a"
+	shots := "json_each(NULLIF(e.state_json,''),'$.shots') a"
+	if r.db.Dialector.Name() == "postgres" {
+		key = "a.value->>'id'"
+		name = "a.value->>'name'"
+		ordinal = "CAST(a.ordinality AS TEXT)"
+		assets = "jsonb_array_elements(NULLIF(NULLIF(e.state_json,'')::jsonb->'assets','null'::jsonb)) a"
+		shots = "jsonb_array_elements(NULLIF(NULLIF(e.state_json,'')::jsonb->'shots','null'::jsonb)) WITH ORDINALITY a"
+	}
+	filter := " WHERE e.user_id=? AND e.project_id=? AND e.id IN ?"
+	var targets []struct{ EpisodeID, TargetID, Label string }
+	err = r.db.Raw("SELECT e.id AS episode_id,"+key+" AS target_id,'镜头 ' || "+ordinal+" AS label FROM narration_episodes e, "+shots+filter+" UNION ALL SELECT e.id,"+key+","+name+" FROM narration_episodes e, "+assets+filter, user, project, ids, user, project, ids).Scan(&targets).Error
+	if err != nil {
+		return nil, err
+	}
+	type labelKey struct{ episode, target string }
+	labels := map[labelKey]string{}
+	for _, t := range targets {
+		labels[labelKey{t.EpisodeID, t.TargetID}] = t.Label
+	}
+	for i := range rows {
+		rows[i].TargetLabel = labels[labelKey{rows[i].EpisodeID, rows[i].TargetID}]
+	}
+	return rows, nil
+}
+
+func (r *Repository) NarrationQueueTasks(user string, ids []string) ([]model.Task, error) {
+	var tasks []model.Task
+	if len(ids) == 0 {
+		return tasks, nil
+	}
+	err := r.db.Select("id,status,stage,media_stage,provider_request_id,provider_cancel_status,error,billing_order_id,created_at,started_at,completed_at").Where("user_id=? AND id IN ?", user, ids).Find(&tasks).Error
+	return tasks, err
+}
+
+type NarrationSummaryTask struct {
+	model.NarrationTask
+	Status         model.TaskStatus
+	Error          string
+	BillingOrderID string
+}
+
+func (r *Repository) NarrationSummaryTasks(user, project string, episodeIDs ...string) ([]NarrationSummaryTask, error) {
+	var rows []NarrationSummaryTask
+	query := r.db.Table("narration_tasks AS n").
+		Select("n.id, n.episode_id, n.revision, n.kind, n.target_id, n.task_id, n.request_key, n.applied, n.apply_error, n.created_at, t.status, t.error, t.billing_order_id").
+		Joins("JOIN narration_episodes e ON e.id = n.episode_id").
+		Joins("LEFT JOIN tasks t ON t.id = n.task_id AND t.user_id = e.user_id").
+		Where("e.user_id = ? AND e.project_id = ?", user, project).
+		Order("n.created_at DESC, n.id DESC")
+	if len(episodeIDs) > 0 {
+		query = query.Where("e.id IN ? AND n.revision = e.revision", episodeIDs)
+	}
+	err := query.Scan(&rows).Error
+	return rows, err
+}
+func (r *Repository) NarrationTaskBinding(episode, task string) (*model.NarrationTask, error) {
+	var row model.NarrationTask
+	result := r.db.Where("episode_id=? AND task_id=?", episode, task).Order("created_at DESC,id DESC").Limit(1).Find(&row)
+	if result.Error != nil || result.RowsAffected == 0 {
+		return nil, result.Error
+	}
+	return &row, nil
+}
+
+func (r *Repository) NarrationTaskForRequest(episode, key string) (*model.NarrationTask, error) {
+	var row model.NarrationTask
+	result := r.db.Where("episode_id = ? AND request_key = ?", episode, key).Limit(1).Find(&row)
+	if result.RowsAffected == 0 || result.Error != nil {
+		return nil, result.Error
+	}
+	return &row, nil
 }
 func (r *Repository) SaveNarrationTask(v *model.NarrationTask) error  { return r.db.Save(v).Error }
 func (r *Repository) ClaimNarrationTask(v *model.NarrationTask) error { return r.db.Create(v).Error }

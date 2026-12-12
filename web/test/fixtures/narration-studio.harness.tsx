@@ -623,7 +623,7 @@ test("批量默认只填缺视频，明确勾选后可重拍，待核对的旧�
             </MemoryRouter>,
         ),
     );
-    const batch = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("一键批产"))!;
+    const batch = () => [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("批量生成视频"))!;
     expect(batch().textContent).toContain("1");
     const checkbox = [...host.querySelectorAll("label")].find((l) => l.textContent?.includes("重拍需核对"))!.querySelector<HTMLInputElement>("input")!;
     await act(async () => checkbox.click());

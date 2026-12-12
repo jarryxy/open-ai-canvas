@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,6 +13,194 @@ import (
 )
 
 func assetJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+type NarrationImageStatus struct {
+	Stage             string
+	MediaStage        string
+	ProviderRequestID string
+	EpisodeID         string
+	Revision          int64
+	TargetID          string
+	TaskID            string
+	ApplyError        string
+	Status            *string
+	InputJSON         string
+}
+
+func (r *Repository) NarrationProjectImageStatuses(user, project string, targets ...string) ([]NarrationImageStatus, error) {
+	var rows []NarrationImageStatus
+	query := r.db.Table("narration_tasks AS n").
+		Select("n.episode_id, n.revision, n.target_id, n.task_id, n.apply_error, t.status, t.input_json,t.stage,t.media_stage,t.provider_request_id").
+		Joins("JOIN narration_episodes e ON e.id = n.episode_id AND e.revision = n.revision").
+		Joins("LEFT JOIN tasks t ON t.id = n.task_id AND t.user_id = e.user_id").
+		Where("e.project_id = ? AND e.user_id = ? AND n.kind = ? AND n.applied = ?", project, user, "image", false).
+		Where(latestNarrationBinding)
+	if len(targets) > 0 {
+		query = query.Where("n.target_id IN ?", targets)
+	}
+	err := query.Scan(&rows).Error
+	return rows, err
+}
+
+func (r *Repository) NarrationSelectedAssets(user, project string, ids []string, links bool) ([]narration.Asset, map[string]string, error) {
+	key := "json_extract(a.value,'$.id')"
+	members := "json_each(NULLIF(e.state_json,''),'$.assets')"
+	if r.db.Dialector.Name() == "postgres" {
+		key = "a.value ->> 'id'"
+		members = "jsonb_array_elements(NULLIF(NULLIF(e.state_json,'')::jsonb -> 'assets','null'::jsonb))"
+	}
+	var raw []string
+	err := r.db.Raw("SELECT CAST(a.value AS TEXT) FROM narration_projects p, "+narrationCatalogueRows(r.db)+" AS a WHERE p.user_id = ? AND p.id = ? AND "+key+" IN ?", user, project, ids).Scan(&raw).Error
+	if err != nil {
+		return nil, nil, err
+	}
+	assets := make([]narration.Asset, len(raw))
+	for i, s := range raw {
+		if err := json.Unmarshal([]byte(s), &assets[i]); err != nil {
+			return nil, nil, err
+		}
+	}
+	first := map[string]string{}
+	if links {
+		var rows []struct {
+			AssetID   string
+			EpisodeID string
+		}
+		err = r.db.Raw("SELECT "+key+" AS asset_id,e.id AS episode_id FROM narration_episodes e, "+members+" AS a WHERE e.user_id = ? AND e.project_id = ? AND "+key+" IN ? ORDER BY e.sort_order,e.created_at,e.id", user, project, ids).Scan(&rows).Error
+		for _, row := range rows {
+			if first[row.AssetID] == "" {
+				first[row.AssetID] = row.EpisodeID
+			}
+		}
+	}
+	return assets, first, err
+}
+
+func narrationCatalogueRows(db *gorm.DB) string {
+	if db.Dialector.Name() == "postgres" {
+		return "jsonb_array_elements(NULLIF(NULLIF(p.assets_json,'')::jsonb, 'null'::jsonb))"
+	}
+	return "json_each(NULLIF(p.assets_json,''))"
+}
+
+// The catalogue and episode snapshots store assets in JSON arrays. Return only
+// the matching object and episode keys, without loading other episodes' state.
+func (r *Repository) NarrationGenerationAsset(user, project, id, episodeID string) (*narration.Asset, string, error) {
+	catalogue := narrationCatalogueRows(r.db)
+	episodeAssets := "json_each(NULLIF(state_json,''), '$.assets')"
+	matches := "json_extract(a.value, '$.id') = ?"
+	if r.db.Dialector.Name() == "postgres" {
+		episodeAssets = "jsonb_array_elements(NULLIF(NULLIF(state_json,'')::jsonb -> 'assets', 'null'::jsonb))"
+		matches = "a.value ->> 'id' = ?"
+	}
+	var raw, linkedID string
+	// The hint usually comes from the catalogue. Check that single row first;
+	// the ordered fallback also handles stale hints and unlinked catalogue items.
+	member := "EXISTS (SELECT 1 FROM " + episodeAssets + " AS a WHERE " + matches + ")"
+	scope := " FROM narration_episodes e WHERE e.project_id = p.id AND e.user_id = p.user_id AND "
+	fallback := "(SELECT e.id" + scope + member + " ORDER BY e.sort_order,e.created_at,e.id LIMIT 1)"
+	linked := "COALESCE(" + fallback + ", '')"
+	args := []any{id}
+	if episodeID != "" {
+		linked = "COALESCE((SELECT e.id" + scope + "e.id = ? AND " + member + "), " + fallback + ", '')"
+		args = []any{episodeID, id, id}
+	}
+	args = append(args, user, project, id)
+	err := r.db.Raw("SELECT CAST(a.value AS TEXT), "+linked+" FROM narration_projects p, "+catalogue+" AS a WHERE p.user_id = ? AND p.id = ? AND "+matches+" LIMIT 1", args...).Row().Scan(&raw, &linkedID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	var asset narration.Asset
+	if err := json.Unmarshal([]byte(raw), &asset); err != nil {
+		return nil, "", err
+	}
+	return &asset, linkedID, nil
+}
+
+// Project the exact episode-local object used for prompt construction and admission.
+func narrationEpisodeAssetSQL(db *gorm.DB) string {
+	if db.Dialector.Name() == "postgres" {
+		return "(SELECT CAST(a.value AS TEXT) FROM jsonb_array_elements(NULLIF(NULLIF(state_json,'')::jsonb -> 'assets','null'::jsonb)) a WHERE a.value ->> 'id' = ? LIMIT 1)"
+	}
+	return "(SELECT CAST(a.value AS TEXT) FROM json_each(NULLIF(state_json,''),'$.assets') a WHERE json_extract(a.value,'$.id') = ? LIMIT 1)"
+}
+
+type NarrationImageEpisode struct {
+	model.NarrationEpisode
+	AssetJSON string
+}
+
+func (r *Repository) NarrationImageEpisode(user, project, episode, asset string) (*NarrationImageEpisode, error) {
+	var row NarrationImageEpisode
+	err := r.db.Model(&model.NarrationEpisode{}).Select("id, project_id, user_id, revision, updated_at, "+narrationEpisodeAssetSQL(r.db)+" AS asset_json", asset).
+		Where("user_id = ? AND project_id = ? AND id = ?", user, project, episode).Take(&row).Error
+	if err == nil && row.AssetJSON == "" {
+		return nil, ErrNarrationRevision
+	}
+	return &row, err
+}
+
+// Link an existing catalogue entry without reconciling or editing other assets.
+// The same project lock protects catalogue writes and task admission.
+func (r *Repository) LinkNarrationGenerationAsset(user, project string, asset narration.Asset, snapshotID string, apply func(*model.NarrationEpisode, []narration.Asset) error) (string, error) {
+	var episodeID string
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		gate := tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ?", project, user).UpdateColumn("updated_at", gorm.Expr("updated_at"))
+		if gate.Error != nil {
+			return gate.Error
+		}
+		if gate.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		scoped := &Repository{db: tx}
+		current, linked, err := scoped.NarrationGenerationAsset(user, project, asset.ID, "")
+		if err != nil {
+			return err
+		}
+		if current == nil || current.Version != asset.Version {
+			return ErrNarrationRevision
+		}
+		if linked != "" {
+			episodeID = linked
+			return nil
+		}
+		var episode model.NarrationEpisode
+		result := tx.Where("user_id = ? AND project_id = ?", user, project).Order("sort_order, created_at, id").Limit(1).Find(&episode)
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		family := []narration.Asset{*current}
+		var related []string
+		query := tx.Table("narration_projects p, "+narrationCatalogueRows(tx)+" AS a").Select("CAST(a.value AS TEXT)").Where("p.id = ? AND p.user_id = ?", project, user)
+		if current.Kind == "character" {
+			if current.ParentID != "" {
+				query = query.Where("a.value ->> 'id' = ?", current.ParentID)
+			} else {
+				query = query.Where("a.value ->> 'parentId' = ?", current.ID)
+			}
+			if err := query.Scan(&related).Error; err != nil {
+				return err
+			}
+		}
+		for _, raw := range related {
+			var member narration.Asset
+			if err := json.Unmarshal([]byte(raw), &member); err != nil {
+				return err
+			}
+			family = append(family, member)
+		}
+		previous := episode
+		if err := apply(&episode, family); err != nil {
+			return err
+		}
+		episodeID = episode.ID
+		return saveNarrationEpisodeRevision(tx, &episode, &previous, snapshotID)
+	})
+	return episodeID, err
+}
 
 // Keep the project catalogue and episode snapshots in one transaction. Episode
 // snapshots remain self-contained for task input, exports and revision recovery.

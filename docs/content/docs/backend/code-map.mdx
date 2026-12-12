@@ -50,11 +50,11 @@ description: 从产品功能快速定位主要代码入口
 
 `app/narration_storyboard.go` 负责结构化分镜规则校验、提示词和模型时长选择；`narration.go` 保存分镜任务规则快照并在采用时检查。`pages/narration/narration-storyboard-rules.tsx` 直接复用短剧 `storyboard-rules.tsx` 的滑杆和分段控件、`drama-sbrules` 样式。
 
-`narration_workflow.go` 定义流程参数校验、独立的审阅与媒体生成判断、场景衔接依赖、视频能力与参考图数量处理；`narration_actions.go` 校验分集审阅、手动生成及首集样片动作，`repository/narration_controls.go` 原子更新状态并恢复调度，不递增内容版本。调度器自动采用合格结果并执行首集和逐集门禁。`narration-workflow-settings.tsx` 提供设置卡片，`lib/narration/workflow.ts` 派生阶段操作，分集页提示栏按阶段显示审阅、生成或样片确认。
+`narration_workflow.go` 处理场景衔接依赖、视频能力与参考图数量。`pages/narration/narration-asset-batch.tsx` 负责手动批次预览和控制。`app/narration_batches.go` 处理批次校验、模型报价、依赖和任务回执，`repository/narration_batches.go` 负责持久化和并发控制。
 
-`internal/app/narration_step_settings.go` 负责文字步骤配置校验、技能正文读取与参考图方案渲染；`narration_controls.go` 选择步骤覆盖模型并校验参考图能力，`narration_scheduler.go` 按资产提取、分镜拆分、视频提示词、图片、视频推进。前端 `pages/narration/narration-settings.tsx` 复用短剧技能选择与参考图方案编辑器。
+`internal/app/narration_step_settings.go` 负责文字步骤配置校验、技能正文读取与参考图方案渲染；`narration_controls.go` 选择步骤覆盖模型并校验参考图能力，`narration_scheduler.go` 仅同步已提交任务结果，派发用户确认的参考图批次和失败重试。前端 `pages/narration/narration-settings.tsx` 复用短剧技能选择与参考图方案编辑器。
 
-- 全局操作区由 `pages/narration/narration-topbar.tsx`、`narration-inbox.tsx`、`narration-settings.tsx` 和独立模型选择适配负责；后端 `app/narration_controls.go`、`narration_scheduler.go`、`repository/narration_controls.go` 提供设置、待处理、持久队列和暂停／恢复。
+- 全局操作区由 `pages/narration/narration-topbar.tsx`、`narration-inbox.tsx`、`narration-settings.tsx` 和独立模型选择适配负责；后端 `app/narration_controls.go`、`narration_scheduler.go`、`repository/narration_controls.go` 提供设置、待处理、持久队列和手动重试。
 - `app/narration_export.go` 与 `services/narration-asset-package.ts` 负责独立资产包格式及流式导出／预览导入；`app/narration_canvas.go`、`services/narration-canvas.ts`、`components/canvas/canvas-narration-panel.tsx` 负责独立精修桥接。`app/cloud_agent_narration.go` 及 `lib/narration/agent-page.ts` 通过公共 Agent 注册入口接入页面身份、读取、审批写入和导航，短剧私有实现不修改。
 
 - `web/src/pages/narration/` 提供独立作品和按集制作页面；`web/src/services/api/narration.ts` 定义业务 API，`web/src/lib/narration/` 负责独立剪辑时间轴和浏览器媒体导出。

@@ -65,3 +65,14 @@ test("waiting write-back and historical failures do not offer duplicate generati
     expect(overview.action.kind).toBe("wait");
     expect(overview.trace.steps.some((step) => step.state === "blocked")).toBe(false);
 });
+test("manual production opens each unfinished step without releasing the project", () => {
+    const d = detail({ assetsPrepared: false, shots: [] });
+    const next = () => narrationOverview(workbench(), [d]).action;
+    expect(next()).toMatchObject({ kind: "open", stage: "copy", label: "去提取资产" });
+    d.assetsPrepared = true;
+    expect(next()).toMatchObject({ kind: "open", label: "去拆分分镜" });
+    d.shots = [{ id: "s", videoPrompt: "" } as NarrationDetail["shots"][number]];
+    expect(next()).toMatchObject({ kind: "open", label: "去生成视频提示词" });
+    d.shots[0].videoPrompt = "推门";
+    expect(next()).toMatchObject({ kind: "open", stage: "studio", label: "去生成视频" });
+});

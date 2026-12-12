@@ -10,7 +10,7 @@ test("failed writeback exposes the reason without reporting active generation", 
     expect(rows[0]).toMatchObject({ status: "failed", activity: "回写失败", error: "镜头 s2 引用字幕 missing 不存在" });
     expect(narrationQueueTotals(rows).running).toBe(0);
 });
-const workbench = (jobs: NarrationWorkbench["jobs"] = []) => ({ project: { status: "paused" }, episodes: [episode], jobs }) as NarrationWorkbench;
+const workbench = (jobs: NarrationWorkbench["jobs"] = []) => ({ project: { status: "running" }, episodes: [episode], jobs }) as NarrationWorkbench;
 const detail = (tasks: NarrationTask[]) => ({ episode, assets: [{ id: "actor", name: "陈少" }], shots: [{ id: "shot" }], tasks }) as NarrationDetail;
 const task = (id: string, status: string, changes: Partial<NarrationTask> = {}) =>
     ({ id, taskId: id, episodeId: "ep", revision: 2, kind: "image", targetId: "actor", applied: false, task: { id, status, createdAt: `2026-12-06T00:00:0${id}Z` }, ...changes }) as NarrationTask;
@@ -23,7 +23,7 @@ test("queue merges unsubmitted jobs and provider tasks once in newest-first orde
     ];
     const rows = narrationQueueItems(workbench(jobs), [detail([task("2", "succeeded", { applied: true }), task("2", "succeeded"), task("1", "failed")])]);
     expect(rows.map((row) => row.id)).toEqual(["job", "2", "1"]);
-    expect(rows[0].wait).toBe("作品已暂停");
+    expect(rows[0].wait).toBe("等待调度");
     expect(rows[1].label).toBe("第一集 · 陈少");
     expect(rows[1].wait).toBeUndefined();
     expect(narrationQueueTotals(rows)).toMatchObject({ succeeded: 1, queued: 1, running: 0 });

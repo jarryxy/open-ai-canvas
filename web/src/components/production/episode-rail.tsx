@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { ArrowDownToLine, ArrowUpToLine, Clapperboard, FilePenLine, MoreHorizontal, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { AntTooltip as Tooltip } from "@/components/ui/base/tooltip/ant-tooltip";
 
-type EpisodeAction = { run: () => void; disabled?: boolean };
+type EpisodeAction = { label?: string; run: () => void; disabled?: boolean };
 
 export function EpisodeRailHeader<K extends string>({
     query,
@@ -148,7 +148,7 @@ export function EpisodeRailActions({
         { key: "before", action: insertBefore, label: "在前面插入一集", icon: <ArrowUpToLine className="size-3.5" /> },
         { key: "after", action: insertAfter, label: "在后面插入一集", icon: <ArrowDownToLine className="size-3.5" /> },
     ];
-    const items = actions.filter(({ action }) => action).map(({ key, action, label, icon }) => ({ key, label, icon, disabled: disabled || action!.disabled, onClick: action!.run }));
+    const items = actions.filter(({ action }) => action).map(({ key, action, label, icon }) => ({ key, label: action?.label ?? label, icon, disabled: disabled || action!.disabled, onClick: action!.run }));
     const menu = [
         ...items,
         ...(remove ? [...(items.length ? [{ type: "divider" as const }] : []), { key: "delete", label: "删除本集", danger: true, icon: <Trash2 className="size-3.5" />, disabled: disabled || remove.disabled, onClick: remove.run }] : []),

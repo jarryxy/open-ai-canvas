@@ -129,7 +129,7 @@ func TestNarrationGroupingHardBoundaries(t *testing.T) {
 func TestNarrationAutomaticPromptFillProtectsEditedSegments(t *testing.T) {
 	s, db := narrationTestService(t)
 	d := narrationTestEpisode(t, s)
-	p := narrationTestModels(t, s, d.Episode.ProjectID, 2)
+	narrationTestModels(t, s, d.Episode.ProjectID, 2)
 	if err := db.Create(&model.Resource{ID: "adopted", UserID: "owner", Kind: "video", Status: model.ResourceStatusReady, DurationMs: 3000}).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -144,7 +144,7 @@ func TestNarrationAutomaticPromptFillProtectsEditedSegments(t *testing.T) {
 	}
 	var requests []CreateTaskRequest
 	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusSucceeded)
-	if _, err := s.SetNarrationRunning("owner", p.ID, NarrationRunRequest{ExpectedRevision: 1}, true); err != nil {
+	if _, err := s.CreateNarrationTask("owner", d.Episode.ID, NarrationGenerationRequest{Kind: "prompts", Revision: d.Episode.Revision, FillMissing: true, IdempotencyKey: newID()}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.advanceNarrationProjects(context.Background()); err != nil {

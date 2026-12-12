@@ -17,12 +17,19 @@ func TestNarrationApplyErrorPersistedAndCleared(t *testing.T) {
 	if err := db.Create(&binding).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ApplyNarrationTask("owner", d.Episode.ID, task.ID, d.Episode.Revision); err == nil {
+	if err := s.syncNarrationResults("owner", d.Episode.ProjectID); err == nil {
 		t.Fatal("accepted bad reference")
 	}
 	got, err := s.NarrationEpisode("owner", d.Episode.ID)
 	if err != nil || !strings.Contains(got.Tasks[0].ApplyError, "missing") || got.Tasks[0].Applied {
 		t.Fatalf("error not persisted: %+v %v", got, err)
+	}
+	candidates, err := s.repo.NarrationProjectsToSync()
+	if err != nil || len(candidates) != 0 {
+		t.Fatalf("recorded failure still scheduled: %v %v", candidates, err)
+	}
+	if err := s.syncNarrationResults("owner", d.Episode.ProjectID); err != nil {
+		t.Fatalf("repeated failed writeback: %v", err)
 	}
 	if err := db.Model(&task).Update("result_json", strings.ReplaceAll(task.ResultJSON, "missing", "cue-1")).Error; err != nil {
 		t.Fatal(err)

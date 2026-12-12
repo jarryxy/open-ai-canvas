@@ -17,8 +17,6 @@ func validateNarrationWorkflow(settings *model.NarrationSettings) error {
 		value   string
 		allowed []string
 	}{
-		{settings.ReviewMode, []string{"", "step", "every", "sample", "auto"}},
-		{settings.MediaMode, []string{"", "manual", "auto"}},
 		{settings.VideoContinuity, []string{"", "parallel", "scene_tail"}},
 	} {
 		found := false
@@ -38,14 +36,6 @@ func validateNarrationWorkflow(settings *model.NarrationSettings) error {
 		return BadAuthRequest("制作设置内容过长")
 	}
 	return nil
-}
-
-func narrationNeedsApproval(p *model.NarrationProject, d *NarrationDetail) bool {
-	return (p.Settings.ReviewMode == "every" || p.Settings.ReviewMode == "step" || p.Settings.ReviewMode == "") && !d.Approved
-}
-
-func narrationMediaAllowed(p *model.NarrationProject, d *NarrationDetail, kind string) bool {
-	return !d.NeedsReview && (p.Settings.MediaMode != "manual" || d.MediaReleased) && (kind != "video" || !narrationNeedsApproval(p, d))
 }
 
 // Media uploads and trims must not revoke approval of unchanged text.

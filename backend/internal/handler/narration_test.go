@@ -38,6 +38,13 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 	t.Cleanup(func() { ConfigureRuntime(previous) })
 	router := gin.New()
 	RegisterNarrationRoutes(router.Group("/api"), svc)
+	for _, path := range []string{"/episodes/owned/workflow", "/projects/owned-project/start", "/projects/owned-project/pause"} {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("POST", "/api/narration"+path, nil))
+		if w.Code != 404 {
+			t.Fatalf("automatic route still registered: %s", path)
+		}
+	}
 	for _, tc := range []struct {
 		method, path, body string
 		authenticated      bool
@@ -46,6 +53,13 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 	}{{"GET", "/episodes/owned", "", false, 401, ""}, {"GET", "/episodes/foreign", "", true, 404, "not_found"}, {"GET", "/episodes/missing", "", true, 404, "not_found"}, {"PATCH", "/episodes/owned", `{"revision":1,"title":"changed"}`, true, 409, ""}, {"POST", "/episodes/owned/srt", `{"revision":2,"fileName":"broken.srt","srt":"bad"}`, true, 400, ""},
 		{"GET", "/projects/owned-project/workbench", "", false, 401, ""},
 		{"GET", "/projects/owned-project/assets", "", false, 401, ""},
+		{"GET", "/projects/owned-project/queue", "", false, 401, ""},
+		{"GET", "/projects/foreign-project/queue?scope=history", "", true, 404, "not_found"},
+		{"GET", "/projects/owned-project/queue", "", true, 200, ""},
+		{"POST", "/projects/owned-project/assets/status", `{"ids":["a"]}`, false, 401, ""},
+		{"POST", "/projects/foreign-project/assets/status", `{"ids":["a"]}`, true, 404, "not_found"},
+		{"POST", "/projects/owned-project/assets/status", `{"ids":[]}`, true, 400, ""},
+		{"POST", "/projects/owned-project/assets/status", `{"ids":["missing"]}`, true, 200, ""},
 		{"GET", "/projects/foreign-project/assets", "", true, 404, "not_found"},
 		{"POST", "/projects/foreign-project/assets", `{"action":"create","episodeId":"owned","asset":{"kind":"character","name":"test"}}`, true, 404, "not_found"},
 		{"POST", "/projects/owned-project/assets/generate", `{"ids":[],"mode":"regenerate"}`, true, 400, ""},
@@ -66,15 +80,17 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 		{"POST", "/episodes/owned/video-prepare", `{"revision":2,"kind":"video","targetId":"missing","expectedStateHash":"stale"}`, true, 400, ""},
 		{"POST", "/episodes/owned/video-restore", `{}`, false, 401, ""},
 		{"POST", "/episodes/foreign/video-restore", `{}`, true, 404, "not_found"},
-		{"POST", "/episodes/owned/workflow", `{}`, false, 401, ""},
-		{"POST", "/episodes/foreign/workflow", `{}`, true, 404, "not_found"},
-		{"POST", "/episodes/owned/workflow", `{"revision":1,"action":"approve"}`, true, 409, ""},
-		{"POST", "/episodes/owned/workflow", `{"revision":2,"action":"approve"}`, true, 409, "narration_state_conflict"},
 		{"POST", "/episodes/foreign/final", `{}`, true, 404, "not_found"},
 		{"POST", "/episodes/owned/final", `{}`, true, 400, ""},
 		{"GET", "/projects/foreign-project/workbench", "", true, 404, "not_found"},
+		{"GET", "/projects/owned-project/asset-batches", "", false, 401, ""},
+		{"GET", "/projects/owned-project/asset-batches", "", true, 200, ""},
+		{"GET", "/projects/foreign/asset-batches", "", true, 404, "not_found"},
+		{"POST", "/projects/owned-project/asset-batches/preview", `{"ids":["missing"],"concurrency":2,"mode":"missing"}`, true, 200, ""},
+		{"POST", "/projects/owned-project/asset-batches", `{"ids":["missing"],"concurrency":2,"mode":"missing"}`, true, 400, ""},
+		{"POST", "/projects/owned-project/asset-batches/unknown/cancel", `{}`, true, 400, ""},
+		{"POST", "/projects/owned-project/assets/a/cancel-generation", `{"taskId":"unknown"}`, true, 404, "not_found"},
 		{"PATCH", "/projects/owned-project/settings", `{"expectedRevision":0,"settings":{"models":{},"concurrency":2}}`, true, 409, "narration_settings_revision_conflict"},
-		{"POST", "/projects/owned-project/pause", `{"expectedRevision":0}`, true, 409, "narration_settings_revision_conflict"},
 		{"POST", "/projects/owned-project/retry-failed", `{"expectedRevision":1,"scope":"unknown"}`, true, 400, ""},
 	} {
 		r := httptest.NewRequest(tc.method, "/api/narration"+tc.path, strings.NewReader(tc.body))
@@ -92,7 +108,7 @@ func TestNarrationHTTPAuthenticationOwnershipAndConflict(t *testing.T) {
 		if err = json.Unmarshal(w.Body.Bytes(), &envelope); err != nil {
 			t.Fatal(err)
 		}
-		if w.Code != tc.status || envelope.Code == 0 || envelope.Msg == "" || (tc.reason != "" && envelope.Reason != tc.reason) {
+		if w.Code != tc.status || (tc.status == http.StatusOK) != (envelope.Code == 0) || (tc.status != http.StatusOK && envelope.Msg == "") || (tc.reason != "" && envelope.Reason != tc.reason) {
 			t.Fatalf("%s %s: %d %s", tc.method, tc.path, w.Code, w.Body.String())
 		}
 	}

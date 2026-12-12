@@ -1,11 +1,112 @@
 package app
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
+	"yingce/backend/internal/repository"
 )
+
+func TestNarrationImageAdmissionChecksPreparedAsset(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	e := d.Episode
+	state := NarrationState{Assets: []narration.Asset{{ID: "prop", Kind: "prop", Description: "旧设定"}, {ID: "other", Kind: "scene"}}}
+	write := func() {
+		t.Helper()
+		if err := db.Model(e).Update("state_json", narrationJSON(state)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	write()
+	snapshot, err := s.repo.NarrationImageEpisode("owner", e.ProjectID, e.ID, "prop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	claim := model.NarrationTask{ID: "claim", RequestKey: "request", EpisodeID: e.ID, Revision: e.Revision, Kind: "image", TargetID: "prop"}
+	expected := repository.NarrationAdmissionSnapshot{AssetJSON: snapshot.AssetJSON}
+	state.Assets[0].Description = "新设定"
+	write()
+	if err := s.repo.ClaimNarrationTaskForProject(&claim, "owner", e.ProjectID, false, expected); !errors.Is(err, repository.ErrNarrationRevision) {
+		t.Fatalf("changed target accepted: %v", err)
+	}
+	state.Assets[0].Description = "旧设定"
+	state.Assets[1].Description = "其他资产已更新"
+	write()
+	if err := s.repo.ClaimNarrationTaskForProject(&claim, "owner", e.ProjectID, false, expected); err != nil {
+		t.Fatalf("unrelated change blocked image: %v", err)
+	}
+}
+
+func TestNarrationSingleImageAdmissionOnlyUsesTargetResources(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	project := d.Episode.ProjectID
+	narrationTestModels(t, s, project, 2)
+	created, err := s.MutateNarrationAsset("owner", project, NarrationAssetRequest{Action: "create", EpisodeID: d.Episode.ID, Asset: narration.Asset{Kind: "prop", Name: "信", Description: "泛黄的纸"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := created.Assets[0]
+	state := created.NarrationState
+	state.Assets = append(state.Assets, narration.Asset{ID: "unrelated", Kind: "prop", ResourceID: "unavailable"})
+	if err := db.Model(&model.NarrationEpisode{}).Where("id = ?", d.Episode.ID).UpdateColumn("state_json", narrationJSON(state)).Error; err != nil {
+		t.Fatal(err)
+	}
+	var requests []CreateTaskRequest
+	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusQueued)
+	input := NarrationAssetBatch{IDs: []string{target.ID}, Mode: "regenerate", EpisodeID: d.Episode.ID}
+	result, err := s.GenerateNarrationAssets("owner", project, input)
+	if err != nil || result.Queued != 1 {
+		t.Fatalf("first submit: %+v %v", result, err)
+	}
+	if len(result.QueuedIDs) != 1 || result.QueuedIDs[0] != target.ID {
+		t.Fatalf("wrong queued asset ids: %v", result.QueuedIDs)
+	}
+	status, err := s.NarrationSelectedAssetStates("owner", project, []string{target.ID, "unknown"})
+	if err != nil || len(status) != 1 || status[0].ID != target.ID || status[0].Status != "busy" {
+		t.Fatalf("selected status: %v %v", status, err)
+	}
+	multi, err := s.GenerateNarrationAssets("owner", project, NarrationAssetBatch{IDs: []string{target.ID, "unknown"}, Mode: "regenerate"})
+	if err != nil || multi.Queued != 0 || multi.Skipped != 1 || len(multi.Failed) != 1 {
+		t.Fatalf("partial batch: %+v %v", multi, err)
+	}
+	if _, err := s.NarrationSelectedAssetStates("other", project, []string{target.ID}); err == nil {
+		t.Fatal("foreign asset state visible")
+	}
+	input.EpisodeID = "stale-episode"
+	result, err = s.GenerateNarrationAssets("owner", project, input)
+	if err != nil || result.Skipped != 1 || len(requests) != 1 {
+		t.Fatalf("duplicate submit: %+v %v (%d requests)", result, err, len(requests))
+	}
+}
+
+func TestNarrationSingleImageLinksCatalogueLookWithItsParent(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	p := narrationTestModels(t, s, d.Episode.ProjectID, 2)
+	base := narration.Asset{ID: "actor", Version: 1, Kind: "character", Name: "主角", ResourceID: "portrait"}
+	look := narration.Asset{ID: "look", ParentID: base.ID, Version: 1, Kind: "character", Name: "冬装", Description: "棉衣"}
+	p.AssetsJSON = narrationJSON([]narration.Asset{base, look, {ID: "prop", Kind: "prop", Name: "信封"}})
+	if err := s.repo.SaveNarrationProject(p); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&model.Resource{ID: "portrait", UserID: "owner", Kind: "image", Status: model.ResourceStatusReady}).Error; err != nil {
+		t.Fatal(err)
+	}
+	var requests []CreateTaskRequest
+	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusQueued)
+	out, err := s.GenerateNarrationAssets("owner", p.ID, NarrationAssetBatch{IDs: []string{look.ID}, Mode: "regenerate"})
+	if err != nil || out.Queued != 1 || !strings.Contains(narrationJSON(requests[0].Input["referenceImages"]), "resource:portrait") {
+		t.Fatalf("catalogue look: %+v %v", out, err)
+	}
+	episode, err := s.repo.NarrationEpisode("owner", d.Episode.ID)
+	if err != nil || len(narrationState(episode).Assets) != 2 || episode.Revision != d.Episode.Revision+1 {
+		t.Fatalf("episode link: %+v %v", episode, err)
+	}
+}
 
 func TestNarrationProjectAssetLifecycle(t *testing.T) {
 	s, db := narrationTestService(t)

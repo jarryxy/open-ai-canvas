@@ -12,8 +12,6 @@ import (
 	"yingce/backend/internal/model"
 )
 
-type narrationCandidate struct{ kind, target string }
-
 func narrationTargetExists(d *NarrationDetail, kind, target string) bool {
 	if kind == "prompts" && target != "" {
 		for _, shot := range d.Shots {
@@ -78,39 +76,6 @@ func narrationTargetFilled(d *NarrationDetail, kind, target string) bool {
 		}
 	}
 	return false
-}
-
-// Only explicitly released episodes enter the pipeline. Results are validated
-// and adopted before downstream stages can use their media or structured data.
-func narrationCandidates(d *NarrationDetail) []narrationCandidate {
-	if !d.AssetsPrepared {
-		return []narrationCandidate{{kind: "assets"}}
-	}
-	if d.NeedsReview || len(d.Shots) == 0 {
-		return []narrationCandidate{{kind: "plan"}}
-	}
-	for _, shot := range d.Shots {
-		if strings.TrimSpace(shot.VideoPrompt) == "" && shot.ResourceID == "" {
-			// Adopting text advances the episode revision. Keep all gaps in one
-			// request so sibling prompt jobs cannot invalidate each other.
-			return []narrationCandidate{{kind: "prompts"}}
-		}
-	}
-	items := []narrationCandidate{}
-	for _, asset := range d.Assets {
-		if asset.ResourceID == "" && !asset.Locked {
-			items = append(items, narrationCandidate{kind: "image", target: asset.ID})
-		}
-	}
-	if len(items) > 0 {
-		return items
-	}
-	for _, shot := range d.Shots {
-		if shot.ResourceID == "" && shot.PromptStatus != "review" {
-			items = append(items, narrationCandidate{kind: "video", target: shot.ID})
-		}
-	}
-	return items
 }
 
 func narrationImageParentReady(d *NarrationDetail, target string) bool {
@@ -181,28 +146,28 @@ func (s *Service) advanceNarrationProjects(ctx context.Context) error {
 	return nil
 }
 
-// 和短剧一样，先回写已付费任务的结果，再由运行/审核状态决定是否提交下一步。
+// 回写已提交的结果，后续制作步骤由用户单独发起。
 func (s *Service) syncNarrationResults(user, projectID string) error {
-	episodes, err := s.repo.NarrationEpisodes(user, projectID)
+	episodes, err := s.repo.NarrationSyncEpisodes(user, projectID)
 	if err != nil {
 		return err
 	}
 	var resultErr error
 	for _, episode := range episodes {
-		detail, err := s.NarrationEpisode(user, episode.ID)
+		detail, err := s.NarrationEpisode(user, episode)
 		if err != nil {
 			resultErr = err
 			continue
 		}
 		latest := narrationLatestTasks(detail)
 		for _, row := range detail.Tasks {
-			if row.Revision != detail.Episode.Revision || latest[narrationTaskSlot(row.Kind, row.TargetID)].ID != row.ID || row.Applied || row.Task == nil || row.Task.Status != model.TaskStatusSucceeded {
+			if row.Revision != detail.Episode.Revision || latest[narrationTaskSlot(row.Kind, row.TargetID)].ID != row.ID || row.Applied || row.ApplyError != "" || row.Task == nil || row.Task.Status != model.TaskStatusSucceeded {
 				continue
 			}
 			if !narrationTargetExists(detail, row.Kind, row.TargetID) || (detail.NeedsReview && row.Kind != "assets" && row.Kind != "plan") {
 				continue
 			}
-			if _, err := s.applyNarrationTask(user, episode.ID, row.TaskID, detail.Episode.Revision, true); err != nil {
+			if _, err := s.applyNarrationTask(user, episode, row.TaskID, detail.Episode.Revision, true); err != nil {
 				resultErr = err
 				continue
 			}
@@ -216,7 +181,7 @@ func (s *Service) syncNarrationResults(user, projectID string) error {
 }
 
 func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) error {
-	p, err := s.narrationOwnedProject(user, id)
+	p, err := s.repo.NarrationGenerationProject(user, id)
 	if err != nil {
 		return err
 	}
@@ -224,88 +189,54 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 	if err := s.syncNarrationResults(user, id); err != nil {
 		slog.Warn("narration result sync", "projectId", id, "error", err)
 	}
+	if err := s.advanceImageBatch(ctx, user, p); err != nil {
+		return err
+	}
 	if p.Status != "running" {
 		return nil
-	}
-	episodes, err := s.repo.NarrationEpisodes(user, id)
-	if err != nil {
-		return err
 	}
 	jobs, err := s.repo.NarrationJobs(id)
 	if err != nil {
 		return err
 	}
-	jobSlots := map[string]bool{}
-	for _, job := range jobs {
-		jobSlots[job.SlotKey] = true
-	}
 	details := map[string]*NarrationDetail{}
-	active := 0
-	complete := true
-	sampleApproved := p.Settings.ReviewMode != "sample"
-	if len(episodes) > 0 && !sampleApproved {
-		first, readErr := s.NarrationEpisode(user, episodes[0].ID)
-		if readErr != nil {
-			return readErr
-		}
-		sampleApproved = first.SampleApproved
+	active, err := s.repo.NarrationActiveTaskCount(user, id)
+	if err != nil {
+		return err
 	}
-	for _, e := range episodes {
-		d, err := s.NarrationEpisode(user, e.ID)
+	// Only retries explicitly requested by the user may enter this queue.
+	selected := []string{}
+	seen := map[string]bool{}
+	for _, job := range jobs {
+		if job.Regenerate && (job.Status == "queued" || job.Status == "dispatching") && !seen[job.EpisodeID] {
+			selected = append(selected, job.EpisodeID)
+			seen[job.EpisodeID] = true
+		}
+	}
+	states, err := s.repo.NarrationDispatchStates(user, id, selected)
+	if err != nil {
+		return err
+	}
+	for i := range states {
+		e := &states[i]
+		details[e.ID] = &NarrationDetail{Episode: e, NarrationState: narrationState(e)}
+	}
+	if len(selected) > 0 {
+		rows, err := s.repo.NarrationSummaryTasks(user, id, selected...)
 		if err != nil {
 			return err
 		}
-		details[e.ID] = d
-		for _, row := range d.Tasks {
-			if row.Task != nil && (row.Task.Status == model.TaskStatusQueued || row.Task.Status == model.TaskStatusRunning) {
-				active++
-			}
-		}
-		if !e.Released {
-			continue
-		}
-		if d.NeedsReview {
-			complete = false
-			continue
-		}
-		if !sampleApproved && e.ID != episodes[0].ID {
-			complete = false
-			continue
-		}
-		for _, shot := range d.Shots {
-			if shot.PromptStatus == "review" && shot.ResourceID == "" {
-				complete = false
-			}
-		}
-		if len(narrationCandidates(d)) > 0 {
-			complete = false
-		}
-		latest := narrationLatestTasks(d)
-		for _, candidate := range narrationCandidates(d) {
-			if (candidate.kind == "image" || candidate.kind == "video") && !narrationMediaAllowed(p, d, candidate.kind) {
+		for _, r := range rows {
+			d := details[r.EpisodeID]
+			if d == nil {
 				continue
 			}
-			if candidate.kind == "video" && narrationUsesContinuation(p, d.NarrationState, candidate.target) {
-				if prev := narrationPreviousShot(d.NarrationState, candidate.target); prev != nil && prev.ResourceID == "" {
-					continue
-				}
+			v := NarrationTaskView{NarrationTask: r.NarrationTask}
+			if r.Status != "" {
+				v.Task = &model.Task{ID: r.TaskID, Status: r.Status}
 			}
-			if _, found := latest[narrationTaskSlot(candidate.kind, candidate.target)]; found {
-				continue
-			}
-			job := newNarrationJob(p, d, candidate.kind, candidate.target)
-			if jobSlots[job.SlotKey] {
-				continue
-			}
-			if err := s.repo.EnqueueNarrationJob(&job); err != nil {
-				return err
-			}
-			jobSlots[job.SlotKey] = true
+			d.Tasks = append(d.Tasks, v)
 		}
-	}
-	jobs, err = s.repo.NarrationJobs(id)
-	if err != nil {
-		return err
 	}
 	hasPending := false
 	for _, job := range jobs {
@@ -330,7 +261,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 				continue
 			}
 		}
-		if d == nil || d.Episode.Revision != job.Revision || !narrationTargetExists(d, job.Kind, job.TargetID) || (!job.Regenerate && narrationTargetFilled(d, job.Kind, job.TargetID)) {
+		if !job.Regenerate || d == nil || d.Episode.Revision != job.Revision || !narrationTargetExists(d, job.Kind, job.TargetID) {
 			old := job.Status
 			job.Status = "stale"
 			job.Error = "内容已变化，未继续提交旧版本任务"
@@ -371,10 +302,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 		if latestProject.Status != "running" {
 			return nil
 		}
-		if d.NeedsReview || !d.Episode.Released || (!sampleApproved && d.Episode.ID != episodes[0].ID) {
-			continue
-		}
-		if !job.Regenerate && (job.Kind == "image" || job.Kind == "video") && !narrationMediaAllowed(latestProject, d, job.Kind) {
+		if d.NeedsReview && job.Kind != "image" {
 			continue
 		}
 		if job.Kind == "video" && narrationUsesContinuation(latestProject, d.NarrationState, job.TargetID) {
@@ -438,7 +366,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			return nil
 		}
 	}
-	if complete && active == 0 && !hasPending {
+	if active == 0 && !hasPending && len(selected) == 0 {
 		return s.repo.CompleteNarrationRun(user, id, p.Revision)
 	}
 	return nil

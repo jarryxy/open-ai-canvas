@@ -59,7 +59,11 @@ export function NarrationPromptBatchModal({ detail, model, disabled, onClose }: 
             const signature = JSON.stringify([detail.episode.id, payload]);
             if (request.current?.signature !== signature) request.current = { signature, key: crypto.randomUUID() };
             await generateNarrationTask(detail.episode.id, { ...payload, idempotencyKey: request.current.key });
-            await client.invalidateQueries({ queryKey: ["narration", user] });
+            void Promise.all([
+                client.invalidateQueries({ queryKey: ["narration", user, "episode", detail.episode.id] }),
+                client.invalidateQueries({ queryKey: ["narration", user, "project", detail.episode.projectId] }),
+                client.invalidateQueries({ queryKey: ["narration", user, "queue", detail.episode.projectId] }),
+            ]);
             void message.success(`已提交 ${targets.length} 段提示词撰写`);
             onClose();
         } catch (reason) {

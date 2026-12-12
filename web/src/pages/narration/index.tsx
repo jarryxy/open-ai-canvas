@@ -1,11 +1,10 @@
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { isTypingTarget } from "../projects/studio/use-studio";
-import { useNarrationEpisodes } from "./use-narration-episodes";
+import { narrationSummaryStage } from "@/lib/narration/progress";
 import { progressFillStyle } from "@/lib/progress-fill";
 import { ShotTextField } from "@/components/production/script-controls";
-import { narrationNeedsPolling, narrationEpisodeProgress, narrationStageProgress } from "@/lib/narration/progress";
-import { narrationAssetEditingBlocked } from "@/lib/narration/asset-status";
-import { narrationPlanGenerationBlocked } from "@/lib/narration/task-conflicts";
+import { narrationNeedsPolling, narrationEpisodeProgress } from "@/lib/narration/progress";
+import { narrationPendingWrites, narrationPlanGenerationBlocked } from "@/lib/narration/task-conflicts";
 import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
 import { NarrationReviewActions } from "./narration-review-actions";
 import { NarrationSegmentShots } from "./narration-segment-shots";
@@ -15,9 +14,8 @@ import { narrationPromptStatus } from "@/lib/narration/review";
 import { NarrationCueEditor } from "./narration-cue-editor";
 import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent } from "react";
 import { App, Button, Input, InputNumber, Popconfirm, Select, Upload as AntUpload } from "antd";
-import { ArrowLeft, CheckCheck, Clapperboard, Film, LayoutDashboard, Pencil, ScrollText, Brush, Upload, UsersRound } from "lucide-react";
+import { ArrowLeft, Clapperboard, Film, LayoutDashboard, Pencil, ScrollText, Brush, Upload, UsersRound } from "lucide-react";
 import { Link, useNavigate, useBlocker, useParams, useSearchParams } from "react-router";
-import { narrationWorkflow } from "@/lib/narration/workflow";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { useUserStore } from "@/stores/use-user-store";
@@ -128,10 +126,15 @@ export default function NarrationPage() {
         enabled: !!userId && !!projectId,
         refetchInterval: (query) => (query.state.data?.project.status === "running" || (query.state.data?.counts.running || 0) > 0 ? 2500 : 10000),
     });
+    const showAssetLibrary = !view && stage === "assets" && search.get("assets") !== "episodes";
+    useEffect(() => {
+        if (!userId || !projectId || !showAssetLibrary) return;
+        void queryClient.prefetchQuery({ queryKey: ["narration", userId, "assets", projectId], queryFn: ({ signal }) => api.getNarrationAssets(projectId, signal), staleTime: 10000 });
+    }, [userId, projectId, showAssetLibrary, queryClient]);
     const activeEpisode = project.data?.episodes.find((episode) => episode.id === episodeId)?.id || project.data?.episodes[0]?.id;
-    const progressEpisodes = useNarrationEpisodes(project.data && (view || (stage !== "overview" && stage !== "final")) ? project.data.episodes : [], userId);
-    const progressLoaded = progressEpisodes.length > 0 && progressEpisodes.every((q) => q.data && !q.isError);
-    const finished = progressEpisodes.filter((q) => q.data && narrationStageProgress(q.data, "final").state === "done").length;
+    const progressEpisodes = project.data && (view || (stage !== "overview" && stage !== "final")) ? project.data.episodes : [];
+    const progressLoaded = !!project.data?.progress;
+    const finished = Object.values(project.data?.progress || {}).filter((summary) => narrationSummaryStage(summary, "final").state === "done").length;
     useEffect(() => {
         if (!activeEpisode || view || !["copy", "studio", "final"].includes(stage)) return;
         const switchEpisode = (event: KeyboardEvent) => {
@@ -146,7 +149,7 @@ export default function NarrationPage() {
         window.addEventListener("keydown", switchEpisode);
         return () => window.removeEventListener("keydown", switchEpisode);
     }, [activeEpisode, project.data?.episodes, projectId, view, stage, navigate]);
-    async function run(operation: () => Promise<unknown>, options?: { throwOnError?: boolean }) {
+    async function run(operation: () => Promise<unknown>, options?: { throwOnError?: boolean; episodeId?: string | null }) {
         if (mutationInProgress.current) {
             if (options?.throwOnError) throw new Error("当前操作尚未完成，请稍后再试。");
             return;
@@ -155,7 +158,7 @@ export default function NarrationPage() {
         setBusy(true);
         try {
             await operation();
-            await queryClient.invalidateQueries({ queryKey: ["narration", userId] });
+            void refreshScope(options?.episodeId === undefined ? activeEpisode : options.episodeId);
         } catch (error) {
             if (options?.throwOnError) throw error;
             void message.error(error instanceof Error ? error.message : "操作失败，请重试");
@@ -165,8 +168,13 @@ export default function NarrationPage() {
         }
     }
     const currentProject = project.data?.project;
-    const changed = () => queryClient.invalidateQueries({ queryKey: ["narration", userId] });
-    const start = () => run(() => api.startNarration(projectId!, currentProject!.revision));
+    const refreshScope = (target: string | null | undefined) =>
+        Promise.all([
+            queryClient.invalidateQueries({ queryKey: projectId ? ["narration", userId, "project", projectId] : ["narration", userId, "projects"] }),
+            ...(projectId ? [queryClient.invalidateQueries({ queryKey: ["narration", userId, "queue", projectId] })] : []),
+            ...(target ? [queryClient.invalidateQueries({ queryKey: ["narration", userId, "episode", target] })] : []),
+        ]).then(() => undefined);
+    const changed = () => refreshScope(activeEpisode);
     const retry = (scope: api.NarrationRetryScope) => run(() => api.retryNarration(projectId!, currentProject!.revision, scope));
     function addEpisode() {
         setEpisodeInsertion(null);
@@ -187,6 +195,8 @@ export default function NarrationPage() {
             <Episode
                 key={`${userId}:${activeEpisode}`}
                 id={activeEpisode}
+                episode={project.data!.episodes.find((e) => e.id === activeEpisode)!}
+                progress={project.data?.progress?.[activeEpisode]}
                 episodeNumber={(project.data?.episodes.findIndex((item) => item.id === activeEpisode) ?? 0) + 1}
                 project={currentProject}
                 tab={tab}
@@ -268,13 +278,6 @@ export default function NarrationPage() {
                                 onView={(view) => (view === "settings" ? setBatchSettings(true) : openView(view))}
                                 onOpenFinal={() => openStage("成片")}
                                 onPackage={setAssetDialog}
-                                onStart={start}
-                                onPause={() =>
-                                    run(async () => {
-                                        await api.pauseNarration(projectId!, currentProject!.revision);
-                                        void message.success("已暂停，正在运行的任务完成后停止");
-                                    })
-                                }
                                 onRetry={retry}
                                 onChanged={changed}
                                 onError={(error) => void message.error(error instanceof Error ? error.message : "操作失败")}
@@ -321,7 +324,6 @@ export default function NarrationPage() {
                 {project.data && !view && stage === "overview" && (
                     <NarrationOverview
                         workbench={project.data}
-                        userId={userId}
                         busy={busy}
                         onOpen={(id, nextStage) => navigate(`/narration/${projectId}/episodes/${id}?stage=${nextStage}`)}
                         onAdd={addEpisode}
@@ -331,7 +333,6 @@ export default function NarrationPage() {
                             setMobilePane("production");
                             navigate(`/narration/${projectId}?stage=assets&assets=episodes`);
                         }}
-                        onStart={start}
                         onRetry={() => retry("all")}
                         onAskAgent={(text) => useGlobalAgentStore.getState().requestPrefill({ text, target: { canvasId: "", pageContext: { kind: "narration", projectId: project.data!.project.id, view: "overview" } } })}
                     />
@@ -357,6 +358,7 @@ export default function NarrationPage() {
                         {activeEpisode && (
                             <NarrationEpisodeRail
                                 episodes={project.data?.episodes || []}
+                                summaries={project.data?.progress || {}}
                                 project={currentProject}
                                 projectId={projectId!}
                                 activeEpisode={activeEpisode}
@@ -392,7 +394,16 @@ export default function NarrationPage() {
                         onLocate={(id, stage) => navigate(`/narration/${projectId}/episodes/${id}?stage=${stage}`)}
                     />
                 )}
-                {projectId && <NarrationAssetTransfer projectId={projectId} mode={assetDialog} onClose={() => setAssetDialog(null)} onChanged={changed} />}
+                {projectId && (
+                    <NarrationAssetTransfer
+                        projectId={projectId}
+                        mode={assetDialog}
+                        onClose={() => setAssetDialog(null)}
+                        onChanged={async () => {
+                            await Promise.all([changed(), queryClient.invalidateQueries({ queryKey: ["narration", userId, "assets", projectId] })]);
+                        }}
+                    />
+                )}
                 <AppModal
                     title={currentProject ? "作品设置" : "新建文案解说作品"}
                     open={projectDialog}
@@ -491,6 +502,8 @@ export default function NarrationPage() {
 type Runner = (operation: () => Promise<unknown>, options?: { throwOnError?: boolean }) => Promise<void>;
 function Episode({
     id,
+    episode,
+    progress,
     episodeNumber,
     project,
     tab,
@@ -503,6 +516,8 @@ function Episode({
     onDirtyChange,
 }: {
     id: string;
+    episode: api.NarrationEpisode;
+    progress?: api.NarrationProgressSummary;
     episodeNumber: number;
     project: api.NarrationProject;
     tab: string;
@@ -535,10 +550,28 @@ function Episode({
     useEffect(() => {
         setShotEdit(null);
     }, [tab]);
+    const pendingKinds = [...(progress?.active || []), ...(progress?.applying || [])];
+    const editingAssets = pendingKinds.some((kind) => kind === "assets" || kind === "plan");
+    const wasEditing = useRef(false);
+    useEffect(() => {
+        if (wasEditing.current && !editingAssets) void queryClient.invalidateQueries({ queryKey: ["narration", userId, "assets", project.id] });
+        wasEditing.current = editingAssets;
+    }, [editingAssets, project.id, queryClient, userId]);
+    const hasPending = !progress || pendingKinds.length > 0;
+    const needAssetConflicts = !progress || pendingKinds.some((kind) => kind !== "image");
     const query = useQuery({
+        enabled: tab !== "资产" || (needAssetConflicts && searchParams.get("assets") !== "episodes"),
         queryKey: ["narration", userId, "episode", id],
         queryFn: ({ signal }) => api.getNarrationEpisode(id, signal),
-        refetchInterval: (state) => (narrationNeedsPolling(state.state.data) ? 2500 : false),
+        refetchInterval: ({ state: { data } }) => {
+            if (!data || !narrationNeedsPolling(data)) return false;
+            if (tab === "资产" && searchParams.get("assets") !== "episodes") {
+                const pending = narrationPendingWrites(data);
+                const catalogue = queryClient.getQueryData<api.NarrationAssetView[]>(["narration", userId, "assets", project.id]);
+                if (pending.length && catalogue && pending.every((t) => t.kind === "image" && catalogue.some((a) => a.id === t.targetId && (a.status === "busy" || a.status === "pending")))) return false;
+            }
+            return 2500;
+        },
     });
     const catalog = useNarrationModels();
     const data = query.data;
@@ -567,7 +600,6 @@ function Episode({
     const locked = busy || active;
     const models = narrationModelOptions(catalog.data);
     const modelIds = project.settings.models;
-    const paused = project.status === "paused";
     function modelSelect(capability: "text" | "image" | "video", modelKey: api.NarrationModelKey = capability) {
         return (
             <fieldset className="narration-inline-model" disabled={busy}>
@@ -580,16 +612,16 @@ function Episode({
             </fieldset>
         );
     }
-    async function generate(kind: "assets" | "plan" | "prompts" | "image" | "video", targetId?: string, revision = data?.episode.revision) {
-        if (!data) return;
+    async function generate(kind: "assets" | "plan" | "prompts" | "image" | "video", targetId?: string, revision = tab === "资产" ? episode.revision : data?.episode.revision) {
+        if (!data && kind !== "assets") return;
         const capability = kind === "plan" || kind === "assets" || kind === "prompts" ? "text" : kind;
-        const asset = kind === "image" ? data.assets.find((item) => item.id === targetId) : undefined;
+        const asset = kind === "image" ? data?.assets.find((item) => item.id === targetId) : undefined;
         const referenceKey = asset ? ({ character: "characterImage", scene: "sceneImage", prop: "propImage" } as const)[asset.kind as "character" | "scene" | "prop"] : undefined;
         const textKey = kind === "assets" ? "bibleText" : kind === "plan" ? "scriptText" : kind === "prompts" ? "promptText" : undefined;
         const choice = (textKey && modelIds[textKey]) || (referenceKey && modelIds[referenceKey]) || modelIds[capability];
         const model = models.find((item) => narrationChoiceKey(item.choice) === narrationChoiceKey(choice) && item.available && item.capability === capability);
         if (!model || !choice) throw new Error("请先选择可用的生成模型");
-        const shot = kind === "video" ? data.shots.find((item) => item.id === targetId) : undefined;
+        const shot = kind === "video" ? data?.shots.find((item) => item.id === targetId) : undefined;
         if (kind === "video" && !shot) throw new Error("镜头已变化，请刷新后重试");
         const seconds = shot ? narrationGenerationSeconds(shot.endMs - shot.startMs, model.duration, project.settings.storyboard) : undefined;
         await api.generateNarrationTask(id, {
@@ -603,6 +635,26 @@ function Episode({
             idempotencyKey: crypto.randomUUID(),
         });
     }
+    if (tab === "资产")
+        return (
+            <NarrationAssets
+                project={project}
+                episode={episode}
+                detail={needAssetConflicts ? data : undefined}
+                busy={busy || needAssetConflicts}
+                generationBusy={busy || (needAssetConflicts && !data)}
+                canGenerate={!!(modelIds.image || modelIds.characterImage || modelIds.sceneImage || modelIds.propImage)}
+                imageModelControl={(asset) => modelSelect("image", `${asset.kind}Image` as api.NarrationModelKey)}
+                planningControls={
+                    <>
+                        {modelSelect("text")}
+                        <Popconfirm title="从本集 SRT 提取资产？" description="按模型计费，优先匹配已有名称和别名，保留已有设定和参考图。" onConfirm={() => run(() => generate("assets"))}>
+                            <Button disabled={busy || hasPending || !(modelIds.bibleText || modelIds.text)}>提取资产</Button>
+                        </Popconfirm>
+                    </>
+                }
+            />
+        );
     if (query.isLoading) return <WorkspaceLoadingState label="正在读取本集" rows={2} />;
     if (!data) return <WorkspaceErrorState title="本集读取失败" description={query.error?.message || "未能读取本集数据。"} actionLabel="重新读取" onRetry={() => void query.refetch()} />;
     async function replace(event: ChangeEvent<HTMLInputElement>) {
@@ -615,19 +667,6 @@ function Episode({
         });
     }
     const save = (input: Parameters<typeof api.updateNarrationEpisode>[1]) => api.updateNarrationEpisode(id, { expectedStateHash: data.stateHash, ...input });
-    const workflow = narrationWorkflow(data, project.settings, episodeNumber === 1);
-    const act = (action: "approve" | "generate-media" | "approve-sample") =>
-        run(() => api.actNarrationEpisode(id, { revision: data.episode.revision, expectedStateHash: data.stateHash, action }), { throwOnError: true }).catch((error: unknown) => {
-            void message.error(error instanceof Error ? error.message : "操作失败，请重试");
-            throw error;
-        });
-    const sampleApproval = workflow.sample && (
-        <Popconfirm title="确认样片，继续后续集？" description="会恢复制作，后续任务按生成节奏继续并按实际用量计费。" onConfirm={() => act("approve-sample")}>
-            <Button icon={<CheckCheck />} disabled={busy}>
-                确认样片，继续全剧
-            </Button>
-        </Popconfirm>
-    );
     const planningControls = (
         <>
             {modelSelect("text")}
@@ -638,10 +677,10 @@ function Episode({
                 ] as const
             ).map(({ kind, key, label }) => (
                 <Popconfirm key={kind} title={`${label}？`} description="使用该步骤的模型、技能和思考等级，按渠道规则计费。生成成功并通过校验后自动采用。" onConfirm={() => run(() => generate(kind))}>
-                    <Button disabled={busy || paused || !(modelIds[key] || modelIds.text) || (kind === "plan" ? !data.assetsPrepared || narrationPlanGenerationBlocked(data) : active)}>{label}</Button>
+                    <Button disabled={busy || !(modelIds[key] || modelIds.text) || (kind === "plan" ? !data.assetsPrepared || narrationPlanGenerationBlocked(data) : active)}>{label}</Button>
                 </Popconfirm>
             ))}
-            <NarrationPromptBatchButton detail={data} model={modelIds.promptText || modelIds.text} disabled={!!locked || paused} />
+            <NarrationPromptBatchButton detail={data} model={modelIds.promptText || modelIds.text} disabled={!!locked} />
         </>
     );
     const staleEdit = !!shotEdit && (editorRevision !== data.episode.revision || editorHash !== data.stateHash);
@@ -742,25 +781,6 @@ function Episode({
             </div>
         </div>
     );
-    if (tab === "资产")
-        return (
-            <NarrationAssets
-                project={project}
-                detail={data}
-                busy={busy || narrationAssetEditingBlocked(data)}
-                generationBusy={busy}
-                canGenerate={!paused && !!(modelIds.image || modelIds.characterImage || modelIds.sceneImage || modelIds.propImage)}
-                imageModelControl={(asset) => modelSelect("image", `${asset.kind}Image` as api.NarrationModelKey)}
-                planningControls={
-                    <>
-                        {modelSelect("text")}
-                        <Popconfirm title="从本集 SRT 提取资产？" description="按模型计费，优先匹配已有名称和别名，保留已有设定和参考图。" onConfirm={() => run(() => generate("assets"))}>
-                            <Button disabled={locked || paused || !(modelIds.bibleText || modelIds.text)}>提取资产</Button>
-                        </Popconfirm>
-                    </>
-                }
-            />
-        );
     return (
         <>
             {tab !== "成片" && (
@@ -799,36 +819,6 @@ function Episode({
                 </div>
             )}
             {query.error && <WorkspaceErrorState compact title="本集更新失败" description={query.error.message} actionLabel="重新读取" onRetry={() => void query.refetch()} />}
-            {workflow.review && (
-                <div className="narration-notice narration-workflow-notice" role="status">
-                    <span>本集待审阅：请核对分镜和视频提示词。{project.settings.mediaMode === "manual" ? "通过后可手动开始生成。" : "通过后自动继续生成视频。"}</span>
-                    {tab === "文案" ? (
-                        <Popconfirm title="通过本集审阅？" description="将恢复制作，已允许生成的任务会继续并按实际用量计费。" onConfirm={() => act("approve")}>
-                            <Button type="primary" disabled={busy}>
-                                通过本集审阅
-                            </Button>
-                        </Popconfirm>
-                    ) : (
-                        <Button onClick={() => setTab("文案")}>核对分镜提示词</Button>
-                    )}
-                </div>
-            )}
-            {workflow.generate && (
-                <div className="narration-notice narration-workflow-notice" role="status">
-                    <span>本集已准备好，可以开始生成参考图与镜头视频。</span>
-                    <Popconfirm title="开始生成本集视频？" description="会恢复制作，生成本集需要的参考图与镜头视频；其他已允许生成的任务也会继续，按实际用量计费。" onConfirm={() => act("generate-media")}>
-                        <Button type="primary" disabled={busy}>
-                            生成本集视频
-                        </Button>
-                    </Popconfirm>
-                </div>
-            )}
-            {workflow.sample && tab !== "成片" && (
-                <div className="narration-notice narration-workflow-notice" role="status">
-                    <span>首集样片待确认，确认后继续后续集。</span>
-                    <Button onClick={() => setTab("成片")}>观看样片</Button>
-                </div>
-            )}
             {data.needsReview && (
                 <div className="narration-notice" role="alert">
                     SRT 已更新，已有分镜与视频保留。请重新规划或核对镜头内容和时间后保存分镜，再继续制作。
@@ -945,7 +935,6 @@ function Episode({
                         episodeNumber={episodeNumber}
                         railCollapsed={railCollapsed}
                         onToggleRail={onToggleRail}
-                        sampleReview={sampleApproval}
                         onPublish={async (input, signal) => {
                             const saved = await api.saveNarrationFinal(id, input, signal);
                             queryClient.setQueryData(["narration", userId, "episode", id], saved);

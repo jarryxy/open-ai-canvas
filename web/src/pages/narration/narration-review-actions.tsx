@@ -24,7 +24,11 @@ export function NarrationReviewActions({ detail, shot, disabled }: { detail: Nar
         try {
             const updated = await reviewNarrationShot(detail.episode.id, { revision: detail.episode.revision, expectedStateHash: detail.stateHash, targetId: shot.id, action });
             client.setQueryData(["narration", user, "episode", detail.episode.id], updated);
-            await client.invalidateQueries({ queryKey: ["narration", user] });
+            void Promise.all([
+                client.invalidateQueries({ queryKey: ["narration", user, "episode", detail.episode.id] }),
+                client.invalidateQueries({ queryKey: ["narration", user, "project", detail.episode.projectId] }),
+                client.invalidateQueries({ queryKey: ["narration", user, "queue", detail.episode.projectId] }),
+            ]);
             void message.success(action === "restore-prompt" ? "已恢复上一版正文" : "已确认");
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : "保存失败，请重试");

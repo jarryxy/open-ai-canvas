@@ -1,5 +1,5 @@
-import type { NarrationDetail, NarrationShot, NarrationTask } from "@/services/api/narration";
-import { narrationPromptStatus } from "./review";
+import type { NarrationDetail, NarrationProgressSummary, NarrationShot, NarrationTask } from "@/services/api/narration";
+import { narrationPromptStatus, narrationEpisodeTextReady } from "./review";
 
 export function narrationVideoReady(shot: NarrationShot) {
     return Boolean(shot.resourceId) && (shot.videoStatus ? shot.videoStatus === "ready" : !shot.assetsStale);
@@ -28,7 +28,7 @@ export function narrationAwaitingWriteback(task: NarrationTask) {
 export function narrationEpisodeProgress(detail: NarrationDetail) {
     const tasks = latestNarrationTasks(detail);
     const active = tasks.filter((item) => !item.applied && ["pending", "queued", "running"].includes(item.task?.status || ""));
-    const failed = tasks.filter((item) => !item.applied && (!!item.applyError || ["failed", "cancelled"].includes(item.task?.status || "")));
+    const failed = tasks.filter((item) => !item.applied && (!!item.applyError || item.task?.status === "failed" || (item.kind !== "image" && item.task?.status === "cancelled")));
     const applying = tasks.filter(narrationAwaitingWriteback);
     const videos = detail.shots.filter(narrationVideoReady).length;
     const staleVideos = detail.shots.filter((shot) => shot.resourceId && !narrationVideoReady(shot)).length;
@@ -42,21 +42,47 @@ export function narrationEpisodeProgress(detail: NarrationDetail) {
 export type NarrationStage = "copy" | "assets" | "studio" | "final";
 
 export function narrationStageProgress(detail: NarrationDetail, stage: NarrationStage) {
+    return narrationSummaryStage(narrationSummaryFromDetail(detail), stage);
+}
+export function narrationSummaryFromDetail(detail: NarrationDetail): NarrationProgressSummary {
     const progress = narrationEpisodeProgress(detail);
+    return {
+        ...progress,
+        written: detail.shots.filter((s) => s.videoPrompt?.trim()).length,
+        textReady: narrationEpisodeTextReady(detail),
+        approved: detail.approved !== false,
+        assetsPrepared: !!detail.assetsPrepared,
+        planBlocked: [...progress.active, ...progress.applying].some((t) => t.kind !== "image" || !detail.assets.some((a) => a.id === t.targetId && a.kind === "character")),
+        needsReview: detail.needsReview,
+        shots: detail.shots.length,
+        assets: detail.assets.length,
+        final: detail.final,
+        finalStale: !!detail.finalStale,
+        active: progress.active.map((t) => t.kind),
+        applying: progress.applying.map((t) => t.kind),
+        failed: progress.failed.map((t) => t.kind),
+        writeErrors: progress.failed.filter((t) => t.applyError).map((t) => t.kind),
+    };
+}
+
+export function narrationSummaryStage(
+    progress: Pick<NarrationProgressSummary, "needsReview" | "shots" | "assets" | "final" | "finalStale" | "active" | "applying" | "failed" | "writeErrors" | "reviewPrompts" | "staleVideos" | "images" | "videos">,
+    stage: NarrationStage,
+) {
     const kinds = stage === "copy" ? ["assets", "plan", "prompts"] : stage === "assets" ? ["image"] : ["video"];
-    if (detail.needsReview) return { state: "attention", label: "待核对文案" } as const;
-    if (progress.tasks.some((task) => !task.applied && task.applyError && kinds.includes(task.kind))) return { state: "error", label: "回写失败" } as const;
-    if (progress.failed.some((task) => kinds.includes(task.kind))) return { state: "error", label: "生成未完成" } as const;
-    if (progress.active.some((task) => kinds.includes(task.kind))) return { state: "active", label: "生成中" } as const;
-    if (progress.applying.some((task) => kinds.includes(task.kind))) return { state: "active", label: "正在保存结果" } as const;
-    const total = stage === "assets" ? detail.assets.length : detail.shots.length;
+    if (progress.needsReview) return { state: "attention", label: "待核对文案" } as const;
+    if (progress.writeErrors.some((kind) => kinds.includes(kind))) return { state: "error", label: "回写失败" } as const;
+    if (progress.failed.some((kind) => kinds.includes(kind))) return { state: "error", label: "生成未完成" } as const;
+    if (progress.active.some((kind) => kinds.includes(kind))) return { state: "active", label: "生成中" } as const;
+    if (progress.applying.some((kind) => kinds.includes(kind))) return { state: "active", label: "正在保存结果" } as const;
+    const total = stage === "assets" ? progress.assets : progress.shots;
     const ready = stage === "assets" ? progress.images : progress.videos;
     if ((stage === "copy" || stage === "studio") && progress.reviewPrompts) return { state: "attention", label: `${progress.reviewPrompts} 段提示词待核对` } as const;
     if (stage === "copy") return { state: total ? "done" : "todo", label: total ? `${total} 段` : "待拆分镜" } as const;
     if ((stage === "studio" || stage === "final") && progress.staleVideos) return { state: "attention", label: `${progress.staleVideos} 段视频待核对` } as const;
     const done = total > 0 && ready === total;
     if (stage === "final") {
-        if (detail.final) return { state: detail.finalStale ? "attention" : "done", label: detail.finalStale ? "待重新合成" : "已成片" } as const;
+        if (progress.final) return { state: progress.finalStale ? "attention" : "done", label: progress.finalStale ? "待重新合成" : "已成片" } as const;
         return { state: done ? "attention" : "todo", label: done ? "可合成" : "待画面就绪" } as const;
     }
     return { state: done ? "done" : "todo", label: total ? `${ready} / ${total}` : stage === "assets" ? "待提取资产" : "待拆分镜" } as const;
@@ -64,5 +90,5 @@ export function narrationStageProgress(detail: NarrationDetail, stage: Narration
 
 export function narrationNeedsPolling(detail?: NarrationDetail) {
     if (!detail) return false;
-    return latestNarrationTasks(detail).some((item) => !item.applied && ["pending", "queued", "running", "succeeded"].includes(item.task?.status || ""));
+    return latestNarrationTasks(detail).some((item) => !item.applied && !item.applyError && ["pending", "queued", "running", "succeeded"].includes(item.task?.status || ""));
 }

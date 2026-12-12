@@ -24,7 +24,7 @@ for (const [key, value] of Object.entries({
 const reads: string[] = [];
 let secondFails = true;
 mock.module("../../src/services/api/narration", () => ({
-    getNarrationProject: async () => ({
+    getNarrationWorkbench: async () => ({
         episodes: [
             { id: "e1", title: "第一集" },
             { id: "e2", title: "第二集" },

@@ -1498,6 +1498,36 @@ paths:
         "400": { description: 版本或目标无效、时长不足或仍有任务处理中 }
         "404": { description: 本集不存在或无权访问 }
         "409": { description: 内容版本或素材状态冲突 }
+  /narration/projects/{projectId}/queue:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [narration]
+      summary: 读取当前或历史分集任务绑定
+      parameters:
+        - { name: scope, in: query, schema: { type: string, enum: [current, history] } }
+        - { name: before, in: query, schema: { type: string }, description: 历史页游标 }
+      responses:
+        "200": { description: 成功信封，data 含 rows 与下一页游标 next }
+        "404": { description: 作品不存在或无权访问 }
+  /narration/projects/{projectId}/assets/status:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 批量读取指定资产的状态与当前参考图
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, minItems: 1, items: { type: string } }
+      responses:
+        "200": { description: 成功信封，data 为匹配的资产数组，引用信息由资产列表提供 }
+        "404": { description: 作品不存在或无权访问 }
   /narration/projects/{projectId}/assets:
     parameters:
       - name: projectId
@@ -1572,31 +1602,96 @@ paths:
               properties:
                 ids: { type: array, minItems: 1, maxItems: 500, items: { type: string } }
                 mode: { type: string, enum: [missing, failed, regenerate] }
+                episodeId: { type: string, description: 单张提交时可传资产列表中的所属分集 ID }
       responses:
         "200": { description: "成功信封，data 含 queued、skipped 和 failed；只对实际提交任务计费" }
         "400": { description: 范围无效或作品暂停 }
-  /narration/episodes/{episodeId}/workflow:
+  /narration/projects/{projectId}/asset-batches/preview:
     parameters:
-      - { in: path, name: episodeId, required: true, schema: { type: string } }
+      - { in: path, name: projectId, required: true, schema: { type: string } }
     post:
       tags: [narration]
-      summary: 文案解说分集审阅与生成操作
-      description: approve 通过本集审阅，generate-media 在手动模式下开始本集媒体生成，approve-sample 确认已保存且未过期的首集样片。校验内容版本与状态摘要，原子更新流程状态并恢复作品调度，只将目标集加入制作，不增加内容版本。媒体生成遵守审阅、样片与参考图依赖，不重新生成已采用媒体。
+      summary: 预览参考图生成范围、主图依赖及费用
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NarrationBatchInput" }
+      responses:
+        "200": { description: 返回 count、added、skipped、hash、amount 和 known }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /narration/projects/{projectId}/asset-batches:
+    parameters:
+      - { in: path, name: projectId, required: true, schema: { type: string } }
+    get:
+      tags: [narration]
+      summary: 获取最近一次参考图批次和任务明细
+      responses:
+        "200": { description: 返回批次及 items 或空值 }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      tags: [narration]
+      summary: 确认参考图批次并异步入队
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/NarrationBatchInput" }
+                - type: object
+                  required: [requestKey, previewHash]
+                  properties:
+                    requestKey: { type: string, minLength: 1, maxLength: 80 }
+                    previewHash: { type: string }
+      responses:
+        "200": { description: 返回批次和明细 }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /narration/projects/{projectId}/asset-batches/{batchId}/{action}:
+    parameters:
+      - { in: path, name: projectId, required: true, schema: { type: string } }
+      - { in: path, name: batchId, required: true, schema: { type: string } }
+      - { in: path, name: action, required: true, schema: { type: string, enum: [pause, resume, cancel] } }
+    post:
+      tags: [narration]
+      summary: 暂停、继续或取消参考图生成
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [revision, expectedStateHash, action]
               properties:
-                revision: { type: integer, format: int64 }
-                expectedStateHash: { type: string, minLength: 64, maxLength: 64 }
-                action: { type: string, enum: [approve, generate-media, approve-sample] }
+                all: { type: boolean, description: 取消全部时设为 true }
+                ids: { type: array, maxItems: 500, items: { type: string }, description: 取消指定批次明细 }
+                keepLooks: { type: boolean }
       responses:
-        "200": { description: 业务信封 data 为最新分集详情，含 approved、mediaReleased、sampleApproved }
+        "200": { description: 返回批次和明细 }
         "400": { $ref: "#/components/responses/Error" }
-        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /narration/projects/{projectId}/assets/{assetId}/cancel-generation:
+    parameters:
+      - { in: path, name: projectId, required: true, schema: { type: string } }
+      - { in: path, name: assetId, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 取消单张参考图生成
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taskId]
+              properties:
+                taskId: { type: string }
+      responses:
+        "200": { description: 取消成功 }
+        "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
   /narration/episodes/{episodeId}/final:
@@ -6731,6 +6826,14 @@ components:
       in: cookie
       name: open_ai_canvas_session
   schemas:
+    NarrationBatchInput:
+      type: object
+      required: [ids, mode, concurrency]
+      properties:
+        ids: { type: array, minItems: 1, maxItems: 500, items: { type: string } }
+        mode: { type: string, enum: [missing, failed, regenerate] }
+        concurrency: { type: integer, minimum: 1, maximum: 4 }
+        models: { type: object, additionalProperties: { type: object } }
     NarrationRewritePatch:
       type: object
       additionalProperties: false

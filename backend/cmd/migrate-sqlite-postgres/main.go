@@ -400,6 +400,7 @@ func migrations() []tableMigration {
 		migrateTable[model.NarrationProject]("narration_projects"),
 		migrateTable[model.NarrationEpisode]("narration_episodes"),
 		migrateTable[model.NarrationJob]("narration_jobs"),
+		migrateTable[model.NarrationAssetBatch]("narration_asset_batches"),
 		migrateTable[model.NarrationRevision]("narration_revisions"),
 		migrateTable[model.NarrationTask]("narration_tasks"),
 		migrateTable[model.AuthSession]("auth_sessions"),

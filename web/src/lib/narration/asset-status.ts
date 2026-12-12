@@ -15,7 +15,7 @@ export function narrationAssetStatus(detail: NarrationDetail, asset: NarrationAs
         if (binding.applyError) return "failed";
         const status = binding.task?.status;
         if (status && ["queued", "running", "pending"].includes(status)) return "busy";
-        if (status === "failed" || status === "cancelled") return "failed";
+        if (status === "failed") return "failed";
         if (status === "succeeded") return "pending";
     }
     return asset.resourceId ? "ready" : "draft";

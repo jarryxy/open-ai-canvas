@@ -1,7 +1,7 @@
 import { AssetEditorDialog, AssetEditorLayout } from "@/components/assets/asset-editor-dialog";
 import { CastCategoryInput, castCategories } from "../projects/studio/cast-category";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { App, Button, Input, Popconfirm, Popover, Select, Switch } from "antd";
+import { App, Checkbox, Button, Input, Popconfirm, Popover, Select, Switch } from "antd";
 import { AlertCircle, Brush, FolderOpen, Gem, ImageIcon, Lock, MapPinned, Maximize2, Pencil, Plus, RefreshCw, SlidersHorizontal, Search, Shirt, Upload, UserRound } from "lucide-react";
 import { AssetWorkspaceHeader, AssetCard, AssetLookSwitcher, AssetLookList, AssetLookRow } from "@/components/assets/asset-workspace";
 import { AssetImageFields } from "@/components/assets/asset-image-fields";
@@ -9,14 +9,18 @@ import { AppModal } from "@/components/ui/product/app-modal";
 import { AssetEditorField as Field } from "@/components/assets/asset-editor-field";
 import { WorkspaceState, WorkspaceNoResultsState } from "@/components/layout/workspace-state";
 import { resourceFileUrl } from "@/services/api/resources";
-import type { NarrationAsset, NarrationAssetView, NarrationDetail } from "@/services/api/narration";
+import { NarrationBatchBar, type useAssetBatch } from "./narration-asset-batch";
+import type { NarrationProject, NarrationAsset, NarrationAssetView, NarrationDetail } from "@/services/api/narration";
 import { narrationAssetStatus } from "@/lib/narration/asset-status";
 import { composeDramaStyleId, DEFAULT_DRAMA_STYLE_ID, DRAMA_STYLES, DRAMA_STYLE_FORMS, DRAMA_STYLE_THEMES, findDramaStyle } from "@/lib/drama/drama-styles";
 import { StyleCompositionPicker } from "../projects/style-picker";
 import "./narration-assets.css";
 
 type Props = {
+    project?: NarrationProject;
+    batch?: ReturnType<typeof useAssetBatch>;
     detail?: NarrationDetail;
+    episode?: NarrationDetail["episode"];
     busy: boolean;
     operationBusy?: boolean;
     generationBlocked?: (asset: NarrationAsset) => boolean;
@@ -68,7 +72,10 @@ function AssetImage({ asset }: { asset: NarrationAsset }) {
 }
 
 export default function NarrationAssets({
+    project,
+    batch,
     detail,
+    episode = detail?.episode,
     busy,
     operationBusy = busy,
     generationBlocked,
@@ -115,18 +122,27 @@ export default function NarrationAssets({
     const fileInput = useRef<HTMLInputElement>(null);
     const inProgress = useRef(false);
     const catalogue = assets || detail?.assets || [];
-    const revision = detail?.episode.revision || 0;
-    const selected = catalogue.find((asset) => asset.id === focusedId);
+    const revision = episode?.revision || 0;
+    const assetsById = new Map(catalogue.map((asset) => [asset.id, asset]));
+    const looksByParent = new Map<string, NarrationAsset[]>();
+    for (const asset of catalogue) {
+        if (!asset.parentId) continue;
+        const looks = looksByParent.get(asset.parentId);
+        if (looks) looks.push(asset);
+        else looksByParent.set(asset.parentId, [asset]);
+    }
+    const selected = assetsById.get(focusedId || "");
     useEffect(() => {
         if (selected) setKind(selected.parentId ? "look" : selected.kind);
         setError("");
         setPreviewing(false);
     }, [selected?.id]);
     const viewById = new Map(assets?.map((asset) => [asset.id, asset]));
-    const statuses = new Map(catalogue.map((asset) => [asset.id, viewById.get(asset.id)?.status || (detail ? narrationAssetStatus(detail, asset) : asset.resourceId ? "ready" : "draft")]));
-    const categoryOf = (asset: NarrationAsset) => (asset.parentId ? catalogue.find((a) => a.id === asset.parentId)?.category : asset.category) || "";
+
+    const statuses = new Map(catalogue.map((asset) => [asset.id, batch?.pending.has(asset.id) ? "busy" : viewById.get(asset.id)?.status || (detail ? narrationAssetStatus(detail, asset) : asset.resourceId ? "ready" : "draft")]));
+    const categoryOf = (asset: NarrationAsset) => (asset.parentId ? assetsById.get(asset.parentId)?.category : asset.category) || "";
     const inKind = (asset: NarrationAsset) => (kind === "look" ? !!asset.parentId : asset.kind === kind && !asset.parentId);
-    const ofKind = catalogue.filter((asset) => inKind(asset) && (category === undefined || categoryOf(asset) === category) && (scope === "project" || viewById.get(asset.id)?.usage.some((u) => u.episodeId === detail?.episode.id)));
+    const ofKind = catalogue.filter((asset) => inKind(asset) && (category === undefined || categoryOf(asset) === category) && (scope === "project" || viewById.get(asset.id)?.usage.some((u) => u.episodeId === episode?.id)));
     const ratio = (asset: NarrationAsset) => (asset.kind === "character" ? characterRatio.replace(":", " / ") : "16 / 9");
     const ratioStyle = (asset: NarrationAsset) => ({ "--drama-cast-ratio": ratio(asset) }) as CSSProperties;
     const [ratioWidth, ratioHeight] = (kind === "character" || kind === "look" ? characterRatio : "16:9").split(":").map(Number);
@@ -146,14 +162,14 @@ export default function NarrationAssets({
     const active = selected || (dirty && focusedId === draft?.asset.id ? draft?.original : undefined);
     const locked = busy || pending !== null || (active ? ["busy", "pending"].includes(statuses.get(active.id) || "") : false);
     const generationLocked = generationBlocked && active && !dirty ? generationBlocked(active) || pending !== null || ["busy", "pending"].includes(statuses.get(active.id) || "") : locked;
-    const currentDraftAsset = catalogue.find((asset) => asset.id === draft?.asset.id);
+    const currentDraftAsset = assetsById.get(draft?.asset.id || "");
     const stale =
         !!draft && (!currentDraftAsset || (draft.original.version !== undefined ? currentDraftAsset.version !== draft.original.version : dirty && (draft.revision !== revision || JSON.stringify(currentDraftAsset) !== JSON.stringify(draft.original))));
     const activeStatus = active ? statuses.get(active.id) || (active.resourceId ? "ready" : "draft") : undefined;
     const activeKind = kinds.find((item) => item.id === (active?.parentId ? "look" : active?.kind));
-    const parent = catalogue.find((asset) => asset.id === active?.parentId);
+    const parent = assetsById.get(active?.parentId || "");
     const parentReady = !active?.parentId || (!!parent?.resourceId && statuses.get(parent.id) === "ready");
-    const looks = catalogue.filter((asset) => asset.parentId === active?.id);
+    const looks = looksByParent.get(active?.id || "") || [];
     const selectedStyle = imageStyles.find((style) => style.prompt === draft?.asset.imageStyle);
 
     useEffect(() => {
@@ -189,7 +205,7 @@ export default function NarrationAssets({
         else close();
     }
     function reloadDraft() {
-        const latest = catalogue.find((asset) => asset.id === active?.id);
+        const latest = assetsById.get(active?.id || "");
         setFocusedId(latest?.id || "");
         setDraft(latest ? { asset: { ...latest }, original: { ...latest }, revision } : null);
         setError("");
@@ -274,7 +290,7 @@ export default function NarrationAssets({
                                             value={scope}
                                             options={[
                                                 { value: "project", label: "全部作品资产" },
-                                                { value: "episode", label: "本集引用", disabled: !detail },
+                                                { value: "episode", label: "本集引用", disabled: !episode },
                                             ]}
                                             onChange={(value) => {
                                                 if (canSwitch()) {
@@ -316,6 +332,7 @@ export default function NarrationAssets({
                         </>
                     }
                 />
+                {project && assets && batch && <NarrationBatchBar key={project.id} batch={batch} project={project} assets={assets} visible={visible} kind={kind} episodeId={episode?.id} disabled={busy || dirty || !!pending || !episode} />}
                 <div className="drama-view-scroll thin-scrollbar">
                     <div className={`drama-cast-grid ${orientation}`}>
                         {visible.map((asset) => (
@@ -323,25 +340,30 @@ export default function NarrationAssets({
                                 key={asset.id}
                                 name={asset.lookName || asset.name}
                                 category={categoryOf(asset)}
-                                selected={active?.id === asset.id || active?.parentId === asset.id}
+                                selected={batch?.selecting ? batch.ids.includes(asset.id) : active?.id === asset.id || active?.parentId === asset.id}
                                 className="narration-assets-card"
                                 locked={asset.locked}
-                                onSelect={() => selectAsset(asset)}
+                                onSelect={() => (batch?.selecting ? batch.toggle(asset.id) : selectAsset(asset))}
                                 mediaStyle={ratioStyle(asset)}
                                 media={
                                     <>
                                         <AssetImage asset={asset} />
                                         {["busy", "pending", "failed"].includes(statuses.get(asset.id) || "") && (
-                                            <div className={`drama-shot-placeholder ${statuses.get(asset.id) === "failed" ? "" : "is-busy"}`}>{statusLabels[statuses.get(asset.id)!]}</div>
+                                            <div className={`drama-shot-placeholder ${statuses.get(asset.id) === "failed" ? "" : "is-busy"}`}>{batch?.pending.get(asset.id) || statusLabels[statuses.get(asset.id)!]}</div>
                                         )}
                                     </>
                                 }
-                                description={asset.parentId ? `${catalogue.find((a) => a.id === asset.parentId)?.name || asset.name} · ${asset.imageStyle ? "独立风格" : "沿用作品风格"}` : asset.description || asset.aliases?.join("、") || "暂无外观描述"}
+                                description={asset.parentId ? `${assetsById.get(asset.parentId)?.name || asset.name} · ${asset.imageStyle ? "独立风格" : "沿用作品风格"}` : asset.description || asset.aliases?.join("、") || "暂无外观描述"}
                             >
+                                {batch?.selecting && (
+                                    <Checkbox checked={batch.ids.includes(asset.id)} onChange={() => batch.toggle(asset.id)}>
+                                        选择{asset.lookName || asset.name}
+                                    </Checkbox>
+                                )}
                                 {!asset.parentId && catalogue.some((a) => a.parentId === asset.id) && (
                                     <AssetLookSwitcher
                                         name={asset.name}
-                                        looks={[asset, ...catalogue.filter((a) => a.parentId === asset.id)].map((look) => ({
+                                        looks={[asset, ...(looksByParent.get(asset.id) || [])].map((look) => ({
                                             id: look.id,
                                             name: look.id === asset.id ? "基础造型" : look.lookName || look.name,
                                             selected: active?.id === look.id,
@@ -353,7 +375,7 @@ export default function NarrationAssets({
                                 {asset.kind === "character" && !asset.parentId && (
                                     <div className="drama-cast-card-foot">
                                         {renderVoicePreview?.(asset)}
-                                        {catalogue.some((look) => look.parentId === asset.id) && <small className="drama-cast-look-count">{catalogue.filter((look) => look.parentId === asset.id).length} 套造型</small>}
+                                        {looksByParent.has(asset.id) && <small className="drama-cast-look-count">{looksByParent.get(asset.id)?.length} 套造型</small>}
                                     </div>
                                 )}
                             </AssetCard>
@@ -430,9 +452,10 @@ export default function NarrationAssets({
                                             title={!parentReady ? "请先生成或上传角色本体图" : undefined}
                                             disabled={generationLocked || stale || active.locked || !canGenerate || !parentReady || !draft.asset.name.trim() || !draft.asset.description.trim()}
                                         >
-                                            {active.resourceId ? (dirty ? "保存并重新生成" : "重新生成") : dirty ? "保存并生成参考图" : "生成参考图"}
+                                            {activeStatus === "busy" || activeStatus === "pending" ? statusLabels[activeStatus] : active.resourceId ? (dirty ? "保存并重新生成" : "重新生成") : dirty ? "保存并生成参考图" : "生成参考图"}
                                         </Button>
                                     </Popconfirm>
+                                    {batch?.cancelButton(viewById.get(active.id))}
                                     <Button icon={<Upload size={15} />} loading={pending === "upload"} disabled={locked || stale || dirty} onClick={() => fileInput.current?.click()}>
                                         上传形象图
                                     </Button>

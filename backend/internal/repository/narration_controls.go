@@ -26,28 +26,6 @@ func (r *Repository) UpdateNarrationReview(e *model.NarrationEpisode, previous s
 }
 
 // Resume the scheduler and release only this episode in the same transaction.
-func (r *Repository) ApplyNarrationWorkflow(v *model.NarrationEpisode, previous string, projectRevision int64) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		project := tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ? AND revision = ?", v.ProjectID, v.UserID, projectRevision).
-			Updates(map[string]any{"status": "running", "revision": projectRevision + 1, "updated_at": time.Now()})
-		if project.Error != nil {
-			return project.Error
-		}
-		if project.RowsAffected != 1 {
-			return ErrNarrationSettingsRevision
-		}
-		result := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND revision = ? AND state_json = ?", v.ID, v.UserID, v.Revision, previous).
-			Updates(map[string]any{"state_json": v.StateJSON, "released": true, "updated_at": time.Now()})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrNarrationRevision
-		}
-		return nil
-	})
-}
-
 func (r *Repository) UpdateNarrationProjectSettings(v *model.NarrationProject, expected int64) error {
 	settings, err := json.Marshal(v.Settings)
 	if err != nil {
@@ -70,30 +48,15 @@ func (r *Repository) UpdateNarrationProjectIdentity(v *model.NarrationProject) e
 		Updates(map[string]any{"name": v.Name, "style": v.Style, "aspect_ratio": v.AspectRatio, "revision": gorm.Expr("revision + 1"), "updated_at": time.Now()}).Error
 }
 
-func (r *Repository) SetNarrationRunning(user, id string, expected int64, running, release bool) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		status := "paused"
-		if running {
-			status = "running"
-		}
-		result := tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ? AND revision = ?", id, user, expected).
-			Updates(map[string]any{"status": status, "revision": expected + 1, "updated_at": time.Now()})
-		if result.Error != nil {
-			return result.Error
-		}
-		if result.RowsAffected != 1 {
-			return ErrNarrationSettingsRevision
-		}
-		if release {
-			return tx.Model(&model.NarrationEpisode{}).Where("project_id = ? AND user_id = ?", id, user).Update("released", true).Error
-		}
-		return nil
-	})
-}
-
 func (r *Repository) NarrationJobs(project string) ([]model.NarrationJob, error) {
 	rows := []model.NarrationJob{}
-	return rows, r.db.Where("project_id = ?", project).Order("created_at asc, id asc").Find(&rows).Error
+	return rows, r.db.Where("project_id = ? AND batch_id = ''", project).Order("created_at asc, id asc").Find(&rows).Error
+}
+
+func (r *Repository) NarrationWorkbenchJobs(project string) ([]model.NarrationJob, error) {
+	rows := []model.NarrationJob{}
+	err := r.db.Omit("RequestJSON").Where("project_id = ? AND batch_id = ''", project).Order("created_at asc, id asc").Find(&rows).Error
+	return rows, err
 }
 
 func (r *Repository) EnqueueNarrationJob(job *model.NarrationJob) error {
@@ -106,14 +69,39 @@ func (r *Repository) UpdateNarrationJob(job *model.NarrationJob, oldStatus strin
 	return result.RowsAffected == 1, result.Error
 }
 
+func (r *Repository) NarrationSyncEpisodes(user, project string) ([]string, error) {
+	var ids []string
+	err := r.db.Table("narration_tasks AS n").Distinct("n.episode_id").
+		Joins("JOIN narration_episodes e ON e.id = n.episode_id AND e.revision = n.revision").
+		Joins("LEFT JOIN tasks t ON t.id = n.task_id AND t.user_id = e.user_id").
+		Where("e.project_id = ? AND e.user_id = ? AND n.applied = ? AND (t.status = ? OR n.task_id = '')", project, user, false, model.TaskStatusSucceeded).
+		Where("COALESCE(n.apply_error, '') = ''").Where(latestNarrationBinding).Pluck("n.episode_id", &ids).Error
+	return ids, err
+}
+
+func (r *Repository) NarrationDispatchStates(user, project string, ids []string) ([]model.NarrationEpisode, error) {
+	var rows []model.NarrationEpisode
+	if len(ids) == 0 {
+		return rows, nil
+	}
+	err := r.db.Where("user_id=? AND project_id=? AND id IN ?", user, project, ids).Find(&rows).Error
+	return rows, err
+}
+
+func (r *Repository) NarrationActiveTaskCount(user, project string) (int, error) {
+	var count int64
+	err := r.db.Table("narration_tasks AS n").Joins("JOIN narration_episodes e ON e.id = n.episode_id").Joins("JOIN tasks t ON t.id = n.task_id AND t.user_id = e.user_id").Where("e.user_id = ? AND e.project_id = ? AND t.status IN ?", user, project, []model.TaskStatus{model.TaskStatusQueued, model.TaskStatusRunning}).Count(&count).Error
+	return int(count), err
+}
+
 // 已提交任务的结果回写不受作品暂停或自动制作开关影响。
 func (r *Repository) NarrationProjectsToSync() ([]model.NarrationProject, error) {
 	rows := []model.NarrationProject{}
-	err := r.db.Where(`status = ? OR id IN (
+	err := r.db.Select("id,user_id").Where(`status = ? OR id IN (SELECT project_id FROM narration_asset_batches WHERE status IN ('running','cancelling') OR (status='paused' AND (EXISTS (SELECT 1 FROM narration_jobs j WHERE j.batch_id=narration_asset_batches.id AND j.status IN ('dispatching','submitted')) OR NOT EXISTS (SELECT 1 FROM narration_jobs j WHERE j.batch_id=narration_asset_batches.id AND j.status='waiting')))) OR id IN (
 		SELECT e.project_id FROM narration_episodes e
 		JOIN narration_tasks n ON n.episode_id = e.id AND n.revision = e.revision
 		JOIN tasks t ON t.id = n.task_id
-		WHERE n.applied = ? AND t.status = ?
+		WHERE n.applied = ? AND t.status = ? AND COALESCE(n.apply_error, '') = ''
 		AND NOT EXISTS (SELECT 1 FROM narration_tasks newer
 			WHERE newer.episode_id = n.episode_id AND newer.revision = n.revision
 			AND newer.kind = n.kind AND newer.target_id = n.target_id
@@ -134,7 +122,16 @@ func (r *Repository) ReleaseNarrationProjectLease(id, owner string) error {
 		Updates(map[string]any{"lease_owner": "", "lease_until": nil}).Error
 }
 
-func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, project string, runWhilePaused bool, expectedState ...string) error {
+type NarrationAdmissionSnapshot struct {
+	BatchItemID string
+	StateJSON   string
+	AssetJSON   string
+	// A look also uses its parent reference. A concurrent update to that episode
+	// snapshot must invalidate the prepared image prompt before it is admitted.
+	EpisodeUpdatedAt *time.Time
+}
+
+func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, project string, runWhilePaused bool, expected ...NarrationAdmissionSnapshot) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		// Serialize automatic admission with pause; explicit single-shot work
 		// may proceed without resuming the project's automatic scheduler.
@@ -150,8 +147,16 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 			return ErrNarrationPaused
 		}
 		episode := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND project_id = ? AND revision = ?", v.EpisodeID, user, project, v.Revision)
-		if len(expectedState) > 0 {
-			episode = episode.Where("state_json = ?", expectedState[0])
+		if len(expected) != 0 {
+			snapshot := expected[0]
+			if snapshot.AssetJSON != "" {
+				episode = episode.Where(narrationEpisodeAssetSQL(tx)+" = ?", v.TargetID, snapshot.AssetJSON)
+			} else {
+				episode = episode.Where("state_json = ?", snapshot.StateJSON)
+			}
+			if snapshot.EpisodeUpdatedAt != nil {
+				episode = episode.Where("updated_at = ?", *snapshot.EpisodeUpdatedAt)
+			}
 		}
 		episode = episode.UpdateColumn("updated_at", gorm.Expr("updated_at"))
 		if episode.Error != nil {
@@ -161,6 +166,23 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 			return ErrNarrationRevision
 		}
 		if v.Kind == "image" {
+			var reserved int64
+			jobs := tx.Model(&model.NarrationJob{}).Where("project_id=? AND target_id=? AND batch_id<>''", project, v.TargetID)
+			if len(expected) > 0 && expected[0].BatchItemID != "" {
+				if err := jobs.Where("id=? AND status='dispatching' AND cancel_requested=? AND batch_id IN (SELECT id FROM narration_asset_batches WHERE status='running')", expected[0].BatchItemID, false).Count(&reserved).Error; err != nil {
+					return err
+				}
+				if reserved != 1 {
+					return ErrNarrationRevision
+				}
+			} else {
+				if err := jobs.Where("status IN ?", []string{"waiting", "dispatching", "submitted"}).Count(&reserved).Error; err != nil {
+					return err
+				}
+				if reserved != 0 {
+					return ErrNarrationRevision
+				}
+			}
 			var count int64
 			err := tx.Table("narration_tasks AS n").Joins("JOIN narration_episodes e ON e.id = n.episode_id").Joins("LEFT JOIN tasks t ON t.id = n.task_id").
 				Where("e.project_id = ? AND e.user_id = ? AND n.kind = 'image' AND n.target_id = ? AND n.revision = e.revision AND n.applied = ?", project, user, v.TargetID, false).
@@ -195,7 +217,7 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 func (r *Repository) RetryNarrationJobs(user, project string, expected int64, jobs []model.NarrationJob) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		changed := tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ? AND revision = ?", project, user, expected).
-			Updates(map[string]any{"status": gorm.Expr("CASE WHEN status = ? THEN ? ELSE ? END", "paused", "paused", "running"), "revision": expected + 1, "updated_at": time.Now()})
+			Updates(map[string]any{"status": "running", "revision": expected + 1, "updated_at": time.Now()})
 		if changed.Error != nil {
 			return changed.Error
 		}

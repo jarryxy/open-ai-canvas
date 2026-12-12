@@ -6,15 +6,6 @@ import { SettingsRow } from "@/components/ui/product/settings-row";
 import type { NarrationSettings } from "@/services/api/narration";
 
 type WorkflowOption<T extends string> = { value: T; label: string; title: string };
-export const NARRATION_REVIEW_OPTIONS: WorkflowOption<"every" | "sample" | "auto">[] = [
-    { value: "every", label: "每集确认", title: "每集自动生成视频前，先核对分镜与视频提示词" },
-    { value: "sample", label: "先看首集", title: "首集自动生成镜头视频，确认样片后继续其他集" },
-    { value: "auto", label: "全自动", title: "按生成节奏自动推进，字幕待复核时仍会暂停" },
-];
-export const NARRATION_MEDIA_OPTIONS: WorkflowOption<NonNullable<NarrationSettings["mediaMode"]>>[] = [
-    { value: "manual", label: "先出文案手动生成", title: "先完成资产描述、分镜和视频提示词，再手动生成本集参考图与视频" },
-    { value: "auto", label: "自动生成素材", title: "自动生成参考图，视频按审阅方式继续，成片在本机导出" },
-];
 export const NARRATION_CONTINUITY_OPTIONS: WorkflowOption<NonNullable<NarrationSettings["videoContinuity"]>>[] = [
     { value: "parallel", label: "独立生成", title: "各镜头使用资产参考图，可并行生成" },
     { value: "scene_tail", label: "同场景续接", title: "同场景沿用前镜结束帧。新分镜换景别时重新起幅，可在片场逐镜调整" },
@@ -28,10 +19,8 @@ export function NarrationWorkflowSettings({ settings, onChange }: { settings: Na
     return (
         <>
             <section className="drama-cfg-card">
-                <SettingsTitle title="制作流程" detail="审阅与镜头视频推进节奏" icon={<Film className="size-4" />} />
+                <SettingsTitle title="制作流程" detail="逐步手动制作，设置镜头衔接和并发数" icon={<Film className="size-4" />} />
                 <div className="drama-cfg-rows">
-                    <WorkflowChoice label="审阅方式" value={!settings.reviewMode || settings.reviewMode === "step" ? "every" : settings.reviewMode} options={NARRATION_REVIEW_OPTIONS} onChange={(reviewMode) => onChange({ ...settings, reviewMode })} />
-                    <WorkflowChoice label="生成节奏" value={settings.mediaMode || "auto"} options={NARRATION_MEDIA_OPTIONS} onChange={(mediaMode) => onChange({ ...settings, mediaMode })} />
                     <WorkflowChoice label="镜头衔接" value={settings.videoContinuity || "parallel"} options={NARRATION_CONTINUITY_OPTIONS} onChange={(videoContinuity) => onChange({ ...settings, videoContinuity })} />
                 </div>
             </section>

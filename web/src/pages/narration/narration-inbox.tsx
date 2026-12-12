@@ -8,7 +8,7 @@ const ROW_TYPES = {
     images: { label: "图片失败", icon: Image, action: "查看设定", order: 0 },
     videos: { label: "分镜视频失败", icon: Film, action: "查看分镜", order: 1 },
     episode_error: { label: "文案异常", icon: ScrollText, action: "查看文案", order: 2 },
-    review: { label: "待审阅", icon: CheckCheck, action: "去审阅", order: 3 },
+    review: { label: "待确认", icon: CheckCheck, action: "去查看", order: 3 },
     result: { label: "结果待保存", icon: Save, action: "查看结果", order: 4 },
 };
 
@@ -24,7 +24,7 @@ const FILTERS: { value: InboxFilter; label: string }[] = [
     { value: "all", label: "全部事项" },
     { value: "images", label: "图片" },
     { value: "videos", label: "分镜视频" },
-    { value: "review", label: "待审阅" },
+    { value: "review", label: "待确认" },
 ];
 const RETRIES: { scope: NarrationRetryScope; label: string }[] = [
     { scope: "images", label: "重试图片" },
@@ -51,7 +51,6 @@ export function NarrationInbox({
     const rows = items.map((item) => ({ item, type: rowType(item) })).sort((first, second) => ROW_TYPES[first.type].order - ROW_TYPES[second.type].order);
     const visible = filter === "all" ? rows : rows.filter(({ item, type }) => (filter === "review" ? item.kind !== "failed" : type === filter));
     const failureCount = workbench.counts.failed;
-    const paused = workbench.project.status === "paused";
     const pending = busy || Boolean(retrying);
     return (
         <div className="drama-view drama-inbox">
@@ -73,7 +72,7 @@ export function NarrationInbox({
                                         <Popconfirm
                                             key={scope}
                                             title={`${label}？`}
-                                            description={paused ? "失败目标将重新排队，项目保持暂停；点击继续后提交并按所用模型计费。" : "将按所用模型重新计费，旧版本任务不会重放。"}
+                                            description={"将按所用模型重新计费，旧版本任务不会重放。"}
                                             disabled={!count || pending}
                                             onConfirm={async () => {
                                                 setRetrying(scope);
@@ -98,7 +97,6 @@ export function NarrationInbox({
                     {items.length > 0 ? (
                         <div className="drama-inbox-content">
                             <SegmentedControl size="sm" ariaLabel="筛选待处理事项" options={FILTERS} value={filter} onChange={setFilter} />
-                            {paused && <p className="drama-inbox-note">作品已暂停。重试只重新排队，点击顶部“继续”后恢复制作；正在运行的任务仍会完成。</p>}
                             {visible.length > 0 ? (
                                 <table className="drama-inbox-table" aria-label="待处理事项">
                                     <thead>

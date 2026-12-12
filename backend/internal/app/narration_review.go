@@ -147,35 +147,39 @@ func refreshNarrationReviews(state *NarrationState, cues []narration.Cue) {
 				s.PromptStatus = "review"
 			}
 		}
-		if s.ResourceID == "" {
-			s.VideoStatus = "missing"
-			s.VideoSourceHash = ""
-			s.VideoReviewHash = ""
-			s.AssetsStale = false
-			continue
-		}
-		intent := narrationVideoIntent(*s, state.Assets)
-		accepted := narrationAcceptedVideoHash(*s, narration.PromptBasis(*s, state.Assets, cues), intent)
-		if s.VideoSourceHash == "" {
-			s.VideoSourceHash = intent
-		}
-		if s.VideoReviewHash == "" {
-			if s.AssetsStale {
-				s.VideoReviewHash = "unconfirmed"
-			} else {
-				s.VideoReviewHash = accepted
-			}
-		}
-		switch {
-		case s.VideoReviewHash == accepted:
-			s.VideoStatus = "ready"
-		case s.VideoSourceHash != intent:
-			s.VideoStatus = "stale"
-		default:
-			s.VideoStatus = "review"
-		}
-		s.AssetsStale = s.VideoStatus != "ready"
+		refreshNarrationVideoReview(s, state.Assets, cues)
 	}
+}
+
+func refreshNarrationVideoReview(s *narration.Shot, assets []narration.Asset, cues []narration.Cue) {
+	if s.ResourceID == "" {
+		s.VideoStatus = "missing"
+		s.VideoSourceHash = ""
+		s.VideoReviewHash = ""
+		s.AssetsStale = false
+		return
+	}
+	intent := narrationVideoIntent(*s, assets)
+	accepted := narrationAcceptedVideoHash(*s, narration.PromptBasis(*s, assets, cues), intent)
+	if s.VideoSourceHash == "" {
+		s.VideoSourceHash = intent
+	}
+	if s.VideoReviewHash == "" {
+		if s.AssetsStale {
+			s.VideoReviewHash = "unconfirmed"
+		} else {
+			s.VideoReviewHash = accepted
+		}
+	}
+	switch {
+	case s.VideoReviewHash == accepted:
+		s.VideoStatus = "ready"
+	case s.VideoSourceHash != intent:
+		s.VideoStatus = "stale"
+	default:
+		s.VideoStatus = "review"
+	}
+	s.AssetsStale = s.VideoStatus != "ready"
 }
 
 func copyNarrationReview(dst *narration.Shot, src narration.Shot) {

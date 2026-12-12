@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { narrationBatchPrompts, narrationPromptReady } from "../src/lib/narration/review";
 import { narrationEpisodeProgress } from "../src/lib/narration/progress";
-import { narrationWorkflow } from "../src/lib/narration/workflow";
 import { narrationPromptState } from "../src/lib/narration/prompt";
 import type { NarrationDetail, NarrationShot } from "../src/services/api/narration";
 
@@ -39,14 +38,12 @@ describe("按本集范围更新提示词", () => {
         expect(narrationBatchPrompts(data, "all").targets.map((s) => s.id)).not.toContain("legacy");
         expect(narrationBatchPrompts(data, "all", true).targets).toEqual(data.shots);
     });
-    test("已确认正文和视频各自判定；提示词待核对不能进入自动或批量视频制作", () => {
+    test("已确认正文和视频各自判定；提示词待核对不能进入批量视频制作", () => {
         expect(narrationPromptReady(data, data.shots[2])).toBe(false);
         expect(narrationPromptReady(data, data.shots[4])).toBe(true);
         expect(narrationPromptReady({ ...data, needsReview: true }, data.shots[4])).toBe(false);
         expect(narrationEpisodeProgress(data)).toMatchObject({ prompts: 2, reviewPrompts: 3 });
-        expect(narrationWorkflow(data, { models: {}, concurrency: 1, reviewMode: "every" }, false).review).toBe(false);
         const uploadedAndReady = { ...data, shots: [data.shots[6], data.shots[5]] };
-        expect(narrationWorkflow(uploadedAndReady, { models: {}, concurrency: 1, reviewMode: "every" }, false).review).toBe(true);
         expect(narrationPromptReady(uploadedAndReady, data.shots[6])).toBe(false);
     });
 });

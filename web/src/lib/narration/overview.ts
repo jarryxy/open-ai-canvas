@@ -1,21 +1,29 @@
-import type { NarrationDetail, NarrationWorkbench } from "@/services/api/narration";
+import type { NarrationDetail, NarrationProgressSummary, NarrationWorkbench } from "@/services/api/narration";
 import type { ProductionTrace } from "@/lib/production-trace";
-import { narrationEpisodeTextReady } from "./review";
-import { narrationEpisodeProgress, narrationStageProgress, type NarrationStage } from "./progress";
 
-export type NarrationOverviewAction = { kind: "add" | "reload" | "settings" | "start" | "retry" | "open" | "inbox" | "wait"; label?: string; episodeId?: string; stage?: NarrationStage };
+import { narrationSummaryFromDetail, narrationSummaryStage, type NarrationStage } from "./progress";
+
+export type NarrationOverviewAction = { kind: "add" | "reload" | "settings" | "retry" | "open" | "inbox" | "wait"; label?: string; episodeId?: string; stage?: NarrationStage };
 
 export function narrationOverview(workbench: NarrationWorkbench, details: (NarrationDetail | undefined)[], readError = false): { trace: ProductionTrace; action: NarrationOverviewAction } {
+    return narrationOverviewFromSummaries(
+        workbench,
+        details.map((d) => (d ? narrationSummaryFromDetail(d) : undefined)),
+        readError,
+    );
+}
+
+export function narrationOverviewFromSummaries(workbench: NarrationWorkbench, details: (NarrationProgressSummary | undefined)[], readError = false): { trace: ProductionTrace; action: NarrationOverviewAction } {
     const { episodes, project, inbox, counts } = workbench;
     const total = episodes.length;
     const loaded = total === details.filter(Boolean).length && !readError;
-    const rows = details.flatMap((detail) => (detail ? [{ detail, progress: narrationEpisodeProgress(detail) }] : []));
-    const completed = (key: NarrationStage, d: NarrationDetail) => {
+    const rows = details.flatMap((detail, i) => (detail ? [{ detail, progress: detail, episode: episodes[i] }] : []));
+    const completed = (key: NarrationStage, d: NarrationProgressSummary) => {
         if (d.needsReview) return false;
-        if (key === "copy") return narrationEpisodeTextReady(d) && narrationStageProgress(d, key).state === "done";
-        if (key === "assets") return !!d.assetsPrepared && (!d.assets.length || narrationStageProgress(d, key).state === "done");
-        if (key === "studio") return narrationStageProgress(d, key).state === "done";
-        return !!d.final && narrationStageProgress(d, "final").state === "done";
+        if (key === "copy") return d.textReady && narrationSummaryStage(d, key).state === "done";
+        if (key === "assets") return !!d.assetsPrepared && (!d.assets || narrationSummaryStage(d, key).state === "done");
+        if (key === "studio") return narrationSummaryStage(d, key).state === "done";
+        return !!d.final && narrationSummaryStage(d, "final").state === "done";
     };
     const steps = (
         [
@@ -27,8 +35,8 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
     ).map(({ key, label }) => {
         const done = rows.filter(({ detail }) => completed(key, detail)).length;
         const issues = inbox.filter((item) => item.stage === key);
-        const blocked = issues.some((item) => item.kind === "failed") || (key !== "final" && rows.some(({ detail }) => narrationStageProgress(detail, key).state === "error"));
-        const active = issues.some((item) => item.kind !== "failed") || rows.some(({ detail }) => narrationStageProgress(detail, key).state === "active");
+        const blocked = issues.some((item) => item.kind === "failed") || (key !== "final" && rows.some(({ detail }) => narrationSummaryStage(detail, key).state === "error"));
+        const active = issues.some((item) => item.kind !== "failed") || rows.some(({ detail }) => narrationSummaryStage(detail, key).state === "active");
         return { key, label, done, total, state: blocked ? "blocked" : active ? "active" : total > 0 && done === total ? "done" : "todo", detail: loaded ? `${done}/${total} 集` : "读取中…" };
     });
     let action: NarrationOverviewAction = { kind: "wait" };
@@ -59,7 +67,7 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
         reason = `${review.episodeTitle} · ${review.message}`;
         action = {
             kind: "open",
-            label: review.id.startsWith("media-review:") ? "生成本集视频" : review.id.startsWith("episode-review:") ? "核对分镜提示词" : review.id.startsWith("sample-review:") ? "观看样片" : "查看待确认项",
+            label: "查看待确认项",
             episodeId: review.episodeId,
             stage: review.stage,
         };
@@ -76,30 +84,28 @@ export function narrationOverview(workbench: NarrationWorkbench, details: (Narra
         phase = "review";
         phaseLabel = "提示词待核对";
         reason = "分镜或接戏信息有变化，可核对原稿或选择需要更新的段。";
-        action = { kind: "open", label: "核对提示词", episodeId: needsPromptReview.detail.episode.id, stage: "copy" };
+        action = { kind: "open", label: "核对提示词", episodeId: needsPromptReview.episode.id, stage: "copy" };
     } else if (staleFootage) {
         phase = "review";
         phaseLabel = "视频待核对";
         reason = "请在片场查看受影响的段，审片后可继续采用现有视频，也可重新生成。";
-        action = { kind: "open", label: "前往片场核对", episodeId: staleFootage.detail.episode.id, stage: "studio" };
+        action = { kind: "open", label: "前往片场核对", episodeId: staleFootage.episode.id, stage: "studio" };
     } else if (unfinishedFinal) {
         phase = "final";
         phaseLabel = "待合成成片";
         reason = "镜头视频已就绪，进入成片页合成并保存本集成片。";
-        action = { kind: "open", label: "打开成片", episodeId: unfinishedFinal.detail.episode.id, stage: "final" };
-    } else if (project.status === "paused") {
-        phaseLabel = "已暂停";
-        reason = "作品已暂停，继续后处理已放行各集的缺少内容。";
-        action = { kind: "start", label: "继续制作" };
+        action = { kind: "open", label: "打开成片", episodeId: unfinishedFinal.episode.id, stage: "final" };
     } else if (!Object.values(project.settings.models).some(Boolean)) {
         reason = "请先选择文字、图片和视频制作模型。";
         action = { kind: "settings", label: "配置制作模型" };
-    } else if (project.status === "running") {
-        phaseLabel = "制作中";
-        reason = "调度器正在按制作设置推进已放行的分集。";
     } else {
-        reason = "按当前制作参数生成缺少的文案方案、参考图与视频。";
-        action = { kind: "start", label: "开始制作" };
+        const row = rows.find(({ detail }) => !completed("copy", detail) || !completed("assets", detail) || !completed("studio", detail)) || rows[0];
+        const d = row.detail;
+        const stage = !d.textReady ? "copy" : !completed("assets", d) ? "assets" : "studio";
+        const label = !d.assetsPrepared ? "提取资产" : !d.shots ? "拆分分镜" : !d.textReady ? "生成视频提示词" : stage === "assets" ? "生成参考图" : "生成视频";
+        phaseLabel = "待" + label;
+        reason = "进入分集后手动" + label + "，完成后可继续下一步。";
+        action = { kind: "open", label: "去" + label, stage, episodeId: row.episode.id };
     }
     if (loaded && total && !steps.some((step) => ["active", "blocked"].includes(step.state))) {
         const next = steps.find((step) => step.state !== "done");

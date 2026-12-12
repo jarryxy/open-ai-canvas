@@ -49,17 +49,109 @@ type NarrationCounts struct {
 }
 
 type NarrationWorkbench struct {
-	Project  *model.NarrationProject  `json:"project"`
-	Episodes []model.NarrationEpisode `json:"episodes"`
-	Inbox    []NarrationInboxItem     `json:"inbox"`
-	Counts   NarrationCounts          `json:"counts"`
-	Jobs     []model.NarrationJob     `json:"jobs"`
+	Progress map[string]NarrationProgressSummary `json:"progress"`
+	Queue    NarrationQueueSummary               `json:"queue"`
+	Project  *model.NarrationProject             `json:"project"`
+	Episodes []model.NarrationEpisode            `json:"episodes"`
+	Inbox    []NarrationInboxItem                `json:"inbox"`
+	Counts   NarrationCounts                     `json:"counts"`
+	Jobs     []model.NarrationJob                `json:"jobs"`
+}
+
+type NarrationQueueSummary struct {
+	Running      int   `json:"running"`
+	Queued       int   `json:"queued"`
+	Succeeded    int   `json:"succeeded"`
+	Spent        int64 `json:"spent"`
+	Held         int64 `json:"held"`
+	BillingKnown bool  `json:"billingKnown"`
+}
+
+type NarrationProgressSummary struct {
+	Shots          int             `json:"shots"`
+	Assets         int             `json:"assets"`
+	Images         int             `json:"images"`
+	Videos         int             `json:"videos"`
+	StaleVideos    int             `json:"staleVideos"`
+	Prompts        int             `json:"prompts"`
+	Written        int             `json:"written"`
+	ReviewPrompts  int             `json:"reviewPrompts"`
+	TextReady      bool            `json:"textReady"`
+	NeedsReview    bool            `json:"needsReview"`
+	Approved       bool            `json:"approved"`
+	AssetsPrepared bool            `json:"assetsPrepared"`
+	Final          *NarrationFinal `json:"final,omitempty"`
+	FinalStale     bool            `json:"finalStale"`
+	PlanBlocked    bool            `json:"planBlocked"`
+	Active         []string        `json:"active"`
+	Applying       []string        `json:"applying"`
+	Failed         []string        `json:"failed"`
+	WriteErrors    []string        `json:"writeErrors"`
+}
+
+func narrationProgressSummary(d *NarrationDetail, latest map[string]NarrationTaskView) NarrationProgressSummary {
+	p := NarrationProgressSummary{Shots: len(d.Shots), Assets: len(d.Assets), TextReady: len(d.Shots) > 0 && !d.NeedsReview, NeedsReview: d.NeedsReview, Approved: d.Approved, AssetsPrepared: d.AssetsPrepared, Final: d.Final, FinalStale: d.FinalStale, Active: []string{}, Applying: []string{}, Failed: []string{}, WriteErrors: []string{}}
+	characters := map[string]bool{}
+	for _, a := range d.Assets {
+		if a.ResourceID != "" {
+			p.Images++
+		}
+		characters[a.ID] = a.Kind == "character"
+	}
+	for _, s := range d.Shots {
+		if s.ResourceID != "" && (s.VideoStatus == "ready" || (s.VideoStatus == "" && !s.AssetsStale)) {
+			p.Videos++
+		}
+		if s.ResourceID != "" && (s.VideoStatus == "stale" || (s.VideoStatus == "" && s.AssetsStale)) {
+			p.StaleVideos++
+		}
+		status := s.PromptStatus
+		if strings.TrimSpace(s.VideoPrompt) != "" {
+			p.Written++
+			if status == "" {
+				status = "ready"
+			}
+		}
+		if status == "ready" {
+			p.Prompts++
+		}
+		if status == "review" {
+			p.ReviewPrompts++
+		}
+		if status != "ready" && !((status == "" || status == "missing") && s.ResourceID != "") {
+			p.TextReady = false
+		}
+	}
+	for _, r := range d.Tasks {
+		if r.Applied || latest[narrationTaskSlot(r.Kind, r.TargetID)].ID != r.ID {
+			continue
+		}
+		var status model.TaskStatus
+		if r.Task != nil {
+			status = r.Task.Status
+		}
+		if r.ApplyError != "" || status == "failed" || (status == "cancelled" && r.Kind != "image") {
+			p.Failed = append(p.Failed, r.Kind)
+		}
+		if r.ApplyError != "" {
+			p.WriteErrors = append(p.WriteErrors, r.Kind)
+		}
+		active := status == "queued" || status == "pending" || status == "running"
+		applying := status == "succeeded" && r.ApplyError == ""
+		if active {
+			p.Active = append(p.Active, r.Kind)
+		}
+		if applying {
+			p.Applying = append(p.Applying, r.Kind)
+		}
+		if (active || applying) && (r.Kind != "image" || !characters[r.TargetID]) {
+			p.PlanBlocked = true
+		}
+	}
+	return p
 }
 
 func normalizeNarrationProject(p *model.NarrationProject) {
-	if p.Settings.ReviewMode == "" || p.Settings.ReviewMode == "step" {
-		p.Settings.ReviewMode = "every"
-	}
 	p.Settings.Assets = p.Settings.Assets.Normalized()
 	if p.Settings.Models == nil {
 		p.Settings.Models = map[string]model.NarrationModelChoice{}
@@ -327,64 +419,162 @@ func narrationLatestTasks(d *NarrationDetail) map[string]NarrationTaskView {
 	return out
 }
 
-func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, error) {
-	p, err := s.narrationOwnedProject(user, id)
+type narrationQueueRow struct {
+	repository.NarrationQueueBinding
+	Task    *model.Task         `json:"task,omitempty"`
+	Billing *TaskBillingSummary `json:"billing"`
+}
+
+func (s *Service) NarrationQueuePage(user, project string, history bool, before string) (any, error) {
+	if _, err := s.repo.NarrationGenerationProject(user, project); err != nil {
+		return nil, narrationError(err)
+	}
+	bindings, err := s.repo.NarrationQueueBindings(user, project, history, before)
 	if err != nil {
 		return nil, err
+	}
+	next := ""
+	if history && len(bindings) > 120 {
+		bindings = bindings[:120]
+		next = bindings[119].ID
+	}
+	var ids []string
+	for _, b := range bindings {
+		if b.TaskID != "" {
+			ids = append(ids, b.TaskID)
+		}
+	}
+	tasks, err := s.repo.NarrationQueueTasks(user, ids)
+	if err != nil {
+		return nil, err
+	}
+	var billable []string
+	byID := map[string]*model.Task{}
+	for i := range tasks {
+		t := &tasks[i]
+		if t.BillingOrderID != "" {
+			billable = append(billable, t.ID)
+		}
+		byID[t.ID] = t
+	}
+	orders, err := s.repo.BillingOrdersByTaskIDs(user, billable)
+	if err != nil {
+		return nil, err
+	}
+	var unconfirmed []string
+	for _, t := range byID {
+		if (t.Status == model.TaskStatusRunning || t.Status == model.TaskStatusQueued) && t.ProviderRequestID == "" && orders[t.ID].ProviderRequestID == "" {
+			unconfirmed = append(unconfirmed, t.ID)
+		}
+	}
+	providers, err := s.repo.LatestProviderRequestIDsForTasks(unconfirmed)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]narrationQueueRow, 0, len(bindings))
+	for _, b := range bindings {
+		row := narrationQueueRow{NarrationQueueBinding: b}
+		if t := byID[b.TaskID]; t != nil {
+			if order, ok := orders[t.ID]; ok {
+				row.Billing = taskBillingSummary(order)
+				if t.ProviderRequestID == "" {
+					t.ProviderRequestID = order.ProviderRequestID
+				}
+			}
+			if t.ProviderRequestID == "" {
+				t.ProviderRequestID = providers[t.ID]
+			}
+			row.Task = taskForOutput(*t)
+		}
+		rows = append(rows, row)
+	}
+	return map[string]any{"rows": rows, "next": next}, nil
+}
+
+func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, error) {
+	p, err := s.repo.NarrationGenerationProject(user, id)
+	if err != nil {
+		return nil, narrationError(err)
 	}
 	normalizeNarrationProject(p)
 	episodes, err := s.repo.NarrationEpisodes(user, id)
 	if err != nil {
 		return nil, err
 	}
-	jobs, err := s.repo.NarrationJobs(id)
+	jobs, err := s.repo.NarrationWorkbenchJobs(id)
 	if err != nil {
 		return nil, err
 	}
-	out := &NarrationWorkbench{Project: p, Episodes: episodes, Inbox: []NarrationInboxItem{}, Jobs: jobs}
+	rows, err := s.repo.NarrationSummaryTasks(user, id)
+	if err != nil {
+		return nil, err
+	}
+	byEpisode := map[string][]NarrationTaskView{}
+	var billable []string
+	for _, r := range rows {
+		view := NarrationTaskView{NarrationTask: r.NarrationTask}
+		if r.Status != "" {
+			view.Task = &model.Task{ID: r.TaskID, Status: r.Status}
+			if strings.TrimSpace(r.Error) != "" {
+				view.Task.Error = userFacingTaskError(r.Error)
+			}
+		}
+		byEpisode[r.EpisodeID] = append(byEpisode[r.EpisodeID], view)
+		if r.BillingOrderID != "" {
+			billable = append(billable, r.TaskID)
+		}
+	}
+	orders, err := s.repo.BillingOrdersByTaskIDs(user, billable)
+	if err != nil {
+		return nil, err
+	}
+	out := &NarrationWorkbench{Project: p, Episodes: episodes, Inbox: []NarrationInboxItem{}, Jobs: jobs, Progress: map[string]NarrationProgressSummary{}, Queue: NarrationQueueSummary{BillingKnown: true}}
+	jobsByEpisode := map[string][]model.NarrationJob{}
+	for _, job := range jobs {
+		jobsByEpisode[job.EpisodeID] = append(jobsByEpisode[job.EpisodeID], job)
+	}
+	seenTasks := map[string]bool{}
 	for _, e := range episodes {
-		d, err := s.NarrationEpisode(user, e.ID)
-		if err != nil {
-			return nil, err
+		d := &NarrationDetail{Episode: &e, NarrationState: narrationState(&e), Tasks: byEpisode[e.ID]}
+		if d.Final != nil {
+			narrationUpgradeFinal(p, &e, &d.NarrationState)
+			d.FinalStale = d.NeedsReview || d.Final.RenderHash != narrationRenderHash(p, &e, d.NarrationState)
 		}
 		base := NarrationInboxItem{EpisodeID: e.ID, EpisodeTitle: e.Title, Revision: e.Revision}
-		if !d.NeedsReview && len(d.Shots) > 0 {
-			ready := true
-			finished := true
-			for _, shot := range d.Shots {
-				ready = ready && (shot.VideoPrompt != "" || shot.ResourceID != "") && shot.PromptStatus != "review"
-				finished = finished && shot.ResourceID != ""
-			}
-			if ready && !finished && !narrationMediaAllowed(p, d, "video") {
-				item := base
-				item.ID = "media-review:" + e.ID
-				item.Kind = "review"
-				item.Stage = "copy"
-				item.Title = "本集待生成"
-				item.Message = "开始生成本集所需参考图与镜头视频"
-				if narrationNeedsApproval(p, d) {
-					item.ID = "episode-review:" + e.ID
-					item.Title = "本集待审阅"
-					item.Message = "核对分镜和视频提示词后，通过本集审阅"
-				}
-				out.Inbox = append(out.Inbox, item)
-				out.Counts.AwaitingReview++
-			}
-			if ready && finished && d.hasCurrentFinal() && p.Settings.ReviewMode == "sample" && e.ID == episodes[0].ID && !d.SampleApproved {
-				item := base
-				item.ID = "sample-review:" + e.ID
-				item.Kind = "review"
-				item.Stage = "final"
-				item.Title = "首集样片待确认"
-				item.Message = "确认本集样片后继续其他集"
-				out.Inbox = append(out.Inbox, item)
-				out.Counts.AwaitingReview++
-			}
-		}
 		latest := narrationLatestTasks(d)
+		out.Progress[e.ID] = narrationProgressSummary(d, latest)
 		for _, row := range d.Tasks {
 			if row.Task != nil && (row.Task.Status == model.TaskStatusQueued || row.Task.Status == model.TaskStatusRunning) {
 				out.Counts.Running++
+			}
+			if row.TaskID != "" {
+				if seenTasks[row.TaskID] {
+					continue
+				}
+				seenTasks[row.TaskID] = true
+			}
+			if row.Task == nil {
+				out.Queue.BillingKnown = false
+			}
+			if order, ok := orders[row.TaskID]; ok {
+				switch order.Status {
+				case "settled":
+					out.Queue.Spent += order.ActualAmountMicrocredits
+				case "reserved", "running", "uncertain":
+					out.Queue.Held += order.AmountMicrocredits
+				}
+			}
+			if latest[narrationTaskSlot(row.Kind, row.TargetID)].ID != row.ID {
+				continue
+			}
+			switch {
+			case row.Applied:
+				out.Queue.Succeeded++
+			case row.ApplyError != "" || row.Task == nil:
+			case row.Task.Status == "queued" || row.Task.Status == "pending":
+				out.Queue.Queued++
+			case row.Task.Status == "running" || row.Task.Status == "succeeded":
+				out.Queue.Running++
 			}
 		}
 		if d.NeedsReview {
@@ -394,11 +584,19 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 			out.Counts.AwaitingReview++
 		}
 		pendingSlots := map[string]bool{}
-		for _, job := range jobs {
+		for _, job := range jobsByEpisode[e.ID] {
 			if job.EpisodeID != e.ID || job.Revision != e.Revision || job.Status == "stale" {
 				continue
 			}
 			key := narrationTaskSlot(job.Kind, job.TargetID)
+			if job.TaskID == "" {
+				if job.Status == "queued" {
+					out.Queue.Queued++
+				}
+				if job.Status == "dispatching" {
+					out.Queue.Running++
+				}
+			}
 			if row, ok := latest[key]; ok && row.RequestKey != fmt.Sprintf("%s:%d", job.ID, job.Attempt) && row.CreatedAt.After(job.UpdatedAt) {
 				continue
 			}
@@ -427,6 +625,9 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 			item.ID, item.Stage, item.TaskID, item.TargetID = "task:"+row.TaskID, narrationStage(row.Kind), row.TaskID, row.TargetID
 			switch row.Task.Status {
 			case model.TaskStatusFailed, model.TaskStatusCancelled:
+				if row.Kind == "image" && row.Task.Status == model.TaskStatusCancelled {
+					continue
+				}
 				item.Kind, item.Title, item.Message = "failed", narrationKindLabel(row.Kind)+"未完成", row.Task.Error
 				if item.Message == "" {
 					item.Message = "生成任务已取消，可以重试"
@@ -445,40 +646,6 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 	}
 	sort.Slice(out.Inbox, func(i, j int) bool { return out.Inbox[i].ID < out.Inbox[j].ID })
 	return out, nil
-}
-
-func (s *Service) SetNarrationRunning(user, id string, req NarrationRunRequest, running bool) (*NarrationWorkbench, error) {
-	p, err := s.narrationOwnedProject(user, id)
-	if err != nil {
-		return nil, err
-	}
-	if p.Revision != req.ExpectedRevision {
-		return nil, narrationSettingsError(repository.ErrNarrationSettingsRevision)
-	}
-	if running {
-		episodes, err := s.repo.NarrationEpisodes(user, id)
-		if err != nil {
-			return nil, err
-		}
-		if len(episodes) == 0 {
-			return nil, BadAuthRequest("请先上传本集 SRT")
-		}
-		for _, e := range episodes {
-			d, err := s.NarrationEpisode(user, e.ID)
-			if err != nil {
-				return nil, err
-			}
-			for _, candidate := range narrationCandidates(d) {
-				if !narrationChoicePresent(narrationChoiceFor(p, d, candidate.kind, candidate.target)) {
-					return nil, BadAuthRequest("请先设置" + narrationKindLabel(candidate.kind) + "使用的模型")
-				}
-			}
-		}
-	}
-	if err = s.repo.SetNarrationRunning(user, id, req.ExpectedRevision, running, running); err != nil {
-		return nil, narrationSettingsError(err)
-	}
-	return s.NarrationWorkbench(user, id)
 }
 
 func newNarrationJob(p *model.NarrationProject, d *NarrationDetail, kind, target string) model.NarrationJob {
@@ -542,7 +709,7 @@ func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest)
 			}
 		}
 		for key, row := range latest {
-			if seen[key] || row.Applied || row.Task == nil || (kind != "" && kind != row.Kind) || (row.Task.Status != model.TaskStatusFailed && row.Task.Status != model.TaskStatusCancelled) || !narrationTargetExists(d, row.Kind, row.TargetID) {
+			if seen[key] || row.Applied || row.Task == nil || (row.Kind == "image" && row.Task.Status == model.TaskStatusCancelled) || (kind != "" && kind != row.Kind) || (row.Task.Status != model.TaskStatusFailed && row.Task.Status != model.TaskStatusCancelled) || !narrationTargetExists(d, row.Kind, row.TargetID) {
 				continue
 			}
 			job := newNarrationJob(p, d, row.Kind, row.TargetID)

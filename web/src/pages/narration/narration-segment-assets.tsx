@@ -88,7 +88,12 @@ export function NarrationSegmentAssets({
                 expectedStateHash: result.stateHash,
                 shots: result.shots.map((item) => (item.id === shot.id ? { ...item, referenceAssetIds: [...new Set([...(item.referenceAssetIds ?? item.assetIds), linked.id])] } : item)),
             });
-            await client.invalidateQueries({ queryKey: ["narration", userId] });
+            void Promise.all([
+                client.invalidateQueries({ queryKey: ["narration", userId, "episode", detail.episode.id] }),
+                client.invalidateQueries({ queryKey: ["narration", userId, "project", detail.episode.projectId] }),
+                client.invalidateQueries({ queryKey: ["narration", userId, "queue", detail.episode.projectId] }),
+                client.invalidateQueries({ queryKey: ["narration", userId, "assets", detail.episode.projectId] }),
+            ]);
         } catch (reason) {
             setError(reason instanceof Error ? reason.message : "关联失败");
         } finally {
@@ -142,7 +147,12 @@ export function NarrationSegmentAssets({
             expectedStateHash: result.stateHash,
             shots: result.shots.map((item) => (item.id === shot.id ? { ...item, referenceAssetIds: [...(item.referenceAssetIds ?? item.assetIds), id] } : item)),
         });
-        await client.invalidateQueries({ queryKey: ["narration", userId] });
+        void Promise.all([
+            client.invalidateQueries({ queryKey: ["narration", userId, "episode", detail.episode.id] }),
+            client.invalidateQueries({ queryKey: ["narration", userId, "project", detail.episode.projectId] }),
+            client.invalidateQueries({ queryKey: ["narration", userId, "queue", detail.episode.projectId] }),
+            client.invalidateQueries({ queryKey: ["narration", userId, "assets", detail.episode.projectId] }),
+        ]);
     }
     return (
         <section className="drama-sdx-section narration-segment-assets" aria-label="本段参考资产">

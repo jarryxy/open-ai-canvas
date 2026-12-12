@@ -21,8 +21,6 @@ type NarrationModelChoice struct {
 
 type NarrationSettings struct {
 	Storyboard      *NarrationStoryboard            `json:"storyboard,omitempty"`
-	ReviewMode      string                          `json:"reviewMode,omitempty"`
-	MediaMode       string                          `json:"mediaMode,omitempty"`
 	WorldNotes      string                          `json:"worldNotes,omitempty"`
 	StoryboardRules string                          `json:"storyboardRules,omitempty"`
 	VideoContinuity string                          `json:"videoContinuity,omitempty"`
@@ -81,24 +79,42 @@ type NarrationEpisode struct {
 	UpdatedAt  time.Time `json:"updatedAt"`
 }
 
+type NarrationAssetBatch struct {
+	ID           string     `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID    string     `json:"projectId" gorm:"uniqueIndex:idx_narration_batch_request;index;size:36"`
+	RequestKey   string     `json:"-" gorm:"uniqueIndex:idx_narration_batch_request;size:80"`
+	RequestHash  string     `json:"-"`
+	Status       string     `json:"status" gorm:"index;size:24"`
+	Mode         string     `json:"mode"`
+	Concurrency  int        `json:"concurrency"`
+	SettingsJSON string     `json:"-" gorm:"type:text"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	FinishedAt   *time.Time `json:"finishedAt,omitempty"`
+}
+
 // Jobs persist explicit production authorization separately from provider tasks.
 // A slot is unique for one episode revision and target; retry advances Attempt.
 type NarrationJob struct {
-	ID          string    `json:"id" gorm:"primaryKey;size:36"`
-	ProjectID   string    `json:"projectId" gorm:"index;size:36"`
-	EpisodeID   string    `json:"episodeId" gorm:"index;size:36"`
-	SlotKey     string    `json:"-" gorm:"size:64;uniqueIndex"`
-	Revision    int64     `json:"revision"`
-	Kind        string    `json:"kind" gorm:"size:16"`
-	TargetID    string    `json:"targetId,omitempty" gorm:"size:80"`
-	Status      string    `json:"status" gorm:"size:24;index"`
-	Attempt     int       `json:"attempt"`
-	Regenerate  bool      `json:"regenerate" gorm:"not null;default:false"`
-	TaskID      string    `json:"taskId,omitempty" gorm:"size:36"`
-	Error       string    `json:"error,omitempty" gorm:"type:text"`
-	RequestJSON string    `json:"-" gorm:"type:text"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	BatchID         string    `json:"-" gorm:"index;size:36;not null;default:''"`
+	ParentID        string    `json:"parentId,omitempty"`
+	AssetVersion    int64     `json:"-"`
+	AssetName       string    `json:"name,omitempty"`
+	CancelRequested bool      `json:"-" gorm:"not null;default:false"`
+	ID              string    `json:"id" gorm:"primaryKey;size:36"`
+	ProjectID       string    `json:"projectId" gorm:"index;size:36"`
+	EpisodeID       string    `json:"episodeId" gorm:"index;size:36"`
+	SlotKey         string    `json:"-" gorm:"size:64;uniqueIndex"`
+	Revision        int64     `json:"revision"`
+	Kind            string    `json:"kind" gorm:"size:16"`
+	TargetID        string    `json:"targetId,omitempty" gorm:"size:80"`
+	Status          string    `json:"status" gorm:"size:24;index"`
+	Attempt         int       `json:"attempt"`
+	Regenerate      bool      `json:"regenerate" gorm:"not null;default:false"`
+	TaskID          string    `json:"taskId,omitempty" gorm:"size:36"`
+	Error           string    `json:"error,omitempty" gorm:"type:text"`
+	RequestJSON     string    `json:"-" gorm:"type:text"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 // Revisions preserve the exact input and selected media used by earlier tasks.

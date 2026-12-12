@@ -39,29 +39,11 @@ export function narrationQueueItems(workbench: NarrationWorkbench, details: (Nar
         for (const binding of detail.tasks) {
             if (binding.taskId && taskIds.has(binding.taskId)) continue;
             if (binding.taskId) taskIds.add(binding.taskId);
-            const task = binding.task;
             const asset = detail.assets.find((item) => item.id === binding.targetId);
             const shotIndex = detail.shots.findIndex((item) => item.id === binding.targetId);
             const target = asset?.name || (shotIndex >= 0 ? `镜头 ${shotIndex + 1}` : NARRATION_JOB_KIND_LABEL[binding.kind] || binding.kind);
             const current = latest.has(binding.id);
-            const saving = !binding.applied && task?.status === "succeeded";
-            rows.push({
-                id: binding.id,
-                episodeId: detail.episode.id,
-                revision: binding.revision,
-                kind: binding.kind,
-                label: `${detail.episode.title} · ${target}`,
-                status: binding.applied ? "succeeded" : binding.applyError && current ? "failed" : saving ? (current ? "running" : "unadopted") : task?.status || "unknown",
-                error: !binding.applied && current && binding.applyError ? binding.applyError : task?.status === "failed" ? task.error : undefined,
-                wait: binding.applied ? undefined : saving && current && detail.needsReview ? "请先核对文案" : task?.status === "queued" ? generationTaskStageLabel(task) : !task ? "任务记录暂不可用" : undefined,
-                activity: saving && current && binding.applyError ? "回写失败" : saving && current ? "正在保存结果" : task?.status === "running" ? generationTaskStageLabel(task) : undefined,
-                createdAt: task?.createdAt,
-                startedAt: task?.startedAt,
-                finishedAt: saving && current ? undefined : task?.completedAt,
-                binding,
-                cancelable: !!task && canCancelGenerationTask(task),
-                current,
-            });
+            rows.push(narrationBindingItem(binding, detail.episode, target, current, detail.needsReview));
         }
     }
     for (const job of workbench.jobs) {
@@ -75,7 +57,7 @@ export function narrationQueueItems(workbench: NarrationWorkbench, details: (Nar
             label: `${episode.title} · ${NARRATION_JOB_KIND_LABEL[job.kind] || job.kind}`,
             status: job.status,
             error: job.error,
-            wait: job.status === "dispatching" ? "正在提交请求" : workbench.project.status === "paused" ? "作品已暂停" : "等待调度",
+            wait: job.status === "dispatching" ? "正在提交请求" : "等待调度",
             createdAt: job.createdAt,
             job,
             cancelable: false,
@@ -83,6 +65,28 @@ export function narrationQueueItems(workbench: NarrationWorkbench, details: (Nar
         });
     }
     return rows.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "") || b.id.localeCompare(a.id));
+}
+
+export function narrationBindingItem(binding: NarrationTask, episode: { id: string; title: string }, target: string, current: boolean, needsReview: boolean): NarrationQueueItem {
+    const task = binding.task;
+    const saving = !binding.applied && task?.status === "succeeded";
+    return {
+        id: binding.id,
+        episodeId: episode.id,
+        revision: binding.revision,
+        kind: binding.kind,
+        label: `${episode.title} · ${target}`,
+        status: binding.applied ? "succeeded" : binding.applyError && current ? "failed" : saving ? (current ? "running" : "unadopted") : task?.status || "unknown",
+        error: !binding.applied && current && binding.applyError ? binding.applyError : task?.status === "failed" ? task.error : undefined,
+        wait: binding.applied ? undefined : saving && current && needsReview ? "请先核对文案" : task?.status === "queued" ? generationTaskStageLabel(task) : !task ? "任务记录暂不可用" : undefined,
+        activity: saving && current && binding.applyError ? "回写失败" : saving && current ? "正在保存结果" : task?.status === "running" ? generationTaskStageLabel(task) : undefined,
+        createdAt: task?.createdAt,
+        startedAt: task?.startedAt,
+        finishedAt: saving && current ? undefined : task?.completedAt,
+        binding,
+        cancelable: !!task && canCancelGenerationTask(task),
+        current,
+    };
 }
 
 export function narrationQueueTotals(items: NarrationQueueItem[]) {

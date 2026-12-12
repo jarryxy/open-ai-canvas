@@ -62,92 +62,32 @@ func TestNarrationSettingsCASAndIdentityPreservesControls(t *testing.T) {
 	if _, err = s.SaveNarrationSettings("other", id, NarrationSettingsRequest{ExpectedRevision: 2, Settings: settings}); err == nil {
 		t.Fatal("foreign settings accepted")
 	}
-	if _, err = s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: 2}, false); err != nil {
-		t.Fatal(err)
-	}
 	updated, err := s.SaveNarrationProject("owner", id, NarrationProjectRequest{Name: "改名", Style: "电影感", AspectRatio: "9:16"})
-	if err != nil || updated.Status != "paused" || updated.Settings.Concurrency != 3 || updated.Revision != 4 {
+	if err != nil || updated.Status != "idle" || updated.Settings.Concurrency != 3 || updated.Revision != 3 {
 		t.Fatalf("identity overwrote controls: %#v %v", updated, err)
 	}
 	settings.Models["text"] = model.NarrationModelChoice{Provider: "system", Model: "text", Config: map[string]any{"apiKey": "must-not-persist"}}
-	if _, err = s.SaveNarrationSettings("owner", id, NarrationSettingsRequest{ExpectedRevision: 4, Settings: settings}); err == nil {
+	if _, err = s.SaveNarrationSettings("owner", id, NarrationSettingsRequest{ExpectedRevision: 3, Settings: settings}); err == nil {
 		t.Fatal("secret configuration persisted")
 	}
 }
 
-func TestNarrationSchedulerPauseResumeConcurrencyAndNewEpisode(t *testing.T) {
-	s, db := narrationTestService(t)
-	d := narrationTestEpisode(t, s)
-	id := d.Episode.ProjectID
-	if _, err := s.CreateNarrationEpisode("owner", id, NarrationSRTRequest{FileName: "second.srt", SRT: narrationTestSRT}); err != nil {
-		t.Fatal(err)
-	}
-	narrationTestModels(t, s, id, 1)
-	requests := []CreateTaskRequest{}
-	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusQueued)
-	started, err := s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: 1}, true)
+func seedNarrationRetry(t *testing.T, s *Service, d *NarrationDetail) {
+	t.Helper()
+	p, err := s.narrationOwnedProject("owner", d.Episode.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.advanceNarrationProjects(context.Background()); err != nil {
+	p.Status = "running"
+	if err := s.repo.SaveNarrationProject(p); err != nil {
 		t.Fatal(err)
 	}
-	w, err := s.NarrationWorkbench("owner", id)
-	if err != nil {
+	job := newNarrationJob(p, d, "assets", "")
+	job.Regenerate = true
+	if err := s.repo.EnqueueNarrationJob(&job); err != nil {
 		t.Fatal(err)
-	}
-	if len(requests) != 1 || w.Counts.Running != 1 || w.Counts.Queued != 1 {
-		t.Fatalf("concurrency: calls %d counts %#v", len(requests), w.Counts)
-	}
-	paused, err := s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: started.Project.Revision}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.advanceNarrationProjects(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(requests) != 1 {
-		t.Fatal("paused project dispatched queued job")
-	}
-	if _, err = s.CreateNarrationTask("owner", d.Episode.ID, NarrationGenerationRequest{Revision: 1, Kind: "plan", IdempotencyKey: "paused-direct"}); err == nil {
-		t.Fatal("direct submission bypassed pause")
-	} else {
-		var e *AppError
-		if !errors.As(err, &e) || e.Reason != "narration_paused" {
-			t.Fatal(err)
-		}
-	}
-	var task model.Task
-	if err = db.First(&task).Error; err != nil {
-		t.Fatal(err)
-	}
-	if task.Status != model.TaskStatusQueued {
-		t.Fatal("pause cancelled in-flight task")
-	}
-	if err = db.Model(&task).Updates(map[string]any{"status": model.TaskStatusSucceeded, "result_json": "{}"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	if _, err = s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: paused.Project.Revision}, true); err != nil {
-		t.Fatal(err)
-	}
-	newEpisode, err := s.CreateNarrationEpisode("owner", id, NarrationSRTRequest{FileName: "new.srt", SRT: narrationTestSRT})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A fresh service resumes the persisted queue; nothing is kept in process memory.
-	restarted := &Service{repo: s.repo, narrationTaskHook: s.narrationTaskHook}
-	if err = restarted.advanceNarrationProjects(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(requests) != 2 {
-		t.Fatalf("persisted queued job did not resume: %d", len(requests))
-	}
-	newDetail, _ := s.NarrationEpisode("owner", newEpisode.Episode.ID)
-	if newDetail.Episode.Released || len(newDetail.Tasks) != 0 {
-		t.Fatal("new episode was implicitly released")
 	}
 }
-
 func TestNarrationSchedulerAutoAdoptsAndProtectsSRTChanges(t *testing.T) {
 	s, db := narrationTestService(t)
 	d := narrationTestEpisode(t, s)
@@ -155,35 +95,23 @@ func TestNarrationSchedulerAutoAdoptsAndProtectsSRTChanges(t *testing.T) {
 	narrationTestModels(t, s, id, 2)
 	requests := []CreateTaskRequest{}
 	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusSucceeded)
-	if _, err := s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: 1}, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.advanceNarrationProjects(context.Background()); err != nil {
+	if _, err := s.CreateNarrationTask("owner", d.Episode.ID, NarrationGenerationRequest{Revision: d.Episode.Revision, Kind: "assets", IdempotencyKey: newID()}); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.NarrationEpisode("owner", d.Episode.ID)
-	plan := NarrationState{Assets: []narration.Asset{{ID: "a1", Kind: "character", Name: "主角", ImagePrompt: "主角参考"}}, Shots: []narration.Shot{{ID: "s1", StartMs: 0, EndMs: 2700, CueIDs: []string{"cue-1"}, AssetIDs: []string{"a1"}, Action: "推门", ImagePrompt: "房门", VideoPrompt: "推进"}}}
+	plan := NarrationState{Assets: []narration.Asset{{ID: "a1", Kind: "character", Name: "主角", Description: "红衣", ImagePrompt: "主角参考"}}, Shots: []narration.Shot{{ID: "s1", StartMs: 0, EndMs: 2700, CueIDs: []string{"cue-1"}, AssetIDs: []string{"a1"}, Action: "推门", ImagePrompt: "房门", VideoPrompt: "推进"}}}
 	if err := db.Model(&model.Task{}).Where("id = ?", got.Tasks[0].TaskID).Update("result_json", narrationJSON(map[string]any{"text": narrationJSON(plan)})).Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := s.advanceNarrationProjects(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if len(requests) != 2 || requests[1].Type != "canvas_text" {
-		t.Fatal("adopted assets did not advance to storyboard generation")
+	if len(requests) != 1 {
+		t.Fatal("extraction automatically triggered storyboard")
 	}
-	got, err := s.ApplyNarrationTask("owner", d.Episode.ID, got.Tasks[0].TaskID, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !got.Episode.Released {
-		t.Fatal("plan adoption lost release")
-	}
-	if err = s.advanceNarrationProjects(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(requests) != 2 || requests[1].Type != "canvas_text" {
-		t.Fatalf("storyboard stage did not start: %#v", requests)
+	got, err := s.NarrationEpisode("owner", d.Episode.ID)
+	if err != nil || !got.AssetsPrepared || got.Episode.Released {
+		t.Fatalf("manual assets not applied: %v", err)
 	}
 	if _, err = s.ReplaceNarrationSRT("owner", d.Episode.ID, NarrationSRTRequest{Revision: got.Episode.Revision, FileName: "changed.srt", SRT: "1\n00:00:00,000 --> 00:00:03,000\n我走进房间。"}); err != nil {
 		t.Fatal(err)
@@ -192,7 +120,7 @@ func TestNarrationSchedulerAutoAdoptsAndProtectsSRTChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	changed, _ := s.NarrationEpisode("owner", d.Episode.ID)
-	if changed.Episode.Released || len(requests) != 2 {
+	if changed.Episode.Released || len(requests) != 1 {
 		t.Fatal("source replacement automatically regenerated paid content")
 	}
 }
@@ -207,9 +135,7 @@ func TestNarrationFailedDispatchRetryAndLatestInbox(t *testing.T) {
 		calls++
 		return nil, errors.New("测试渠道暂不可用")
 	}
-	if _, err := s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: 1}, true); err != nil {
-		t.Fatal(err)
-	}
+	seedNarrationRetry(t, s, d)
 	if err := s.advanceNarrationProjects(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -225,6 +151,10 @@ func TestNarrationFailedDispatchRetryAndLatestInbox(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatal("failed dispatch retried without user action")
+	}
+	w, err = s.NarrationWorkbench("owner", id)
+	if err != nil {
+		t.Fatal(err)
 	}
 	requests := []CreateTaskRequest{}
 	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusSucceeded)
@@ -248,54 +178,6 @@ func TestNarrationFailedDispatchRetryAndLatestInbox(t *testing.T) {
 	}
 	if w.Project.Revision != before {
 		t.Fatal("empty retry changed project state")
-	}
-}
-
-func TestNarrationPausedRetryWaitsForExplicitResume(t *testing.T) {
-	s, db := narrationTestService(t)
-	d := narrationTestEpisode(t, s)
-	id := d.Episode.ProjectID
-	narrationTestModels(t, s, id, 1)
-	s.narrationTaskHook = func(string, CreateTaskRequest) (*model.Task, error) {
-		return nil, errors.New("测试渠道暂不可用")
-	}
-	started, err := s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: 1}, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = s.advanceNarrationProjects(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	paused, err := s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: started.Project.Revision}, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if paused.Counts.Failed != 1 {
-		t.Fatalf("expected a failed job before retry: %#v", paused.Counts)
-	}
-	requests := []CreateTaskRequest{}
-	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusSucceeded)
-	retried, err := s.RetryFailedNarration("owner", id, NarrationRunRequest{ExpectedRevision: paused.Project.Revision, Scope: "all"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if retried.Project.Status != "paused" || retried.Counts.Queued != 1 || retried.Counts.Failed != 0 || retried.Jobs[0].Attempt != 2 {
-		t.Fatalf("retry should queue work without resuming the project: %#v", retried)
-	}
-	if err = s.advanceNarrationProjects(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(requests) != 0 {
-		t.Fatal("retry resumed paid generation without explicit project resume")
-	}
-	if _, err = s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: retried.Project.Revision}, true); err != nil {
-		t.Fatal(err)
-	}
-	if err = s.advanceNarrationProjects(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(requests) != 1 {
-		t.Fatalf("explicit resume did not dispatch the retried job: %d requests", len(requests))
 	}
 }
 
@@ -341,7 +223,8 @@ func TestNarrationSchedulerUsesLatestQueuedModelAndManualEditStopsRelease(t *tes
 	if err := db.Model(d.Episode).Update("released", true).Error; err != nil {
 		t.Fatal(err)
 	}
-	job := newNarrationJob(p, d, "plan", "")
+	job := newNarrationJob(p, d, "assets", "")
+	job.Regenerate = true
 	if err := s.repo.EnqueueNarrationJob(&job); err != nil {
 		t.Fatal(err)
 	}
@@ -423,9 +306,7 @@ func TestNarrationDispatchReceiptRecoveredBeforeConcurrencyGate(t *testing.T) {
 	narrationTestModels(t, s, id, 1)
 	requests := []CreateTaskRequest{}
 	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusQueued)
-	if _, err := s.SetNarrationRunning("owner", id, NarrationRunRequest{ExpectedRevision: 1}, true); err != nil {
-		t.Fatal(err)
-	}
+	seedNarrationRetry(t, s, d)
 	if err := s.advanceNarrationProjects(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -489,7 +370,7 @@ func TestNarrationIdleWhenReleasedWorkComplete(t *testing.T) {
 	if _, err := s.PatchNarrationEpisode("owner", d.Episode.ID, NarrationPatch{Revision: 1, Shots: &shots}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetNarrationRunning("owner", d.Episode.ProjectID, NarrationRunRequest{ExpectedRevision: 1}, true); err != nil {
+	if err := db.Model(&model.NarrationProject{}).Where("id=?", d.Episode.ProjectID).Update("status", "running").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := s.advanceNarrationProjects(context.Background()); err != nil {

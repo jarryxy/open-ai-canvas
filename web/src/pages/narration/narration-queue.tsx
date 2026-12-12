@@ -1,12 +1,12 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { App, Button } from "antd";
 import { CollapsibleQueue } from "@/components/tasks/collapsible-queue";
 import { ProductionQueueSummary, ProductionQueueRow, ProductionQueueEmpty } from "@/components/tasks/production-queue";
-import { matchesNarrationQueueFilter, narrationQueueItems, narrationQueueTotals, NARRATION_JOB_KIND_LABEL, type NarrationQueueFilter, type NarrationQueueItem } from "@/lib/narration/queue";
+import { matchesNarrationQueueFilter, narrationQueueItems, narrationBindingItem, NARRATION_JOB_KIND_LABEL, type NarrationQueueFilter, type NarrationQueueItem } from "@/lib/narration/queue";
 import { formatCredits } from "@/constant/credits";
 import * as api from "@/services/api/narration";
-import { cancelGenerationTask } from "@/services/api/task-center";
-import { useNarrationEpisodes } from "./use-narration-episodes";
+import { cancelGenerationTask, queryGenerationTask } from "@/services/api/task-center";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { NarrationQueueDetail } from "./narration-queue-detail";
 
 export function NarrationQueue({
@@ -28,13 +28,41 @@ export function NarrationQueue({
     const [queueOpen, setQueueOpen] = useState(false);
     const [queueFilter, setQueueFilter] = useState<NarrationQueueFilter>("all");
     const [detailId, setDetailId] = useState<string>();
-    const details = useNarrationEpisodes(workbench.episodes, userId, true);
-    const items = narrationQueueItems(
-        workbench,
-        details.map((query) => query.data),
-    );
-    const totals = narrationQueueTotals(items);
-    const allLoaded = details.every((query) => query.data && !query.isError);
+    const history = queueFilter === "history";
+    const projectId = workbench.project.id;
+    const list = useInfiniteQuery({
+        queryKey: ["narration", userId, "queue", projectId, history],
+        enabled: queueOpen && !!userId,
+        initialPageParam: "",
+        queryFn: ({ pageParam, signal }) => api.getNarrationQueuePage(projectId, history, pageParam, signal),
+        getNextPageParam: (last) => last.next || undefined,
+        refetchInterval: queueOpen && !history && (workbench.counts.running || workbench.counts.queued) ? 3000 : false,
+    });
+    const signature = [workbench.counts.queued, workbench.counts.running, workbench.counts.failed, workbench.queue?.succeeded].join("/");
+    const previous = useRef(signature);
+    const { refetch } = list;
+    useEffect(() => {
+        if (previous.current !== signature && queueOpen && !history) void refetch();
+        previous.current = signature;
+    }, [signature, queueOpen, history, refetch]);
+    const episodes = new Map(workbench.episodes.map((e) => [e.id, e]));
+    const items = queueOpen ? narrationQueueItems(workbench, []) : [];
+    for (const page of (queueOpen ? list.data?.pages : []) ?? [])
+        for (const binding of page.rows) {
+            const ep = episodes.get(binding.episodeId);
+            if (ep) items.push(narrationBindingItem(binding, ep, binding.targetLabel || NARRATION_JOB_KIND_LABEL[binding.kind] || binding.kind, !history, !!workbench.progress?.[ep.id]?.needsReview));
+        }
+    items.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "") || b.id.localeCompare(a.id));
+    const selected = items.find((i) => i.id === detailId);
+    const taskId = selected?.binding?.taskId;
+    const detail = useQuery({
+        queryKey: ["narration", userId, "queue-task", taskId],
+        enabled: !!taskId && queueOpen,
+        queryFn: ({ signal }) => queryGenerationTask(taskId!, { signal }),
+        refetchInterval: selected?.status === "running" || selected?.status === "queued" ? 3000 : false,
+    });
+    const totals = workbench.queue;
+    const allLoaded = !!totals;
     const visibleItems = items.filter((item) => matchesNarrationQueueFilter(item, queueFilter));
     const confirmCancel = (item: NarrationQueueItem) =>
         modal.confirm({
@@ -49,10 +77,14 @@ export function NarrationQueue({
     return (
         <CollapsibleQueue
             open={queueOpen}
-            onOpenChange={setQueueOpen}
+            onOpenChange={(open) => {
+                setQueueOpen(open);
+                if (!open) setDetailId(undefined);
+            }}
             footer={
                 <NarrationQueueDetail
-                    item={items.find((item) => item.id === detailId)}
+                    item={selected?.binding && detail.data ? { ...selected, binding: { ...selected.binding, task: detail.data } } : selected}
+                    detailStatus={{ loading: !!taskId && detail.isLoading, error: detail.isError, retry: () => void detail.refetch() }}
                     busy={busy}
                     onClose={() => setDetailId(undefined)}
                     onLocate={onLocate}
@@ -67,7 +99,6 @@ export function NarrationQueue({
                             centered: true,
                             onOk: () =>
                                 run(async () => {
-                                    if (workbench.project.status === "paused") throw new Error("请先恢复作品制作，再重新生成分镜");
                                     const models = workbench.project.settings.models;
                                     if (!(models.scriptText || models.text)) throw new Error("请先在顶部模型设置中选择文本模型");
                                     await api.generateNarrationTask(item.episodeId, { revision: item.revision, kind: "plan", idempotencyKey });
@@ -125,13 +156,13 @@ export function NarrationQueue({
                         }
                     />
                 ))}
-                <ProductionQueueEmpty
-                    loading={details.some((query) => query.isLoading)}
-                    error={details.some((query) => query.isError)}
-                    empty={allLoaded && !visibleItems.length}
-                    filter={queueFilter === "history" ? "all" : queueFilter}
-                    onRetry={() => void Promise.all(details.map((query) => query.refetch()))}
-                />
+                {history && list.hasNextPage && (
+                    <Button loading={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()}>
+                        加载更多历史任务
+                    </Button>
+                )}
+                {detail.isError && detailId && <Button onClick={() => void detail.refetch()}>任务详情读取失败，重试</Button>}
+                <ProductionQueueEmpty loading={list.isLoading} error={list.isError} empty={allLoaded && !visibleItems.length} filter={queueFilter === "history" ? "all" : queueFilter} onRetry={() => void list.refetch()} />
             </div>
         </CollapsibleQueue>
     );

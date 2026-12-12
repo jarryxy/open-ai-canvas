@@ -66,12 +66,50 @@ func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 		}
 		return svc.RestoreNarrationVideoTake(u, c.Param("episodeId"), req)
 	}))
+	batches := r.Group("/projects/:projectId/asset-batches")
+	batches.GET("", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		return svc.NarrationImageBatch(u, c.Param("projectId"), "")
+	}))
+	for _, path := range []string{"", "/preview"} {
+		batches.POST(path, narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+			var req service.NarrationBatchRequest
+			if err := narrationBind(c, &req); err != nil {
+				return nil, err
+			}
+			return svc.PlanNarrationBatch(u, c.Param("projectId"), req, path != "")
+		}))
+	}
+	batches.POST("/:batchId/:action", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		var req service.NarrationBatchControl
+		if err := narrationBind(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.ControlNarrationImages(c.Request.Context(), u, c.Param("projectId"), c.Param("batchId"), c.Param("action"), req)
+	}))
+	r.POST("/projects/:projectId/assets/:assetId/cancel-generation", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		var req struct {
+			TaskID string `json:"taskId"`
+		}
+		if err := narrationBind(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.CancelNarrationImage(c.Request.Context(), u, c.Param("projectId"), c.Param("assetId"), req.TaskID)
+	}))
 	r.POST("/projects/:projectId/assets/generate", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationAssetBatch
 		if err := narrationBind(c, &req); err != nil {
 			return nil, err
 		}
 		return svc.GenerateNarrationAssets(u, c.Param("projectId"), req)
+	}))
+	r.POST("/projects/:projectId/assets/status", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		var req struct {
+			IDs []string `json:"ids" binding:"required,min=1"`
+		}
+		if err := narrationBind(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.NarrationSelectedAssetStates(u, c.Param("projectId"), req.IDs)
 	}))
 	r.GET("/projects/:projectId/assets", narrationRoute(svc, func(c *gin.Context, u string) (any, error) { return svc.NarrationAssets(u, c.Param("projectId")) }))
 	r.POST("/projects/:projectId/assets/image-prompt", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
@@ -92,13 +130,6 @@ func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 		}
 		return detail, err
 	}))
-	r.POST("/episodes/:episodeId/workflow", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
-		var req service.NarrationWorkflowAction
-		if err := narrationBind(c, &req); err != nil {
-			return nil, err
-		}
-		return svc.ActNarrationEpisode(u, c.Param("episodeId"), req)
-	}))
 	r.GET("/projects", narrationRoute(svc, func(c *gin.Context, u string) (any, error) { return svc.NarrationProjects(u) }))
 	r.POST("/projects", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationProjectRequest
@@ -108,6 +139,9 @@ func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 		return svc.SaveNarrationProject(u, "", req)
 	}))
 	r.GET("/projects/:projectId", narrationRoute(svc, func(c *gin.Context, u string) (any, error) { return svc.NarrationProject(u, c.Param("projectId")) }))
+	r.GET("/projects/:projectId/queue", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		return svc.NarrationQueuePage(u, c.Param("projectId"), c.Query("scope") == "history", c.Query("before"))
+	}))
 	r.GET("/projects/:projectId/workbench", narrationRoute(svc, func(c *gin.Context, u string) (any, error) { return svc.NarrationWorkbench(u, c.Param("projectId")) }))
 	r.PATCH("/projects/:projectId/settings", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationSettingsRequest
@@ -115,20 +149,6 @@ func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 			return nil, err
 		}
 		return svc.SaveNarrationSettings(u, c.Param("projectId"), req)
-	}))
-	r.POST("/projects/:projectId/start", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
-		var req service.NarrationRunRequest
-		if err := narrationBind(c, &req); err != nil {
-			return nil, err
-		}
-		return svc.SetNarrationRunning(u, c.Param("projectId"), req, true)
-	}))
-	r.POST("/projects/:projectId/pause", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
-		var req service.NarrationRunRequest
-		if err := narrationBind(c, &req); err != nil {
-			return nil, err
-		}
-		return svc.SetNarrationRunning(u, c.Param("projectId"), req, false)
 	}))
 	r.POST("/projects/:projectId/retry-failed", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationRunRequest

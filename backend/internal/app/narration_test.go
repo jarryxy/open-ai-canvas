@@ -24,7 +24,7 @@ func narrationTestService(t *testing.T) (*Service, *gorm.DB) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = db.AutoMigrate(&model.NarrationProject{}, &model.NarrationEpisode{}, &model.NarrationRevision{}, &model.NarrationTask{}, &model.NarrationJob{}, &model.Task{}, &model.Resource{}, &model.ChannelModel{}); err != nil {
+	if err = db.AutoMigrate(&model.NarrationProject{}, &model.NarrationEpisode{}, &model.NarrationRevision{}, &model.NarrationTask{}, &model.NarrationJob{}, &model.NarrationAssetBatch{}, &model.Task{}, &model.Resource{}, &model.ChannelModel{}); err != nil {
 		t.Fatal(err)
 	}
 	video := dramaVideoFixture()

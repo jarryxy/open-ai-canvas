@@ -32,7 +32,7 @@ test("latest attempt determines running, review and failure states even with an 
         ["running", "busy"],
         ["succeeded", "pending"],
         ["failed", "failed"],
-        ["cancelled", "failed"],
+        ["cancelled", "ready"],
     ] as const) {
         expect(narrationAssetStatus(detail(binding(status), binding("failed")), asset)).toBe(expected);
     }

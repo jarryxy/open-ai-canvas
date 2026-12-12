@@ -170,7 +170,11 @@ export function NarrationVideoControls({
                     ? { ...input, ...(reviewPrompt ? { useCurrentPrompt: true } : {}), idempotencyKey: crypto.randomUUID() }
                     : { revision: detail.episode.revision, expectedStateHash: detail.stateHash, kind, targetId: shot.id, idempotencyKey: crypto.randomUUID() },
             );
-            await client.invalidateQueries({ queryKey: ["narration", userId] });
+            void Promise.all([
+                client.invalidateQueries({ queryKey: ["narration", userId, "episode", detail.episode.id] }),
+                client.invalidateQueries({ queryKey: ["narration", userId, "project", detail.episode.projectId] }),
+                client.invalidateQueries({ queryKey: ["narration", userId, "queue", detail.episode.projectId] }),
+            ]);
             void message.success(kind === "video" ? "已提交本段视频" : "已提交本段提示词重写");
         } catch (error) {
             void message.error(error instanceof Error ? error.message : "提交失败");

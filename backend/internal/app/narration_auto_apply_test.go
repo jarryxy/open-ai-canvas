@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -74,6 +75,35 @@ func TestNarrationAutoApplyManualResultsWhileIdleOrPaused(t *testing.T) {
 				t.Fatal("stale write was not rolled back")
 			}
 		})
+	}
+}
+
+func TestNarrationQueueHistoryCursorAndScope(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	created := time.Now()
+	var bindings []model.NarrationTask
+	for i := 0; i < 123; i++ {
+		id := fmt.Sprintf("row-%03d", i)
+		bindings = append(bindings, model.NarrationTask{ID: id, RequestKey: id, EpisodeID: d.Episode.ID, Revision: d.Episode.Revision, Kind: "image", TargetID: "asset", CreatedAt: created})
+	}
+	if err := db.Create(&bindings).Error; err != nil {
+		t.Fatal(err)
+	}
+	current, err := s.repo.NarrationQueueBindings("owner", d.Episode.ProjectID, false, "")
+	if err != nil || len(current) != 1 || current[0].ID != "row-122" {
+		t.Fatalf("current rows: %v %v", len(current), err)
+	}
+	first, err := s.repo.NarrationQueueBindings("owner", d.Episode.ProjectID, true, "")
+	if err != nil || len(first) != 121 || first[0].ID != "row-121" {
+		t.Fatalf("history rows: %v %v", len(first), err)
+	}
+	second, err := s.repo.NarrationQueueBindings("owner", d.Episode.ProjectID, true, first[119].ID)
+	if err != nil || len(second) != 2 || second[0].ID != "row-001" {
+		t.Fatalf("history cursor: %v %v", len(second), err)
+	}
+	if _, err := s.NarrationQueuePage("other", d.Episode.ProjectID, false, ""); err == nil {
+		t.Fatal("foreign queue visible")
 	}
 }
 

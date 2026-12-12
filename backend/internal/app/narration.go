@@ -74,6 +74,7 @@ type NarrationDetail struct {
 	Tasks []NarrationTaskView `json:"tasks"`
 }
 type NarrationGenerationRequest struct {
+	batchItemID         string
 	TargetIDs           []string `json:"targetIds,omitempty"`
 	IncludeProtected    bool     `json:"includeProtected,omitempty"`
 	UseCurrentPrompt    bool     `json:"useCurrentPrompt,omitempty"`
@@ -333,8 +334,8 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 	narrationUpgradeFinal(project, e, &out.NarrationState)
 	out.RenderHash = narrationRenderHash(project, e, out.NarrationState)
 	out.FinalStale = out.Final != nil && (out.NeedsReview || out.Final.RenderHash != out.RenderHash)
-	billableTaskIDs := []string{}
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
 		if row.TaskID == "" {
 			if task, recoverErr := s.repo.RecoverNarrationTask(user, id, row.RequestKey); recoverErr == nil {
 				row.TaskID = task.ID
@@ -343,16 +344,44 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 				}
 			}
 		}
-		view := NarrationTaskView{NarrationTask: row}
-		var raw *model.Task
-		if row.TaskID != "" {
-			raw, err = s.repo.TaskForUser(user, row.TaskID)
-			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, err
+	}
+	tasks, err := s.repo.NarrationEpisodeTasks(user, id)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[string]*model.Task, len(tasks))
+	var billable, missing []string
+	for i := range tasks {
+		task := &tasks[i]
+		byID[task.ID] = task
+		if task.BillingOrderID != "" {
+			billable = append(billable, task.ID)
+		}
+	}
+	orders, err := s.repo.BillingOrdersByTaskIDs(user, billable)
+	if err != nil {
+		return nil, err
+	}
+	for i := range tasks {
+		task := &tasks[i]
+		if task.ProviderRequestID == "" {
+			task.ProviderRequestID = strings.TrimSpace(orders[task.ID].ProviderRequestID)
+			if task.ProviderRequestID == "" {
+				missing = append(missing, task.ID)
 			}
-			if err == nil {
-				s.hydrateTaskProviderRequestID(raw)
-				view.Task = taskForOutput(*raw)
+		}
+	}
+	providers, _ := s.repo.LatestProviderRequestIDsForTasks(missing)
+	for _, row := range rows {
+		view := NarrationTaskView{NarrationTask: row}
+		raw := byID[row.TaskID]
+		if raw != nil {
+			if raw.ProviderRequestID == "" {
+				raw.ProviderRequestID = providers[raw.ID]
+			}
+			view.Task = taskForOutput(*raw)
+			if order, ok := orders[raw.ID]; ok {
+				view.Billing = taskBillingSummary(order)
 			}
 		}
 		task := view.Task
@@ -368,18 +397,6 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 			}
 		}
 		out.Tasks = append(out.Tasks, view)
-		if task != nil && task.BillingOrderID != "" {
-			billableTaskIDs = append(billableTaskIDs, task.ID)
-		}
-	}
-	orders, err := s.repo.BillingOrdersByTaskIDs(user, billableTaskIDs)
-	if err != nil {
-		return nil, err
-	}
-	for i := range out.Tasks {
-		if order, ok := orders[out.Tasks[i].TaskID]; ok {
-			out.Tasks[i].Billing = taskBillingSummary(order)
-		}
 	}
 	return out, nil
 }
@@ -689,7 +706,10 @@ type narrationPreparedGeneration struct {
 }
 
 func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProject, e *model.NarrationEpisode, state NarrationState, req NarrationGenerationRequest) (*narrationPreparedGeneration, error) {
-	cues, _, _ := narration.ParseSRT(e.SRT)
+	var cues []narration.Cue
+	if req.Kind != "image" {
+		cues, _, _ = narration.ParseSRT(e.SRT)
+	}
 	config := map[string]any{}
 	for key, value := range req.Config {
 		config[key] = value
@@ -787,7 +807,9 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 		prompt = narrationPlanDirection + "\n风格：" + p.Style + "，画幅：" + p.AspectRatio + "。目标总时长（毫秒）：" + fmt.Sprint(e.DurationMs) + "。字幕：\n" + narrationJSON(cues)
 	case "image":
 		mode = "image"
-		for _, a := range state.Assets {
+		episodeAssets := state.Assets
+		state = NarrationState{}
+		for _, a := range episodeAssets {
 			if a.ID == req.TargetID {
 				if a.Locked {
 					return nil, BadAuthRequest("资产已锁定，请先解除锁定")
@@ -796,26 +818,20 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 					return nil, BadAuthRequest("请先填写外观描述")
 				}
 				narrationImageParameters(p.Settings, a.Kind, a.Name, a.Description, firstNonEmpty(a.ImageStyle, p.Style), config)
-				prompt = buildNarrationAssetImagePrompt(p, a, state.Assets...)
+				state.Assets = []narration.Asset{a}
 				if a.ParentID != "" {
-					parents, err := s.NarrationAssets(user, p.ID)
+					parents, err := s.selectedNarrationAssets(user, p.ID, []string{a.ParentID}, false)
 					if err != nil {
 						return nil, err
 					}
-					ready := false
-					for _, parent := range parents {
-						if parent.ID == a.ParentID {
-							if parent.ResourceID != "" && parent.Status == "ready" {
-								refs = append(refs, map[string]any{"id": parent.ID, "name": parent.Name, "storageKey": "resource:" + parent.ResourceID})
-								ready = true
-							}
-							break
-						}
-					}
-					if !ready {
+					if len(parents) != 1 || parents[0].Status != "ready" {
 						return nil, BadAuthRequest("请先生成或上传角色本体参考图")
 					}
+					parent := parents[0]
+					state.Assets = append(state.Assets, parent.Asset)
+					refs = append(refs, map[string]any{"id": parent.ID, "name": parent.Name, "storageKey": "resource:" + parent.ResourceID})
 				}
+				prompt = buildNarrationAssetImagePrompt(p, a, state.Assets...)
 				imageRequest := s.dramaImageRequestFor(DramaModelChoice{LogicalModelID: req.LogicalModelID, ChannelID: stringValue(config["channelId"]), ModelKey: req.Model}, stringValue(config["size"]), p.Settings.Assets.Normalized().ResolutionFor(a.Kind))
 				if imageRequest.Issue != "" {
 					return nil, BadAuthRequest(imageRequest.Issue)
@@ -991,19 +1007,45 @@ func (s *Service) CreateNarrationTask(user, id string, req NarrationGenerationRe
 }
 
 func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRequest, runWhilePaused bool) (*model.Task, error) {
-	requestHash := fmt.Sprintf("%x", sha256.Sum256([]byte(narrationJSON(req))))
 	e, err := s.narrationOwnedEpisode(user, id)
 	if err != nil {
 		return nil, err
-	}
-	if e.Revision != req.Revision {
-		return nil, narrationError(repository.ErrNarrationRevision)
 	}
 	p, err := s.narrationOwnedProject(user, e.ProjectID)
 	if err != nil {
 		return nil, err
 	}
-	state := narrationState(e)
+	return s.createNarrationEpisodeTask(user, p, e, req, runWhilePaused)
+}
+
+func (s *Service) createNarrationEpisodeTask(user string, p *model.NarrationProject, e *model.NarrationEpisode, req NarrationGenerationRequest, runWhilePaused bool) (*model.Task, error) {
+	return s.createNarrationTaskFromSnapshot(user, p, e, req, runWhilePaused, "")
+}
+
+func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.NarrationProject, e *model.NarrationEpisode, req NarrationGenerationRequest, runWhilePaused bool, assetSnapshot string) (*model.Task, error) {
+	if e.ProjectID != p.ID || e.Revision != req.Revision {
+		return nil, narrationError(repository.ErrNarrationRevision)
+	}
+	id := e.ID
+	requestHash := fmt.Sprintf("%x", sha256.Sum256([]byte(narrationJSON(req))))
+	var state NarrationState
+	if assetSnapshot != "" {
+		var asset narration.Asset
+		if err := json.Unmarshal([]byte(assetSnapshot), &asset); err != nil {
+			return nil, err
+		}
+		state.Assets = []narration.Asset{asset}
+	} else if req.Kind == "image" {
+		var snapshot struct {
+			Assets []narration.Asset `json:"assets"`
+		}
+		if err := json.Unmarshal([]byte(e.StateJSON), &snapshot); err != nil {
+			return nil, err
+		}
+		state.Assets = snapshot.Assets
+	} else {
+		state = narrationState(e)
+	}
 	if req.ExpectedStateHash != "" && req.ExpectedStateHash != fmt.Sprintf("%x", sha256.Sum256([]byte(e.StateJSON))) {
 		return nil, BadAuthRequest("本集素材已更新，请刷新后重试")
 	}
@@ -1028,12 +1070,14 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 	if strings.TrimSpace(req.IdempotencyKey) == "" || len(req.IdempotencyKey) > 100 {
 		return nil, BadAuthRequest("生成请求需要有效的幂等标识")
 	}
-	rows, err := s.repo.NarrationTasks(id)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		if row.RequestKey == req.IdempotencyKey {
+	// Catalogue submissions allocate a new key on the server. Only caller-supplied
+	// keys can replay an earlier submission; the claim still enforces uniqueness.
+	if assetSnapshot == "" {
+		row, err := s.repo.NarrationTaskForRequest(id, req.IdempotencyKey)
+		if err != nil {
+			return nil, err
+		}
+		if row != nil {
 			if row.Revision != req.Revision || row.Kind != req.Kind || row.TargetID != req.TargetID || row.RequestHash != requestHash {
 				return nil, BadAuthRequest("幂等标识已用于其他生成请求")
 			}
@@ -1062,7 +1106,11 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 	if req.Kind == "plan" && !state.AssetsPrepared {
 		return nil, BadAuthRequest("请先提取并采用资产")
 	}
-	if err = s.repo.ClaimNarrationTaskForProject(&link, user, p.ID, runWhilePaused, e.StateJSON); err != nil {
+	snapshot := repository.NarrationAdmissionSnapshot{BatchItemID: req.batchItemID, StateJSON: e.StateJSON, AssetJSON: assetSnapshot}
+	if assetSnapshot != "" && state.Assets[0].ParentID != "" {
+		snapshot.EpisodeUpdatedAt = &e.UpdatedAt
+	}
+	if err = s.repo.ClaimNarrationTaskForProject(&link, user, p.ID, runWhilePaused, snapshot); err != nil {
 		if errors.Is(err, repository.ErrNarrationPaused) {
 			return nil, narrationSettingsError(err)
 		}
@@ -1240,22 +1288,23 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.repo.NarrationTasks(id)
+	binding, err := s.repo.NarrationTaskBinding(id, taskID)
 	if err != nil {
 		return nil, err
-	}
-	var binding *model.NarrationTask
-	for i := range rows {
-		if rows[i].TaskID == taskID {
-			binding = &rows[i]
-			break
-		}
 	}
 	if binding == nil {
 		return nil, BadAuthRequest("任务不属于本集")
 	}
-	if binding.Applied {
+	// The scheduler only needs confirmation of the write. The HTTP caller also
+	// needs the updated editor state.
+	afterApply := func() (*NarrationDetail, error) {
+		if requireLatest {
+			return nil, nil
+		}
 		return s.NarrationEpisode(user, id)
+	}
+	if binding.Applied {
+		return afterApply()
 	}
 	if e.Revision != revision || binding.Revision != revision {
 		return nil, narrationError(repository.ErrNarrationRevision)
@@ -1613,5 +1662,5 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 	if err = s.repo.ApplyNarrationTaskState(e, oldState, binding.TaskID, planSnapshotID, requireLatest, plannedCharacters); err != nil {
 		return nil, narrationError(err)
 	}
-	return s.NarrationEpisode(user, id)
+	return afterApply()
 }

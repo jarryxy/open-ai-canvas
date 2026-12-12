@@ -11,10 +11,12 @@ export function NarrationQueueDetail({
     busy,
     onClose,
     onLocate,
+    detailStatus,
     onApply,
     onRegenerate,
 }: {
     item?: NarrationQueueItem;
+    detailStatus?: { loading: boolean; error: boolean; retry: () => void };
     busy: boolean;
     onClose: () => void;
     onLocate: (episodeId: string, stage: string) => void;
@@ -77,7 +79,11 @@ export function NarrationQueueDetail({
                         </div>
                     </dl>
                     <div className="drama-jobd-body thin-scrollbar">
-                        {task ? (
+                        {detailStatus?.error ? (
+                            <Button onClick={detailStatus.retry}>任务详情读取失败，重试</Button>
+                        ) : detailStatus?.loading ? (
+                            <p role="status">正在读取任务详情…</p>
+                        ) : task ? (
                             <article className="drama-jobd-attempt is-latest">
                                 <header>
                                     <JobStatusIcon status={item.status} />

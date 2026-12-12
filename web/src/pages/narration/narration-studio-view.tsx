@@ -295,7 +295,7 @@ export default function NarrationStudioView({
                 onConfirm={() => perform(() => onBatchGenerate(available, detail.episode.revision))}
             >
                 <Button type="primary" size="small" icon={<Play size={13} />} disabled={operationBusy || !canGenerate || detail.needsReview || !available.length}>
-                    一键批产{available.length ? " · " + available.length : ""}
+                    批量生成视频{available.length ? " · " + available.length : ""}
                 </Button>
             </Popconfirm>
         </>

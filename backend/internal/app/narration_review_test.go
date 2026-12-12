@@ -99,7 +99,7 @@ func TestNarrationSeparatePromptAndTakeReview(t *testing.T) {
 	if d.Shots[1].PromptStatus != "review" || d.Shots[1].VideoStatus != "review" || d.Shots[0].VideoStatus != "ready" || d.Shots[2].VideoStatus != "ready" || d.Shots[1].SourceInMs != 155 || d.Shots[1].PreviousPrompt != "" || d.Shots[1].VideoPrompt != oldText {
 		t.Fatalf("independent review failed: %+v", d.Shots)
 	}
-	if len(narrationCandidates(d)) != 0 || len(callbacks) != 0 {
+	if len(callbacks) != 0 {
 		t.Fatal("review triggered paid work")
 	}
 	req := NarrationGenerationRequest{Kind: "video", Revision: d.Episode.Revision, ExpectedStateHash: d.StateHash, TargetID: "center", IdempotencyKey: "new-video"}

@@ -127,6 +127,7 @@ func Models() []any {
 		&model.NarrationRevision{},
 		&model.NarrationTask{},
 		&model.NarrationJob{},
+		&model.NarrationAssetBatch{},
 		&model.EcommerceKnowledgeSource{},
 		&model.EcommerceKnowledgeEntry{},
 		&model.EcommerceCreativeRecommendation{},

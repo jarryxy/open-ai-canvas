@@ -141,7 +141,12 @@ func narrationPromptGate(tx *gorm.DB, v *model.NarrationEpisode, previous string
 		}
 	}
 
-	return len(pending) > 0, nil
+	if len(pending) > 0 {
+		return true, nil
+	}
+	var queued int64
+	err := tx.Model(&model.NarrationJob{}).Where("episode_id=? AND revision=? AND kind='video' AND status IN ?", v.ID, v.Revision, []string{"queued", "dispatching"}).Count(&queued).Error
+	return queued > 0, err
 }
 
 func (r *Repository) SaveNarrationPrompt(v *model.NarrationEpisode, previous, snapshotID, target string) error {

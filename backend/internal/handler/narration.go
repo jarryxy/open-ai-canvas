@@ -216,6 +216,23 @@ func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Data(200, "application/x-subrip; charset=utf-8", []byte(srt))
 	})
+	r.POST("/episodes/:episodeId/video-batches", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		var req service.NarrationVideoBatchRequest
+		if err := narrationBind(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.QueueNarrationVideos(u, c.Param("episodeId"), req)
+	}))
+	r.POST("/episodes/:episodeId/video-batches/:batchId/cancel", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		var req struct {
+			JobID string `json:"jobId"`
+			All   bool   `json:"all"`
+		}
+		if err := narrationBind(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.CancelNarrationVideos(u, c.Param("episodeId"), c.Param("batchId"), req.JobID, req.All)
+	}))
 	r.POST("/episodes/:episodeId/tasks", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationGenerationRequest
 		if err := narrationBind(c, &req); err != nil {

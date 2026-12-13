@@ -53,7 +53,7 @@ description: 影策后端核心持久化表与状态边界
 | `narration_revisions` | 更新前的 SRT 和制作状态快照，按集与版本唯一 |
 | `narration_tasks` | 关联公共任务、所属集、输入版本、生成种类、目标素材或镜头及结果应用状态；`apply_error` 保存回写失败原因，成功回写时清空。关联的 `tasks.input_json` 在任务完成和存储迁移时按生成种类保留内部回写快照，包括提示词目标范围与正文摘要、分镜规则、资产版本或视频续接依赖。公共任务接口不返回这些内部字段。 |
 | `narration_asset_batches` | 作品参考图批次、模式、并发、设置快照、状态和完成时间，按作品与请求标识唯一 |
-| `narration_jobs` | 手动重试作业和批次明细。`batch_id` 关联批次，`asset_version`、`asset_name`、`parent_id` 保存目标快照与依赖，`cancel_requested` 记录撤回意图 |
+| `narration_jobs` | 手动重试作业和批次明细。参考图用 `batch_id` 关联资产批次，`asset_version`、`asset_name`、`parent_id` 保存目标快照与依赖，`cancel_requested` 记录撤回意图。视频用 `batch_id` 标识同一批段落，`parent_id` 保存衔接前段 ID，按分集版本和目标复用作业并递增 `attempt` 区分每次提交 |
 
 字幕解析数据来自 SRT，不另设可独立编辑的剧本正文。制作状态保存素材与镜头关联以及成片设置；镜头时间与源视频裁切时间分别记录。当前及历史状态中的资源引用参与资源删除检查，替换字幕不直接删除旧媒体。更新操作使用版本检查，旧输入生成的结果不得覆盖新输入。
 

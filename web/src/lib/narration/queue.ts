@@ -54,13 +54,13 @@ export function narrationQueueItems(workbench: NarrationWorkbench, details: (Nar
             episodeId: job.episodeId,
             revision: job.revision,
             kind: job.kind,
-            label: `${episode.title} · ${NARRATION_JOB_KIND_LABEL[job.kind] || job.kind}`,
+            label: `${episode.title} · ${job.targetLabel || NARRATION_JOB_KIND_LABEL[job.kind] || job.kind}`,
             status: job.status,
             error: job.error,
-            wait: job.status === "dispatching" ? "正在提交请求" : "等待调度",
+            wait: job.status === "dispatching" ? "正在提交请求" : job.status === "failed" ? undefined : job.wait || "等待调度",
             createdAt: job.createdAt,
             job,
-            cancelable: false,
+            cancelable: job.kind === "video" && !!job.batchId && job.status === "queued",
             current: true,
         });
     }

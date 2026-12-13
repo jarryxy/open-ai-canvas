@@ -1,3 +1,4 @@
+import type { NarrationJob } from "@/services/api/narration";
 import { NarrationContinuityBatch } from "./narration-continuity";
 import { BoardLayoutControl, PipelineTableHead, previewBoxStyle, useBoardLayout } from "@/components/production/board-layout";
 import "../projects/studio/pipeline-board.css";
@@ -40,6 +41,7 @@ export type NarrationStudioViewProps = {
     onSettings?: () => void;
     referenceLimit?: number;
     batchWaiting?: number;
+    videoJobs?: NarrationJob[];
     onStopBatch?: () => void;
     onBatchGenerate?: (shots: NarrationShot[], revision: number) => Promise<void>;
     workflowContinuity?: NarrationSettings["videoContinuity"];
@@ -74,7 +76,7 @@ function time(ms: number) {
     return `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}.${String(ms % 1000).padStart(3, "0")}`;
 }
 
-function shotState(detail: NarrationDetail, shot: NarrationShot): { id: StateId; label: string; error?: string } {
+function taskState(detail: NarrationDetail, shot: NarrationShot): { id: StateId; label: string; error?: string } {
     const prompt = narrationPromptState(detail, shot);
     if (prompt.busy) return { id: "busy", label: prompt.label };
     if (prompt.error) return { id: "failed", label: prompt.label, error: prompt.error };
@@ -93,13 +95,13 @@ function shotState(detail: NarrationDetail, shot: NarrationShot): { id: StateId;
     return shot.resourceId ? { id: "ready", label: "视频已生成" } : { id: "pending", label: "待生成视频" };
 }
 
-function matchesState(filter: "all" | StateId, detail: NarrationDetail, shot: NarrationShot, state: ReturnType<typeof shotState>) {
+function matchesState(filter: "all" | StateId, detail: NarrationDetail, shot: NarrationShot, state: ReturnType<typeof taskState>) {
     if (filter === "review") return state.id === filter || detail.needsReview || narrationPromptStatus(shot) === "review" || shot.videoStatus === "review";
     if (filter === "stale") return shot.videoStatus === "stale" || (!shot.videoStatus && !!shot.assetsStale);
     return filter === "all" || state.id === filter;
 }
 
-function Status({ state }: { state: ReturnType<typeof shotState> }) {
+function Status({ state }: { state: ReturnType<typeof taskState> }) {
     return <ProductionSegmentStatus tone={state.id === "review" ? "stale" : state.id === "pending" ? "none" : state.id} label={state.label} detail={state.error} />;
 }
 
@@ -111,6 +113,7 @@ export default function NarrationStudioView({
     videoModelControl,
     onSettings,
     batchWaiting,
+    videoJobs = [],
     onStopBatch,
     onBatchGenerate,
     workflowContinuity,
@@ -178,8 +181,17 @@ export default function NarrationStudioView({
     const stale = !!editor && (editor.revision !== detail.episode.revision || (!promptOnly && editor.hash !== detail.stateHash) || !current || JSON.stringify(current) !== JSON.stringify(editor.original));
     const operationBusy = busy || pending;
     const writes = narrationPendingWrites(detail);
-    const locked = operationBusy || writes.length > 0;
-    const promptLocked = operationBusy || stale || !!detail.needsReview || (dirty && !promptOnly && locked) || writes.some((task) => task.kind !== "video" || !task.targetId || task.targetId === current?.id);
+    const queued = new Map(videoJobs.map((job) => [job.targetId, job]));
+    function shotState(detail: NarrationDetail, shot: NarrationShot): ReturnType<typeof taskState> {
+        const job = queued.get(shot.id);
+        if (job?.status === "queued") return { id: "busy", label: "排队中" };
+        if (job?.status === "dispatching") return { id: "busy", label: "提交中" };
+        if (job?.status === "failed") return { id: "failed", label: "提交失败", error: job.error };
+        return taskState(detail, shot);
+    }
+    const locked = operationBusy || writes.length > 0 || !!batchWaiting;
+    const promptLocked =
+        operationBusy || stale || !!detail.needsReview || queued.get(current?.id)?.status === "dispatching" || (dirty && !promptOnly && locked) || writes.some((task) => task.kind !== "video" || !task.targetId || task.targetId === current?.id);
     const shotIndex = editor ? detail.shots.findIndex((shot) => shot.id === editor.draft.id) : -1;
     const focusedIndex = focused ? detail.shots.indexOf(focused) : -1;
     const assetsById = useMemo(() => new Map(detail.assets.map((asset) => [asset.id, asset])), [detail.assets]);
@@ -316,8 +328,8 @@ export default function NarrationStudioView({
         />
     );
     const batchVideos = batchWaiting ? (
-        <Button size="small" onClick={onStopBatch}>
-            停止后续提交 · 待提交 {batchWaiting} 段
+        <Button disabled={operationBusy} size="small" onClick={onStopBatch}>
+            停止后续提交 · 排队中 {batchWaiting} 段
         </Button>
     ) : (
         onBatchGenerate && (
@@ -327,7 +339,7 @@ export default function NarrationStudioView({
                 </Checkbox>
                 <Popconfirm
                     title={`批量生成 ${available.length} 段视频？`}
-                    description={`将生成 ${available.filter((s) => !s.resourceId).length} 段缺失视频，重拍 ${available.filter((s) => s.resourceId).length} 段已有视频。仅使用已就绪的提示词，按实际模型用量计费。依赖前镜的段落将在前镜采用后提交。离开本集片场或更改作品设置会停止后续提交。`}
+                    description={`将生成 ${available.filter((s) => !s.resourceId).length} 段缺失视频，重拍 ${available.filter((s) => s.resourceId).length} 段已有视频。按作品同时生成数在后台排队，等待前镜采用后再生成关联段。提交时使用已保存的提示词，按实际模型用量计费。关闭页面后仍会继续。`}
                     onConfirm={() => perform(() => onBatchGenerate(available, detail.episode.revision))}
                 >
                     <Button type="primary" size="small" icon={<Play size={13} />} disabled={operationBusy || !canGenerate || detail.needsReview || !available.length}>
@@ -746,6 +758,7 @@ export default function NarrationStudioView({
                                     disabled={operationBusy || narrationShotGenerationBlocked(detail, editor.draft) || dirty || stale}
                                     canGenerate={canGenerate}
                                     running={!!current && shotState(detail, current).id === "busy"}
+                                    queued={!!current && queued.get(current.id)?.status === "queued"}
                                     editingDisabled={locked || stale}
                                     promptDisabled={promptLocked}
                                     dirty={dirty}

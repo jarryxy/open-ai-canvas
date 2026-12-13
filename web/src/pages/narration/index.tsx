@@ -5,7 +5,7 @@ import { progressFillStyle } from "@/lib/progress-fill";
 import { ShotTextField } from "@/components/production/script-controls";
 import { narrationNeedsPolling, narrationEpisodeProgress } from "@/lib/narration/progress";
 import { narrationPendingWrites, narrationPlanGenerationBlocked, narrationPromptOnly } from "@/lib/narration/task-conflicts";
-import { submitNarrationVideos } from "@/lib/narration/video-batch";
+import { narrationVideoJobs } from "@/lib/narration/video-batch";
 import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
 import { NarrationReviewActions } from "./narration-review-actions";
 import { NarrationSegmentShots } from "./narration-segment-shots";
@@ -197,6 +197,7 @@ export default function NarrationPage() {
                 id={activeEpisode}
                 episode={project.data!.episodes.find((e) => e.id === activeEpisode)!}
                 progress={project.data?.progress?.[activeEpisode]}
+                jobs={project.data!.jobs}
                 episodeNumber={(project.data?.episodes.findIndex((item) => item.id === activeEpisode) ?? 0) + 1}
                 project={currentProject}
                 tab={tab}
@@ -504,6 +505,7 @@ function Episode({
     id,
     episode,
     progress,
+    jobs,
     episodeNumber,
     project,
     tab,
@@ -518,6 +520,7 @@ function Episode({
     id: string;
     episode: api.NarrationEpisode;
     progress?: api.NarrationProgressSummary;
+    jobs: api.NarrationJob[];
     episodeNumber: number;
     project: api.NarrationProject;
     tab: string;
@@ -537,15 +540,17 @@ function Episode({
     const [title, setTitle] = useState("");
     const [shotEdit, setShotEdit] = useState<api.NarrationShot | null>(null);
     const [originalEdit, setOriginalEdit] = useState<api.NarrationShot | null>(null);
-    const batchRef = useRef<AbortController | null>(null);
-    const [waiting, setWaiting] = useState(0);
+    const videoJobs = narrationVideoJobs(jobs, episode);
+    const pendingVideos = videoJobs.filter((job) => job.status !== "failed");
+    const batchSignature = jobs
+        .filter((job) => job.kind === "video" && job.episodeId === id && job.revision === episode.revision)
+        .map((job) => [job.id, job.status, job.taskId].join(":"))
+        .join("/");
+    const previousBatch = useRef(batchSignature);
     useEffect(() => {
-        setWaiting(0);
-        return () => {
-            batchRef.current?.abort();
-            batchRef.current = null;
-        };
-    }, [id, tab, userId, project.revision]);
+        if (previousBatch.current !== batchSignature) void queryClient.invalidateQueries({ queryKey: ["narration", userId, "episode", id] });
+        previousBatch.current = batchSignature;
+    }, [batchSignature, queryClient, userId, id]);
     const [prepareForId, setPrepareForId] = useState("");
     const copyDirty = !!shotEdit && JSON.stringify(shotEdit) !== JSON.stringify(originalEdit);
     useEffect(() => {
@@ -573,6 +578,7 @@ function Episode({
         queryKey: ["narration", userId, "episode", id],
         queryFn: ({ signal }) => api.getNarrationEpisode(id, signal),
         refetchInterval: ({ state: { data } }) => {
+            if (tab === "片场" && (pendingVideos.length || pendingKinds.includes("video"))) return 2500;
             if (!data || !narrationNeedsPolling(data)) return false;
             if (tab === "资产" && searchParams.get("assets") !== "episodes") {
                 const pending = narrationPendingWrites(data);
@@ -904,50 +910,25 @@ function Episode({
                         )
                     }
                     onSettings={onSettings}
-                    batchWaiting={waiting}
-                    onStopBatch={() => {
-                        batchRef.current?.abort();
-                        void message.info("已停止后续提交，已提交的任务继续生成");
-                    }}
-                    onBatchGenerate={async (shots, revision) => {
-                        if (batchRef.current) return;
-                        const control = new AbortController();
-                        batchRef.current = control;
-                        setWaiting(shots.length);
-                        const refresh = async () => {
-                            await new Promise((resolve) => setTimeout(resolve, 2500));
-                            control.signal.throwIfAborted();
-                            const fresh = await query.refetch({ throwOnError: true });
-                            if (!fresh.data) throw new Error("无法读取本集进度");
-                            return fresh.data;
-                        };
-                        void submitNarrationVideos(
-                            data,
-                            shots,
-                            control.signal,
-                            async (shot) => (await generate("video", shot.id, revision))?.id || "",
-                            refresh,
-                            (n) => {
-                                if (!control.signal.aborted) setWaiting(n);
+                    videoJobs={videoJobs}
+                    batchWaiting={pendingVideos.length}
+                    onStopBatch={() =>
+                        void run(async () => {
+                            const batchId = pendingVideos[0]?.batchId;
+                            if (!batchId) return;
+                            const count = await api.cancelNarrationVideos(id, batchId, { all: true });
+                            void message.info(`已撤出 ${count} 段，已开始提交的任务继续生成`);
+                        })
+                    }
+                    onBatchGenerate={(shots, revision) =>
+                        run(
+                            async () => {
+                                const queued = await api.queueNarrationVideos(id, { revision, expectedStateHash: data.stateHash, expectedRevision: project.revision, targetIds: shots.map((shot) => shot.id) });
+                                void message.success(`已将 ${queued.length} 段视频加入队列`);
                             },
+                            { throwOnError: true },
                         )
-                            .then(({ submitted, failures }) => {
-                                if (control.signal.aborted) return;
-                                if (failures.length) void message.error(`已提交 ${submitted} 段，跳过 ${failures.length} 段。${failures.slice(0, 3).join("；")}`);
-                                else void message.success(`已提交 ${submitted} 段视频`);
-                            })
-                            .catch((err) => {
-                                if (!control.signal.aborted) void message.error(err instanceof Error ? err.message : "批量提交中断");
-                            })
-                            .finally(() => {
-                                if (batchRef.current === control) {
-                                    batchRef.current = null;
-                                    setWaiting(0);
-                                    void query.refetch();
-                                    void queryClient.invalidateQueries({ queryKey: ["narration", userId, "project", project.id] });
-                                }
-                            });
-                    }}
+                    }
                     onGenerate={(shot, revision) => run(() => generate("video", shot.id, revision), { throwOnError: true })}
                     onUpload={(shot, file, revision) =>
                         run(

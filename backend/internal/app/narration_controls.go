@@ -23,6 +23,7 @@ type NarrationSettingsRequest struct {
 }
 
 type NarrationRunRequest struct {
+	RetryID          string `json:"retryId,omitempty"`
 	ExpectedRevision int64  `json:"expectedRevision"`
 	Scope            string `json:"scope"`
 }
@@ -529,10 +530,8 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 		return nil, err
 	}
 	out := &NarrationWorkbench{Project: p, Episodes: episodes, Inbox: []NarrationInboxItem{}, Jobs: jobs, Progress: map[string]NarrationProgressSummary{}, Queue: NarrationQueueSummary{BillingKnown: true}}
-	jobsByEpisode := map[string][]model.NarrationJob{}
-	for _, job := range jobs {
-		jobsByEpisode[job.EpisodeID] = append(jobsByEpisode[job.EpisodeID], job)
-	}
+	jobsByEpisode := narrationJobsByEpisode(jobs)
+	accountFull := false
 	seenTasks := map[string]bool{}
 	for _, e := range episodes {
 		d := &NarrationDetail{Episode: &e, NarrationState: narrationState(&e), Tasks: byEpisode[e.ID]}
@@ -541,8 +540,35 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 			d.FinalStale = d.NeedsReview || d.Final.RenderHash != narrationRenderHash(p, &e, d.NarrationState)
 		}
 		base := NarrationInboxItem{EpisodeID: e.ID, EpisodeTitle: e.Title, Revision: e.Revision}
-		latest := narrationLatestTasks(d)
+		queue := narrationVideoQueueFor(d, jobsByEpisode[e.ID])
+		latest := queue.latest
 		out.Progress[e.ID] = narrationProgressSummary(d, latest)
+		waitingVideos := map[string]bool{}
+		for _, j := range queue.jobs {
+			if j.BatchID == "" || j.TaskID != "" {
+				continue
+			}
+			if row, ok := latest[narrationTaskSlot("video", j.TargetID)]; ok && j.Status == "failed" && row.CreatedAt.After(j.UpdatedAt) {
+				j.Status = "stale"
+				continue
+			}
+			if n := queue.positions[j.TargetID]; n > 0 {
+				j.TargetLabel = fmt.Sprintf("第 %d 段", n)
+			}
+			if j.Status == "queued" || j.Status == "dispatching" || j.Status == "failed" {
+				waitingVideos[j.TargetID] = true
+			}
+			if j.Status == "queued" {
+				j.Wait, j.Error = j.Error, ""
+				accountFull = accountFull || j.Wait == narrationVideoAccountWait
+				if wait, _ := queue.dependency(*j); wait != "" {
+					j.Wait = wait
+				}
+				if p.Status == "paused" {
+					j.Wait = "作品已暂停，等待继续"
+				}
+			}
+		}
 		for _, row := range d.Tasks {
 			if row.Task != nil && (row.Task.Status == model.TaskStatusQueued || row.Task.Status == model.TaskStatusRunning) {
 				out.Counts.Running++
@@ -564,7 +590,7 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 					out.Queue.Held += order.AmountMicrocredits
 				}
 			}
-			if latest[narrationTaskSlot(row.Kind, row.TargetID)].ID != row.ID {
+			if latest[narrationTaskSlot(row.Kind, row.TargetID)].ID != row.ID || (row.Kind == "video" && waitingVideos[row.TargetID]) {
 				continue
 			}
 			switch {
@@ -645,13 +671,28 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 		}
 	}
 	sort.Slice(out.Inbox, func(i, j int) bool { return out.Inbox[i].ID < out.Inbox[j].ID })
+	for i := range jobs {
+		j := &jobs[i]
+		if j.Kind != "video" || j.BatchID == "" || j.Status != "queued" || j.Wait != "" {
+			continue
+		}
+		if out.Counts.Running >= p.Settings.Concurrency {
+			j.Wait = fmt.Sprintf("等待生成空位（%d/%d）", out.Counts.Running, p.Settings.Concurrency)
+		} else if accountFull {
+			j.Wait = narrationVideoAccountWait
+		}
+	}
 	return out, nil
 }
 
 func newNarrationJob(p *model.NarrationProject, d *NarrationDetail, kind, target string) model.NarrationJob {
 	choice := narrationChoiceFor(p, d, kind, target)
 	req := NarrationGenerationRequest{Revision: d.Episode.Revision, Kind: kind, TargetID: target, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config}
-	return model.NarrationJob{ID: newID(), ProjectID: p.ID, EpisodeID: d.Episode.ID, SlotKey: narrationJobSlot(d.Episode.ID, d.Episode.Revision, kind, target), Revision: d.Episode.Revision, Kind: kind, TargetID: target, Status: "queued", Attempt: 1, RequestJSON: narrationJSON(req), CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	job := model.NarrationJob{ID: newID(), ProjectID: p.ID, EpisodeID: d.Episode.ID, SlotKey: narrationJobSlot(d.Episode.ID, d.Episode.Revision, kind, target), Revision: d.Episode.Revision, Kind: kind, TargetID: target, Status: "queued", Attempt: 1, RequestJSON: narrationJSON(req), CreatedAt: time.Now(), UpdatedAt: time.Now()}
+	if kind == "video" {
+		job.ParentID = d.VideoPredecessors[target]
+	}
+	return job
 }
 
 func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest) (*NarrationWorkbench, error) {
@@ -667,7 +708,7 @@ func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest)
 	}
 	kindForScope := map[string]string{"all": "", "images": "image", "videos": "video", "plan": "plan"}
 	kind, valid := kindForScope[req.Scope]
-	if !valid {
+	if !valid || (req.RetryID != "" && kind != "video") {
 		return nil, BadAuthRequest("重试范围无效")
 	}
 	episodes, err := s.repo.NarrationEpisodes(user, id)
@@ -695,20 +736,25 @@ func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest)
 				seen[key] = true
 				continue
 			}
-			if job.Status == "failed" && job.TaskID == "" && (kind == "" || kind == job.Kind) {
-				if row, ok := latest[key]; ok && row.Task != nil && (row.Task.Status == model.TaskStatusQueued || row.Task.Status == model.TaskStatusRunning || row.Task.Status == model.TaskStatusSucceeded) {
+			if job.Status == "failed" && job.TaskID == "" && (kind == "" || kind == job.Kind) && (req.RetryID == "" || req.RetryID == job.ID) {
+				if row, ok := latest[key]; ok && row.Task != nil && (row.Task.Status == model.TaskStatusQueued || row.Task.Status == model.TaskStatusRunning || (row.Task.Status == model.TaskStatusSucceeded && (job.BatchID == "" || row.CreatedAt.After(job.CreatedAt)))) {
 					continue
 				}
 				if narrationTargetExists(d, job.Kind, job.TargetID) {
 					next := newNarrationJob(p, d, job.Kind, job.TargetID)
 					next.Regenerate = true
-					next.RequestJSON = job.RequestJSON
+					if job.Kind != "video" || !narrationChoicePresent(p.Settings.Models["video"]) {
+						next.RequestJSON = job.RequestJSON
+					}
 					retry = append(retry, next)
 					seen[key] = true
 				}
 			}
 		}
 		for key, row := range latest {
+			if req.RetryID != "" && req.RetryID != row.ID {
+				continue
+			}
 			if seen[key] || row.Applied || row.Task == nil || (row.Kind == "image" && row.Task.Status == model.TaskStatusCancelled) || (kind != "" && kind != row.Kind) || (row.Task.Status != model.TaskStatusFailed && row.Task.Status != model.TaskStatusCancelled) || !narrationTargetExists(d, row.Kind, row.TargetID) {
 				continue
 			}
@@ -768,9 +814,12 @@ func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest)
 		}
 	}
 	if len(retry) == 0 {
+		if req.RetryID != "" {
+			return nil, NewAppError(409, "失败项已变化，请刷新队列")
+		}
 		return s.NarrationWorkbench(user, id)
 	}
-	if err = s.repo.RetryNarrationJobs(user, id, req.ExpectedRevision, retry); err != nil {
+	if err = s.repo.EnqueueNarrationJobs(user, id, req.ExpectedRevision, retry, nil); err != nil {
 		return nil, narrationSettingsError(err)
 	}
 	return s.NarrationWorkbench(user, id)

@@ -95,7 +95,9 @@ type NarrationAssetBatch struct {
 // Jobs persist explicit production authorization separately from provider tasks.
 // A slot is unique for one episode revision and target; retry advances Attempt.
 type NarrationJob struct {
-	BatchID         string    `json:"-" gorm:"index;size:36;not null;default:''"`
+	BatchID         string    `json:"batchId,omitempty" gorm:"index;size:36;not null;default:''"`
+	TargetLabel     string    `json:"targetLabel,omitempty" gorm:"-"`
+	Wait            string    `json:"wait,omitempty" gorm:"-"`
 	ParentID        string    `json:"parentId,omitempty"`
 	AssetVersion    int64     `json:"-"`
 	AssetName       string    `json:"name,omitempty"`

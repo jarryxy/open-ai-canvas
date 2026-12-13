@@ -8,6 +8,7 @@ type NarrationPatch = app.NarrationPatch
 type NarrationReviewRequest = app.NarrationReviewRequest
 type NarrationFinalRequest = app.NarrationFinalRequest
 type NarrationGenerationRequest = app.NarrationGenerationRequest
+type NarrationVideoBatchRequest = app.NarrationVideoBatchRequest
 type NarrationRestoreTakeRequest = app.NarrationRestoreTakeRequest
 type NarrationSettingsRequest = app.NarrationSettingsRequest
 type NarrationRunRequest = app.NarrationRunRequest

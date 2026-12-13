@@ -50,12 +50,12 @@ func (r *Repository) UpdateNarrationProjectIdentity(v *model.NarrationProject) e
 
 func (r *Repository) NarrationJobs(project string) ([]model.NarrationJob, error) {
 	rows := []model.NarrationJob{}
-	return rows, r.db.Where("project_id = ? AND batch_id = ''", project).Order("created_at asc, id asc").Find(&rows).Error
+	return rows, r.db.Where("project_id = ? AND (batch_id = '' OR kind = 'video')", project).Order("created_at asc, id asc").Find(&rows).Error
 }
 
 func (r *Repository) NarrationWorkbenchJobs(project string) ([]model.NarrationJob, error) {
 	rows := []model.NarrationJob{}
-	err := r.db.Omit("RequestJSON").Where("project_id = ? AND batch_id = ''", project).Order("created_at asc, id asc").Find(&rows).Error
+	err := r.db.Omit("RequestJSON").Where("project_id = ? AND (batch_id = '' OR kind = 'video')", project).Order("created_at asc, id asc").Find(&rows).Error
 	return rows, err
 }
 
@@ -64,7 +64,7 @@ func (r *Repository) EnqueueNarrationJob(job *model.NarrationJob) error {
 }
 
 func (r *Repository) UpdateNarrationJob(job *model.NarrationJob, oldStatus string) (bool, error) {
-	result := r.db.Model(&model.NarrationJob{}).Where("id = ? AND status = ?", job.ID, oldStatus).
+	result := r.db.Model(&model.NarrationJob{}).Where("id = ? AND status = ? AND attempt = ?", job.ID, oldStatus, job.Attempt).
 		Updates(map[string]any{"status": job.Status, "task_id": job.TaskID, "error": job.Error, "attempt": job.Attempt, "request_json": job.RequestJSON, "updated_at": time.Now()})
 	return result.RowsAffected == 1, result.Error
 }
@@ -123,6 +123,8 @@ func (r *Repository) ReleaseNarrationProjectLease(id, owner string) error {
 }
 
 type NarrationAdmissionSnapshot struct {
+	Concurrency   int
+	VideoJobID    string
 	PromptTargets map[string]bool
 	BatchItemID   string
 	StateJSON     string
@@ -166,9 +168,32 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 		if episode.RowsAffected != 1 {
 			return ErrNarrationRevision
 		}
+		if v.Kind == "video" && len(expected) > 0 {
+			snap := expected[0]
+			var queued []model.NarrationJob
+			if err := tx.Select("id,status").Where("episode_id=? AND revision=? AND target_id=? AND kind='video' AND status IN ?", v.EpisodeID, v.Revision, v.TargetID, []string{"queued", "dispatching"}).Find(&queued).Error; err != nil {
+				return err
+			}
+			if snap.VideoJobID != "" {
+				if len(queued) != 1 || queued[0].ID != snap.VideoJobID || queued[0].Status != "dispatching" {
+					return ErrNarrationRevision
+				}
+			} else if len(queued) > 0 {
+				return ErrNarrationRevision
+			}
+			if snap.Concurrency > 0 {
+				var count int64
+				if err := tx.Table("narration_tasks n").Joins("JOIN narration_episodes e ON n.episode_id=e.id").Joins("LEFT JOIN tasks t ON t.id=n.task_id").Where("e.project_id=? AND e.user_id=? AND (t.status IN ? OR (n.task_id='' AND n.revision=e.revision))", project, user, []string{"running", "queued"}).Count(&count).Error; err != nil {
+					return err
+				}
+				if count >= int64(snap.Concurrency) {
+					return ErrNarrationConcurrency
+				}
+			}
+		}
 		if v.Kind == "image" {
 			var reserved int64
-			jobs := tx.Model(&model.NarrationJob{}).Where("project_id=? AND target_id=? AND batch_id<>''", project, v.TargetID)
+			jobs := tx.Model(&model.NarrationJob{}).Where("project_id=? AND target_id=? AND batch_id<>'' AND kind='image'", project, v.TargetID)
 			if len(expected) > 0 && expected[0].BatchItemID != "" {
 				if err := jobs.Where("id=? AND status='dispatching' AND cancel_requested=? AND batch_id IN (SELECT id FROM narration_asset_batches WHERE status='running')", expected[0].BatchItemID, false).Count(&reserved).Error; err != nil {
 					return err
@@ -221,7 +246,18 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 	})
 }
 
-func (r *Repository) RetryNarrationJobs(user, project string, expected int64, jobs []model.NarrationJob) error {
+var ErrNarrationConcurrency = errors.New("作品同时生成数已满")
+
+func (r *Repository) CancelNarrationVideos(user string, e *model.NarrationEpisode, batch, job string) (int64, error) {
+	query := r.db.Model(&model.NarrationJob{}).Where("project_id=? AND episode_id=? AND batch_id=? AND kind='video' AND status='queued' AND episode_id IN (SELECT id FROM narration_episodes WHERE user_id=?)", e.ProjectID, e.ID, batch, user)
+	if job != "" {
+		query = query.Where("id=?", job)
+	}
+	result := query.Updates(map[string]any{"status": "cancelled", "error": ""})
+	return result.RowsAffected, result.Error
+}
+
+func (r *Repository) EnqueueNarrationJobs(user, project string, expected int64, jobs []model.NarrationJob, video *model.NarrationEpisode) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		changed := tx.Model(&model.NarrationProject{}).Where("id = ? AND user_id = ? AND revision = ?", project, user, expected).
 			Updates(map[string]any{"status": "running", "revision": expected + 1, "updated_at": time.Now()})
@@ -231,27 +267,77 @@ func (r *Repository) RetryNarrationJobs(user, project string, expected int64, jo
 		if changed.RowsAffected != 1 {
 			return ErrNarrationSettingsRevision
 		}
-		for _, job := range jobs {
-			var current model.NarrationEpisode
-			if err := tx.Where("id = ? AND user_id = ? AND project_id = ? AND revision = ?", job.EpisodeID, user, project, job.Revision).First(&current).Error; err != nil {
+		if video != nil {
+			gate := tx.Model(&model.NarrationEpisode{}).Where("id=? AND user_id=? AND project_id=? AND revision=? AND state_json=?", video.ID, user, project, video.Revision, video.StateJSON).UpdateColumn("updated_at", gorm.Expr("updated_at"))
+			if gate.Error != nil {
+				return gate.Error
+			}
+			if gate.RowsAffected != 1 {
+				return ErrNarrationRevision
+			}
+			var count int64
+			if err := tx.Model(&model.NarrationJob{}).Where("episode_id=? AND revision=? AND kind='video' AND status IN ?", video.ID, video.Revision, []string{"queued", "dispatching"}).Count(&count).Error; err != nil {
 				return err
 			}
-			var prior model.NarrationJob
-			err := tx.Where("slot_key = ?", job.SlotKey).First(&prior).Error
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				if err := tx.Create(&job).Error; err != nil {
+			if count > 0 {
+				return ErrNarrationRevision
+			}
+			ids := make([]string, 0, len(jobs))
+			for _, j := range jobs {
+				ids = append(ids, j.TargetID)
+			}
+			if err := tx.Table("narration_tasks n").Joins("LEFT JOIN tasks t ON t.id=n.task_id").
+				Where("n.episode_id=? AND n.revision=? AND n.applied=?", video.ID, video.Revision, false).
+				Where("n.kind IN ('assets','plan') OR (n.kind='prompts' AND n.target_id='') OR (n.kind IN ('video','prompts') AND n.target_id IN ?)", ids).
+				Where("n.task_id='' OR t.status IN ? OR (t.status='succeeded' AND COALESCE(n.apply_error,'')='' AND "+latestNarrationBinding+")", []string{"queued", "running"}).Count(&count).Error; err != nil {
+				return err
+			}
+			if count > 0 {
+				return ErrNarrationRevision
+			}
+		}
+		slots := make([]string, len(jobs))
+		for i := range jobs {
+			slots[i] = jobs[i].SlotKey
+		}
+		var existing []model.NarrationJob
+		if err := tx.Select("id,slot_key,status,attempt").Where("project_id=? AND slot_key IN ?", project, slots).Find(&existing).Error; err != nil {
+			return err
+		}
+		bySlot := make(map[string]model.NarrationJob, len(existing))
+		for _, prior := range existing {
+			bySlot[prior.SlotKey] = prior
+		}
+		var inserts []model.NarrationJob
+		for i, job := range jobs {
+			var current model.NarrationEpisode
+			if video == nil {
+				if err := tx.Where("id = ? AND user_id = ? AND project_id = ? AND revision = ?", job.EpisodeID, user, project, job.Revision).First(&current).Error; err != nil {
 					return err
 				}
-			} else if err != nil {
-				return err
+			}
+			if prior, found := bySlot[job.SlotKey]; !found {
+				inserts = append(inserts, job)
 			} else {
 				if prior.Status == "queued" || prior.Status == "dispatching" {
 					continue
 				}
-				if err := tx.Model(&prior).Updates(map[string]any{"status": "queued", "attempt": prior.Attempt + 1, "regenerate": true, "task_id": "", "error": "", "request_json": job.RequestJSON, "updated_at": time.Now()}).Error; err != nil {
+				jobs[i].ID, jobs[i].Attempt = prior.ID, prior.Attempt+1
+				updates := map[string]any{"status": "queued", "attempt": prior.Attempt + 1, "regenerate": true, "task_id": "", "error": "", "request_json": job.RequestJSON, "updated_at": time.Now()}
+				if video != nil {
+					updates["batch_id"] = job.BatchID
+				}
+				if job.Kind == "video" {
+					updates["parent_id"] = job.ParentID
+					updates["created_at"] = job.CreatedAt
+				}
+				if err := tx.Model(&prior).Updates(updates).Error; err != nil {
 					return err
 				}
 			}
+		}
+		if len(inserts) > 0 {
+			return tx.CreateInBatches(&inserts, 40).Error
 		}
 		return nil
 	})

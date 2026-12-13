@@ -83,6 +83,8 @@ type NarrationDetail struct {
 	Tasks             []NarrationTaskView          `json:"tasks"`
 }
 type NarrationGenerationRequest struct {
+	videoJobID          string
+	videoParentID       *string
 	batchItemID         string
 	TargetIDs           []string `json:"targetIds,omitempty"`
 	IncludeProtected    bool     `json:"includeProtected,omitempty"`
@@ -1175,15 +1177,21 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 	if req.Kind == "plan" && !state.AssetsPrepared {
 		return nil, BadAuthRequest("请先提取并采用资产")
 	}
-	snapshot := repository.NarrationAdmissionSnapshot{BatchItemID: req.batchItemID, StateJSON: e.StateJSON, AssetJSON: assetSnapshot, PromptTargets: prepared.promptTargets}
+	snapshot := repository.NarrationAdmissionSnapshot{BatchItemID: req.batchItemID, StateJSON: e.StateJSON, AssetJSON: assetSnapshot, PromptTargets: prepared.promptTargets, Concurrency: p.Settings.Concurrency, VideoJobID: req.videoJobID}
 	if assetSnapshot != "" && state.Assets[0].ParentID != "" {
 		snapshot.EpisodeUpdatedAt = &e.UpdatedAt
 	}
 	if err = s.repo.ClaimNarrationTaskForProject(&link, user, p.ID, runWhilePaused, snapshot); err != nil {
+		if errors.Is(err, repository.ErrNarrationConcurrency) {
+			return nil, &AppError{Status: 409, Code: 409, Reason: "narration_concurrency", Message: err.Error()}
+		}
 		if errors.Is(err, repository.ErrNarrationPaused) {
 			return nil, narrationSettingsError(err)
 		}
 		if errors.Is(err, repository.ErrNarrationRevision) {
+			if req.videoJobID != "" {
+				return nil, &AppError{Status: 409, Code: 409, Reason: "narration_admission_changed", Message: err.Error()}
+			}
 			return nil, narrationError(err)
 		}
 		return nil, &AppError{Status: 409, Code: 409, Message: "生成请求已提交，请刷新任务状态"}

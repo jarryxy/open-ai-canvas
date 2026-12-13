@@ -102,7 +102,7 @@ description: 信封、错误码与 OpenAPI
 | `GET /projects/:id/workbench` | 项目状态、设置、集列表、待处理事项、任务计数与调度记录。`progress` 按集 ID 返回镜头、素材、阶段和成片进度摘要；`queue` 返回当前队列计数、已用与冻结积分（微积分单位）及账务是否完整。 |
 | `POST /episodes/:id/final` | 提交 `{ resourceId, renderHash, source, durationMs, expectedStateHash }` 保存已上传的 MP4 成片，返回更新后的集详情 |
 | `PATCH /projects/:id/settings` | 使用 `expectedRevision` 保存 `settings`，可同时提交名称、风格和画幅；冲突返回 409 与 `narration_settings_revision_conflict` |
-| `POST /projects/:id/retry-failed` | 使用 `expectedRevision` 和 `scope=all\|images\|videos\|plan` 重试当前版本失败目标 |
+| `POST /projects/:id/retry-failed` | 使用 `expectedRevision` 和 `scope=all\|images\|videos\|plan` 重试当前版本失败目标。仅 `videos` 支持传 `retryId` 精确重试单个提交失败的作业 ID 或生成失败的绑定 ID，目标已变化返回 409 |
 | `POST /projects/:id/asset-package` | 表单重复 `episodeId` 和 `media`／`prompts` 开关，流式下载独立格式 ZIP |
 | `GET/POST /projects/:id/canvas` | 查询或绑定独立精修画布，绑定提交 `canvasId` |
 | `POST /projects/:id/canvas-assets` | 按当前用户资源登记精修所需素材 |
@@ -110,6 +110,8 @@ description: 信封、错误码与 OpenAPI
 | `GET/PATCH/DELETE /episodes/:id` | 查询、编辑、删除集；更新携带 `revision` |
 | `GET /episodes/:id/srt` | 下载当前原始 SRT，返回文件而非 JSON 信封 |
 | `POST /episodes/:id/srt` | 用 `revision`、`fileName`、`srt` 替换当前文件；解析失败保留原版本 |
+| `POST /episodes/:id/video-batches` | 提交分集 `revision`、内容 `expectedStateHash`、作品 `expectedRevision` 和非空去重的 `targetIds`。整批事务入队，返回按分镜顺序排列的作业及 `batchId`。版本冲突或分集已有待提交视频时返回 409。作品工作台的 `jobs` 返回等待原因 `wait` 和段号 `targetLabel`，作品或账号名额满时仍保留排队作业 |
+| `POST /episodes/:id/video-batches/:batchId/cancel` | 提交 `{ jobId }` 撤出单项或 `{ all: true }` 撤出整批仍为 `queued` 的作业。返回实际撤出数量，不影响正在提交或已受理任务 |
 | `POST /episodes/:id/tasks` | 提交 `assets`、`plan`、`prompts`、`image` 或 `video` 生成；提供 `revision`、模型和 `idempotencyKey`，媒体步骤指定 `targetId` |
 | `POST /episodes/:id/tasks/:taskId/apply` | 校验任务归属与输入版本，显式采用已完成结果 |
 | `POST /episodes/:id/canvas-adopt` | 使用 `revision`、`expectedStateHash`、画布／节点／资源身份与目标身份显式采用精修结果 |

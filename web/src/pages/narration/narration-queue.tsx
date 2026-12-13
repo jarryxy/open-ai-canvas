@@ -47,9 +47,11 @@ export function NarrationQueue({
     }, [signature, queueOpen, history, refetch]);
     const episodes = new Map(workbench.episodes.map((e) => [e.id, e]));
     const items = queueOpen ? narrationQueueItems(workbench, []) : [];
+    const replaced = new Set(items.filter((item) => item.job?.kind === "video" && item.job.batchId).map((item) => JSON.stringify([item.episodeId, item.job?.targetId])));
     for (const page of (queueOpen ? list.data?.pages : []) ?? [])
         for (const binding of page.rows) {
             const ep = episodes.get(binding.episodeId);
+            if (!history && binding.kind === "video" && replaced.has(JSON.stringify([binding.episodeId, binding.targetId]))) continue;
             if (ep) items.push(narrationBindingItem(binding, ep, binding.targetLabel || NARRATION_JOB_KIND_LABEL[binding.kind] || binding.kind, !history, !!workbench.progress?.[ep.id]?.needsReview));
         }
     items.sort((a, b) => (b.createdAt || "").localeCompare(a.createdAt || "") || b.id.localeCompare(a.id));
@@ -72,7 +74,15 @@ export function NarrationQueue({
             cancelText: "返回",
             okButtonProps: { danger: true },
             centered: true,
-            onOk: () => run(() => cancelGenerationTask(item.binding!.taskId)),
+            onOk: () =>
+                run(async () => {
+                    if (item.job?.batchId) {
+                        const count = await api.cancelNarrationVideos(item.episodeId, item.job.batchId, { jobId: item.job.id });
+                        if (!count) throw new Error("作业已进入提交阶段或已撤出，请刷新队列");
+                        return;
+                    }
+                    if (item.binding) await cancelGenerationTask(item.binding.taskId);
+                }),
         });
     return (
         <CollapsibleQueue
@@ -151,6 +161,23 @@ export function NarrationQueue({
                             item.cancelable ? (
                                 <Button size="small" type="text" className="drama-job-cancel" disabled={busy} onClick={() => confirmCancel(item)}>
                                     撤出队列
+                                </Button>
+                            ) : item.kind === "video" && item.current && item.status === "failed" && !item.binding?.applyError ? (
+                                <Button
+                                    size="small"
+                                    type="text"
+                                    disabled={busy}
+                                    onClick={() =>
+                                        modal.confirm({
+                                            title: "重新生成这段视频？",
+                                            content: `${item.label} 将按最新已保存的提示词和作品模型排队，按实际用量计费。`,
+                                            okText: "重新排队",
+                                            cancelText: "取消",
+                                            onOk: () => run(() => api.retryNarration(projectId, workbench.project.revision, "videos", item.id)),
+                                        })
+                                    }
+                                >
+                                    重试
                                 </Button>
                             ) : null
                         }

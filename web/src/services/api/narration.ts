@@ -196,7 +196,24 @@ export type NarrationInboxItem = {
     message: string;
     revision: number;
 };
-export type NarrationJob = { id: string; episodeId: string; revision: number; kind: string; targetId?: string; taskId?: string; status: string; error?: string; attempt?: number; createdAt?: string; updatedAt?: string };
+export type NarrationJob = {
+    id: string;
+    batchId?: string;
+    targetLabel?: string;
+    wait?: string;
+    episodeId: string;
+    revision: number;
+    kind: string;
+    targetId?: string;
+    taskId?: string;
+    status: string;
+    error?: string;
+    attempt?: number;
+    createdAt?: string;
+    updatedAt?: string;
+};
+export const queueNarrationVideos = (id: string, input: { revision: number; expectedStateHash: string; expectedRevision: number; targetIds: string[] }) => http.post<NarrationJob[]>(`${episodePath(id)}/video-batches`, input);
+export const cancelNarrationVideos = (id: string, batchId: string, input: { all: true } | { jobId: string }) => http.post<number>(`${episodePath(id)}/video-batches/${encodeURIComponent(batchId)}/cancel`, input);
 export type NarrationProgressSummary = {
     shots: number;
     assets: number;
@@ -229,7 +246,7 @@ export type NarrationWorkbench = {
 };
 export const getNarrationWorkbench = (id: string, signal?: AbortSignal) => http.get<NarrationWorkbench>(`${projectPath(id)}/workbench`, { signal });
 export const updateNarrationSettings = (id: string, input: { expectedRevision: number; settings: NarrationSettings; name?: string; style?: string; aspectRatio?: string }) => http.patch<NarrationWorkbench>(`${projectPath(id)}/settings`, input);
-export const retryNarration = (id: string, expectedRevision: number, scope: NarrationRetryScope) => http.post<NarrationWorkbench>(`${projectPath(id)}/retry-failed`, { expectedRevision, scope });
+export const retryNarration = (id: string, expectedRevision: number, scope: NarrationRetryScope, retryId?: string) => http.post<NarrationWorkbench>(`${projectPath(id)}/retry-failed`, { expectedRevision, scope, ...(retryId ? { retryId } : {}) });
 export type ImageBatchInput = { ids: string[]; mode: "missing" | "failed" | "regenerate"; concurrency: number; models: NarrationSettings["models"] };
 export type ImageBatchItem = { id: string; targetId: string; parentId?: string; name: string; status: string; error?: string; canCancel: boolean; episodeId: string; revision: number; taskId?: string };
 export type ImageBatch = { id: string; status: string; items: ImageBatchItem[]; finishedAt?: string; concurrency: number };

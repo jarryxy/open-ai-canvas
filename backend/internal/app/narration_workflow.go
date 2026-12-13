@@ -147,6 +147,15 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 		operation = "reference_to_video"
 	}
 	decision := narrationContinuity(p, state, req.TargetID).forModel(profile)
+	if req.videoParentID != nil {
+		parent := ""
+		if decision.previous != nil {
+			parent = decision.previous.ID
+		}
+		if parent != *req.videoParentID {
+			return "", nil, BadAuthRequest("视频衔接方式已变更，请核对后重试")
+		}
+	}
 	config["narrationContinuity"] = decision.Mode
 	config["narrationContinuityReason"] = decision.Reason
 	if prev := decision.previous; prev != nil {

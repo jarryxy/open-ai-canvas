@@ -671,6 +671,47 @@ test("长集按 24 段分页，键盘跨页及筛选后保留正确镜号", asyn
     expect(host.querySelector('[aria-label="分镜分页"]')).toBeNull();
 });
 
+test("重开片场从后端作业显示排队，允许编辑正文和停止后续提交", async () => {
+    let stopped = false;
+    await act(async () =>
+        root.render(
+            <MemoryRouter>
+                <QueryClientProvider client={client}>
+                    <App>
+                        <Studio
+                            key="queued"
+                            detail={detail}
+                            busy={false}
+                            aspectRatio="9:16"
+                            canGenerate
+                            batchWaiting={1}
+                            videoJobs={[{ id: "j", batchId: "batch", episodeId: "e", targetId: "s", revision: 1, kind: "video", status: "queued" }]}
+                            onStopBatch={() => {
+                                stopped = true;
+                            }}
+                            onSaveSegments={async () => {}}
+                            onSave={async () => {}}
+                            onRestore={async () => {}}
+                            onOpenCanvas={async () => {}}
+                            onGenerate={async () => {}}
+                            onUpload={async () => {}}
+                        />
+                    </App>
+                </QueryClientProvider>
+            </MemoryRouter>,
+        ),
+    );
+    const card = host.querySelector('[data-shot-id="s"]')!;
+    expect(card.textContent).toContain("排队中");
+    expect([...card.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.includes("排队中"))?.disabled).toBe(true);
+    await click("停止后续提交 · 排队中 1 段");
+    expect(stopped).toBe(true);
+    await click("办公室");
+    await flush();
+    expect(dom.document.querySelector('.drama-sdx-editor [role="textbox"]')?.getAttribute("aria-readonly")).toBe("false");
+    await act(async () => root.render(null));
+});
+
 test("批量默认只填缺视频，明确勾选后可重拍，待核对的旧稿始终需要单段确认", async () => {
     const base = detail.shots[0];
     const shots: NarrationShot[] = [

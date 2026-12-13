@@ -1384,6 +1384,54 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/video-batches:
+    parameters:
+      - { name: episodeId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 将选中生成段一次加入作品视频队列
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision, expectedRevision, expectedStateHash, targetIds]
+              properties:
+                revision: { type: integer, format: int64, description: 分集版本 }
+                expectedRevision: { type: integer, format: int64, description: 作品版本 }
+                expectedStateHash: { type: string, minLength: 1 }
+                targetIds: { type: array, minItems: 1, uniqueItems: true, items: { type: string, minLength: 1 } }
+      responses:
+        "200": { description: 按分镜顺序返回排队作业，各项包含同一 batchId }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/video-batches/{batchId}/cancel:
+    parameters:
+      - { name: episodeId, in: path, required: true, schema: { type: string } }
+      - { name: batchId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 撤出排队中的单个或整批视频作业
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                jobId: { type: string, minLength: 1 }
+                all: { type: boolean, enum: [true] }
+              oneOf:
+                - required: [jobId]
+                - required: [all]
+      responses:
+        "200": { description: 返回撤出的排队作业数，正在提交和已受理任务不受影响 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
   /narration/episodes/{episodeId}/tasks:
     parameters:
       - { name: episodeId, in: path, required: true, schema: { type: string } }
@@ -1518,6 +1566,29 @@ paths:
         "400": { description: 版本或目标无效、时长不足或仍有任务处理中 }
         "404": { description: 本集不存在或无权访问 }
         "409": { description: 内容版本或素材状态冲突 }
+  /narration/projects/{projectId}/retry-failed:
+    parameters:
+      - { name: projectId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 重试文案解说当前版本失败项
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedRevision]
+              properties:
+                expectedRevision: { type: integer, format: int64 }
+                scope: { type: string, enum: [all, images, videos, plan], default: all }
+                retryId: { type: string, minLength: 1, description: 仅 videos 可指定单项的作业 ID 或任务绑定 ID }
+      responses:
+        "200": { description: 返回更新后的作品工作台 }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /narration/projects/{projectId}/queue:
     parameters:
       - { name: projectId, in: path, required: true, schema: { type: string } }

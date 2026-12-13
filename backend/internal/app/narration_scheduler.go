@@ -204,7 +204,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 	if err != nil {
 		return err
 	}
-	// Only retries explicitly requested by the user may enter this queue.
+	// 只处理用户明确入队的视频批次与重试作业。
 	selected := []string{}
 	seen := map[string]bool{}
 	for _, job := range jobs {
@@ -238,6 +238,11 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			d.Tasks = append(d.Tasks, v)
 		}
 	}
+	jobsByEpisode := narrationJobsByEpisode(jobs)
+	queues := make(map[string]narrationVideoQueue, len(details))
+	for episode, d := range details {
+		queues[episode] = narrationVideoQueueFor(d, jobsByEpisode[episode])
+	}
 	hasPending := false
 	for _, job := range jobs {
 		if ctx.Err() != nil {
@@ -261,7 +266,12 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 				continue
 			}
 		}
-		if !job.Regenerate || d == nil || d.Episode.Revision != job.Revision || !narrationTargetExists(d, job.Kind, job.TargetID) {
+		queue := queues[job.EpisodeID]
+		exists := queue.positions[job.TargetID] != 0
+		if job.Kind != "video" && d != nil {
+			exists = narrationTargetExists(d, job.Kind, job.TargetID)
+		}
+		if !job.Regenerate || d == nil || d.Episode.Revision != job.Revision || !exists {
 			old := job.Status
 			job.Status = "stale"
 			job.Error = "内容已变化，未继续提交旧版本任务"
@@ -279,8 +289,10 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			}
 			continue
 		}
-		// A manual request made while this job was queued takes precedence.
-		if row, found := narrationLatestTasks(d)[narrationTaskSlot(job.Kind, job.TargetID)]; found && row.RequestKey != fmt.Sprintf("%s:%d", job.ID, job.Attempt) && row.Task != nil && (row.Task.Status == model.TaskStatusQueued || row.Task.Status == model.TaskStatusRunning || row.Task.Status == model.TaskStatusSucceeded) {
+		latest := queue.latest
+		batchVideo := job.Kind == "video" && job.BatchID != ""
+		// 已采用的旧任务不能阻止用户明确要求的重拍。
+		if row, found := latest[narrationTaskSlot(job.Kind, job.TargetID)]; found && (!batchVideo || row.CreatedAt.After(job.CreatedAt)) && row.RequestKey != fmt.Sprintf("%s:%d", job.ID, job.Attempt) && row.Task != nil && (row.Task.Status == model.TaskStatusQueued || row.Task.Status == model.TaskStatusRunning || row.Task.Status == model.TaskStatusSucceeded) {
 			old := job.Status
 			job.Status = "stale"
 			job.Error = "已有较新的任务，请处理其结果"
@@ -289,8 +301,20 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			}
 			continue
 		}
+		if batchVideo && job.Status == "queued" {
+			wait, failed := queue.dependency(job)
+			if wait != "" {
+				if failed {
+					job.Status, job.Error = "failed", wait
+					if _, err := s.repo.UpdateNarrationJob(&job, "queued"); err != nil {
+						return err
+					}
+				}
+				continue
+			}
+		}
 		if active >= p.Settings.Concurrency {
-			break
+			continue
 		}
 		if job.Kind == "image" && !narrationImageParentReady(d, job.TargetID) {
 			continue
@@ -305,7 +329,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 		if d.NeedsReview && job.Kind != "image" {
 			continue
 		}
-		if job.Kind == "video" {
+		if job.Kind == "video" && !batchVideo {
 			decision := narrationContinuity(latestProject, d.NarrationState, job.TargetID)
 			if decision.previous != nil && decision.previous.ResourceID == "" {
 				choice := narrationChoiceFor(latestProject, d, job.Kind, job.TargetID)
@@ -318,7 +342,7 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 		hasPending = true
 		if job.Status == "queued" {
 			choice := narrationChoiceFor(latestProject, d, job.Kind, job.TargetID)
-			if narrationChoicePresent(choice) {
+			if !batchVideo && narrationChoicePresent(choice) {
 				var retry NarrationGenerationRequest
 				if err := json.Unmarshal([]byte(job.RequestJSON), &retry); err != nil {
 					return err
@@ -340,13 +364,21 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 			return err
 		}
 		req.IdempotencyKey = fmt.Sprintf("%s:%d", job.ID, job.Attempt)
+		if job.Kind == "video" {
+			req.videoJobID = job.ID
+			if batchVideo {
+				req.videoParentID = &job.ParentID
+			}
+		}
 		if job.Kind == "prompts" && req.TargetIDs == nil && job.TargetID == "" && !narrationTargetFilled(d, "prompts", "") {
 			req.FillMissing = true
 		}
 		task, submitErr := s.createNarrationTask(user, job.EpisodeID, req, false)
 		if submitErr != nil {
 			var appErr *AppError
-			if errors.As(submitErr, &appErr) && appErr.Reason == "narration_paused" {
+			if errors.As(submitErr, &appErr) && appErr.Reason == "active_task_limit" && job.Kind == "video" {
+				job.Status, job.Error = "queued", narrationVideoAccountWait
+			} else if errors.As(submitErr, &appErr) && (appErr.Reason == "narration_paused" || appErr.Reason == "narration_concurrency" || appErr.Reason == "narration_admission_changed") {
 				job.Status = "queued"
 				job.Error = ""
 			} else if errors.As(submitErr, &appErr) && appErr.Status == 409 {

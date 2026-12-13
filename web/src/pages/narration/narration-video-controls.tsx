@@ -32,6 +32,7 @@ export function NarrationVideoControls({
     disabled,
     canGenerate,
     running,
+    queued,
     editingDisabled,
     promptDisabled,
     dirty,
@@ -47,6 +48,7 @@ export function NarrationVideoControls({
     disabled: boolean;
     canGenerate: boolean;
     running: boolean;
+    queued: boolean;
     editingDisabled: boolean;
     promptDisabled: boolean;
     dirty: boolean;
@@ -278,7 +280,7 @@ export function NarrationVideoControls({
                             }
                         >
                             {" "}
-                            {running ? "视频生成中" : shot.resourceId ? "重新生成视频" : "生成本段视频"}
+                            {queued ? "排队中" : running ? "视频生成中" : shot.resourceId ? "重新生成视频" : "生成本段视频"}
                         </Button>
                     </Popconfirm>
                 </div>

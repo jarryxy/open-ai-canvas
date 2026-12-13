@@ -305,9 +305,14 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 		if d.NeedsReview && job.Kind != "image" {
 			continue
 		}
-		if job.Kind == "video" && narrationUsesContinuation(latestProject, d.NarrationState, job.TargetID) {
-			if prev := narrationPreviousShot(d.NarrationState, job.TargetID); prev != nil && prev.ResourceID == "" {
-				continue
+		if job.Kind == "video" {
+			decision := narrationContinuity(latestProject, d.NarrationState, job.TargetID)
+			if decision.previous != nil && decision.previous.ResourceID == "" {
+				choice := narrationChoiceFor(latestProject, d, job.Kind, job.TargetID)
+				profile, err := s.dramaVideoProfile(DramaModelChoice{LogicalModelID: choice.LogicalModelID, ChannelID: stringValue(choice.Config["channelId"]), ModelKey: choice.Model})
+				if err == nil && decision.forModel(profile).previous != nil {
+					continue
+				}
 			}
 		}
 		hasPending = true

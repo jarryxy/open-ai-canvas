@@ -1,3 +1,4 @@
+import { continuityLabels } from "./narration-continuity";
 import { useMemo, useState } from "react";
 import { App, Button, Popconfirm, Popover, Select } from "antd";
 import { Check, Info, AlertTriangle, Copy, Play, Pencil, RefreshCw } from "lucide-react";
@@ -67,13 +68,14 @@ export function NarrationVideoControls({
     const choice = override || defaultModel;
     const input = { revision: detail.episode.revision, expectedStateHash: detail.stateHash, kind: "video" as const, targetId: shot.id, logicalModelId: choice?.logicalModelId, provider: choice?.provider, model: choice?.model, config: choice?.config };
     const preview = useQuery({
-        queryKey: ["narration", userId, "video-prepare", detail.episode.id, input],
+        queryKey: ["narration", userId, "video-prepare", detail.episode.id, detail.videoPredecessors?.[shot.id], detail.continuityPlan?.[shot.id], input],
         queryFn: ({ signal }) => prepareNarrationVideo(detail.episode.id, input, signal),
         enabled: !!userId && !dirty && !detail.needsReview,
         retry: false,
         staleTime: 30000,
     });
     const prepared = preview.data;
+    const actual = prepared?.config.narrationContinuity as keyof typeof continuityLabels | undefined;
     const names = detail.mentionNames?.[shot.id] ?? {};
     const { matches, rendered } = narrationMentions(shot.videoPrompt, names, prepared?.references);
     const sent = narrationSentPrompt(prepared, rendered);
@@ -144,11 +146,11 @@ export function NarrationVideoControls({
     const receipt = [
         {
             label: "参考图实发",
-            value: prepared ? `${prepared.references.filter((ref) => ref.id !== "continuation").length}/${narrationReferenceIds(shot).length} 张（不含续接首帧）` : "等待请求计算",
+            value: prepared ? `${prepared.references.filter((ref) => ref.id !== "continuation").length}/${narrationReferenceIds(shot).length} 张（不含前镜图）` : "等待请求计算",
             tone: prepared && prepared.references.filter((ref) => ref.id !== "continuation").length === narrationReferenceIds(shot).length ? "ok" : "warn",
         },
         {
-            label: prepared?.references.some((ref) => ref.id === "continuation" && ref.role === "reference_image") ? "开场参考" : "首帧",
+            label: actual === "reframe" ? "空间参考" : prepared?.references.some((ref) => ref.id === "continuation" && ref.role === "reference_image") ? "开场参考" : "首帧",
             value: prepared?.config.narrationFirstFramePending
                 ? "等待上一同场景段正片尾帧"
                 : prepared?.references.some((ref) => ref.id === "continuation")
@@ -193,15 +195,16 @@ export function NarrationVideoControls({
         <>
             <section className="drama-sdx-toolbar" aria-label="生成设置">
                 <div className="drama-sdx-toolbar-row">
-                    <Select<"default" | "scene_tail" | "restart">
+                    {actual && !dirty && (
+                        <small title={String(prepared?.config.narrationContinuityReason || "")}>
+                            实际：{continuityLabels[actual]} · {String(prepared?.config.narrationContinuityReason || "")}
+                        </small>
+                    )}
+                    <Select<"default" | NonNullable<NarrationShot["continuity"]>>
                         aria-label="镜头衔接"
                         value={shot.continuity || "default"}
                         disabled={editingDisabled || pending || saving}
-                        options={[
-                            { value: "default", label: "衔接：跟随作品" },
-                            { value: "scene_tail", label: "同场景续接" },
-                            { value: "restart", label: "重新起幅" },
-                        ]}
+                        options={[{ value: "default", label: "衔接：跟随作品" }, ...Object.entries(continuityLabels).map(([value, label]) => ({ value, label }))]}
                         onChange={(value) => {
                             setSaving(true);
                             void onSave({ ...shot, continuity: value === "default" ? undefined : value })
@@ -305,7 +308,7 @@ export function NarrationVideoControls({
                             {label}
                         </span>
                     ))}
-                    <small>默认固定机位，换景别可选“重新起幅”。连续动作需要跟拍时请在正文中写明。仅画内发言者需要无声嘴型。</small>
+                    <small>同场换景别可选“参考前镜起幅”。不等前镜时选“重新起幅”，仅按文字衔接。连续动作需要跟拍时请在正文中写明。仅画内发言者需要无声嘴型。</small>
                 </div>
                 <NarrationPromptRewrite detail={detail} shot={shot} prepared={prepared} model={promptModel} applyDisabled={editingDisabled || pending || saving || promptState.busy} onApply={(candidate) => onSave(candidate.shot, candidate.patch)} />
                 {(promptState.busy || promptState.error) && (

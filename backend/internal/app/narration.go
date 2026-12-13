@@ -72,7 +72,9 @@ type NarrationDetail struct {
 	Cues           []narration.Cue              `json:"cues"`
 	Warnings       []string                     `json:"warnings"`
 	NarrationState
-	Tasks []NarrationTaskView `json:"tasks"`
+	VideoPredecessors map[string]string            `json:"videoPredecessors,omitempty"`
+	ContinuityPlan    map[string]narrationDecision `json:"continuityPlan,omitempty"`
+	Tasks             []NarrationTaskView          `json:"tasks"`
 }
 type NarrationGenerationRequest struct {
 	batchItemID         string
@@ -227,7 +229,7 @@ func (s *Service) SaveNarrationProject(user, id string, req NarrationProjectRequ
 	v := &model.NarrationProject{
 		ID: newID(), UserID: user, Revision: 1, Status: "idle", CreatedAt: time.Now(),
 		Settings: model.NarrationSettings{
-			Models: map[string]model.NarrationModelChoice{}, Concurrency: 2,
+			Models: map[string]model.NarrationModelChoice{}, Concurrency: 2, VideoContinuity: "smart",
 			Skills: map[string]*model.NarrationSkillRef{
 				"bible":  {SkillID: "yingce-narration-workflow", SkillName: "影策文案解说制作工作流", Path: "references/studio-assets.md"},
 				"script": {SkillID: "yingce-narration-workflow", SkillName: "影策文案解说制作工作流", Path: "references/studio-storyboard.md"},
@@ -338,7 +340,26 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 		pool[a.ID] = a
 	}
 	out.MentionNames = make(map[string]map[string]string, len(out.Shots))
-	for _, shot := range out.Shots {
+	out.ContinuityPlan = make(map[string]narrationDecision, len(out.Shots))
+	out.VideoPredecessors = map[string]string{}
+	var profile *dramaVideoProfile
+	if len(out.Shots) > 1 {
+		profile = s.narrationProjectProfile(project)
+	}
+	for i, shot := range out.Shots {
+		smart := narrationDecideAt(out.NarrationState, i, "smart")
+		decision := smart
+		if mode := firstNonEmpty(shot.Continuity, project.Settings.VideoContinuity); mode != "smart" {
+			decision = narrationDecideAt(out.NarrationState, i, mode)
+		}
+		if profile != nil {
+			smart = smart.forModel(*profile)
+			decision = decision.forModel(*profile)
+		}
+		out.ContinuityPlan[shot.ID] = smart
+		if decision.previous != nil {
+			out.VideoPredecessors[shot.ID] = decision.previous.ID
+		}
 		out.MentionNames[shot.ID] = narrationMentionNames(shot, pool)
 	}
 	out.RenderHash = narrationRenderHash(project, e, out.NarrationState)
@@ -795,6 +816,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 		}
 		// Resolve the actual opening against the full timeline before limiting
 		// resource checks to the target. A rewrite never needs adjacent media.
+		scope.profile = s.narrationProjectProfile(p)
 		prompt = scope.videoWritingPrompt(p, state, cues, req)
 		if video := p.Settings.Models["video"]; narrationChoicePresent(video) && !req.Preview {
 			profile, profileErr := s.dramaVideoProfile(DramaModelChoice{LogicalModelID: video.LogicalModelID, ChannelID: stringValue(video.Config["channelId"]), ModelKey: video.Model})
@@ -991,11 +1013,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 	}
 	header := ""
 	if req.Kind == "video" {
-		if narrationUsesContinuation(p, state, req.TargetID) && narrationPreviousShot(state, req.TargetID) != nil {
-			prompt += "\n承接上一段结束帧的姿态、视线和持物，保持首帧构图，不重复已完成动作。"
-		} else {
-			prompt += "\n按正文重新起幅，首帧直接呈现目标景别。"
-		}
+		prompt += narrationContinuity(p, state, req.TargetID).direction(stringValue(config["narrationContinuity"]))
 		const ending = "\n动作和表演以拍摄正文为准。\n拍摄正文："
 		limit, _ := config["narrationPromptMaxChars"].(int)
 		available := math.MaxInt
@@ -1184,6 +1202,8 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 	}
 	operation := stringValue(config["narrationOperation"])
 	delete(config, "narrationOperation")
+	delete(config, "narrationContinuity")
+	delete(config, "narrationContinuityReason")
 	if predecessor, ok := config["narrationPredecessor"]; ok {
 		input["narrationPredecessor"] = predecessor
 		delete(config, "narrationPredecessor")
@@ -1289,7 +1309,7 @@ func (s *Service) narrationVideoSeconds(config map[string]any, minimum int64) (i
 }
 
 // 旧任务完成时曾丢弃目标快照。只能从原请求恢复空稿范围，不能用模型返回的 ID 授权写入。
-func recoverNarrationPromptTargets(prompt string, project *model.NarrationProject, state NarrationState, cues []narration.Cue) (map[string]bool, error) {
+func (s *Service) recoverNarrationPromptTargets(prompt string, project *model.NarrationProject, state NarrationState, cues []narration.Cue) (map[string]bool, error) {
 	const marker = "\n目标段："
 	failure := BadAuthRequest("无法核对原任务的目标段或分镜内容，请重新选择未撰写的片场")
 	_, raw, ok := strings.Cut(prompt, marker)
@@ -1315,7 +1335,7 @@ func recoverNarrationPromptTargets(prompt string, project *model.NarrationProjec
 		}
 	}
 	// 比对系统生成的整段上下文，包括字幕、资产、段内切镜和相邻接戏信息。
-	scope := narrationWritingContext{targets: state.Shots, missing: targets}
+	scope := narrationWritingContext{targets: state.Shots, missing: targets, profile: s.narrationProjectProfile(project)}
 	expected := scope.videoWritingPrompt(project, state, cues, NarrationGenerationRequest{})
 	if !strings.Contains(prompt, expected+"\n") && !strings.HasSuffix(prompt, expected) {
 		return nil, failure
@@ -1414,7 +1434,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 				return nil, BadAuthRequest("无法核对提示词任务范围")
 			}
 			if binding.TargetID == "" && snapshot.Targets == nil && snapshot.Bases == nil && raw.InputJSON != "" {
-				snapshot.Targets, err = recoverNarrationPromptTargets(raw.Prompt, project, state, cues)
+				snapshot.Targets, err = s.recoverNarrationPromptTargets(raw.Prompt, project, state, cues)
 				if err != nil {
 					return nil, err
 				}
@@ -1485,11 +1505,15 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 		plan := NarrationState{Assets: generated.Assets}
 		groups := map[string]string{}
 		movements := map[string]string{}
+		blocking := map[string]narration.Blocking{}
 		for _, item := range generated.Shots {
 			if binding.Kind == "plan" && len(item.Frames) > 1 {
 				return nil, BadAuthRequest("请逐镜列出分镜，用 groupId 标记组合，不要嵌套多个镜头")
 			}
 			movements[item.ID] = item.Movement
+			blocking[item.ID] = item.Blocking
+			// Only the editor owns segment overrides. The director describes the cut on the frame.
+			item.Continuity = ""
 			plan.Shots = append(plan.Shots, item.Shot)
 			if group := strings.TrimSpace(item.GroupID); group != "" {
 				groups[item.ID] = group
@@ -1550,11 +1574,12 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 				return nil, BadAuthRequest(err.Error())
 			}
 			for i, shot := range plan.Shots {
-				if motion := movements[shot.ID]; motion != "" {
+				if motion := movements[shot.ID]; motion != "" || blocking[shot.ID] != (narration.Blocking{}) {
 					if len(shot.Frames) == 0 {
 						plan.Shots[i].Frames = []narration.Frame{narration.FrameFromShot(shot)}
 					}
 					plan.Shots[i].Frames[0].Movement = motion
+					plan.Shots[i].Frames[0].Blocking = blocking[shot.ID]
 				}
 			}
 			raw, readErr := s.repo.TaskForUser(user, taskID)
@@ -1597,7 +1622,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 					}
 				}
 			}
-			narrationPlanCuts(plan.Shots, plan.Assets)
+
 		}
 		cues, _, _ := narration.ParseSRT(e.SRT)
 		if err = narration.ValidatePlan(cues, plan.Assets, plan.Shots); err != nil {

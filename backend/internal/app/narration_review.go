@@ -20,13 +20,18 @@ func narrationPromptBasis(state NarrationState, index int, cues []narration.Cue)
 	type edge struct {
 		Action, Image, Size, Camera, Movement string
 		Assets                                []string
+		State                                 *narration.SpatialState `json:",omitempty"`
 	}
 	boundary := func(i int, last bool) edge {
 		if i < 0 || i >= len(state.Shots) {
 			return edge{}
 		}
 		f := narrationBoundaryFrame(state.Shots[i], last)
-		return edge{f.Action, f.ImagePrompt, f.ShotSize, f.Camera, f.Movement, f.AssetIDs}
+		spatial := f.StartState
+		if last {
+			spatial = f.EndState
+		}
+		return edge{f.Action, f.ImagePrompt, f.ShotSize, f.Camera, f.Movement, f.AssetIDs, spatial}
 	}
 	return narrationDigest(narration.PromptBasis(state.Shots[index], state.Assets, cues), boundary(index-1, true), boundary(index+1, false))
 }

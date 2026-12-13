@@ -1,14 +1,15 @@
+import { NarrationContinuityBatch } from "./narration-continuity";
 import { BoardLayoutControl, PipelineTableHead, previewBoxStyle, useBoardLayout } from "@/components/production/board-layout";
 import "../projects/studio/pipeline-board.css";
 import { ProductionSegmentStatus } from "@/components/production/segment-status";
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { App, Button, Checkbox, Dropdown, Input, Popconfirm, Popover } from "antd";
 import { AlertCircle, Box, ChevronDown, Brush, Check, ChevronLeft, ChevronRight, FileText, Film, Library, Settings, ListFilter, Image as ImageIcon, Pencil, Play, Search, Upload, Video } from "lucide-react";
 import { SegmentNavigation, StoryboardCard, StoryboardPagination, storyboardPage, STORYBOARD_PAGE_SIZE } from "@/components/production/storyboard-card";
 import { StoryboardThumbnail, useStoryboardThumbnailVisibility, type ObserveStoryboardCard } from "@/components/production/storyboard-thumbnail";
 import { AppModal } from "@/components/ui/product/app-modal";
 import { WorkspaceState, WorkspaceNoResultsState } from "@/components/layout/workspace-state";
-import { resourceFileUrl } from "@/services/api/resources";
+import { resourceFileUrl, resolveResourceVariantUrl } from "@/services/api/resources";
 import { narrationMentions } from "@/lib/narration/mentions";
 import type { NarrationDetail, NarrationModelChoice, NarrationSettings, NarrationShot, NarrationVideoTake, NarrationRewritePatch } from "@/services/api/narration";
 import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
@@ -37,7 +38,10 @@ export type NarrationStudioViewProps = {
     videoModelControl: ReactNode;
     onSettings?: () => void;
     referenceLimit?: number;
+    batchWaiting?: number;
+    onStopBatch?: () => void;
     onBatchGenerate?: (shots: NarrationShot[], revision: number) => Promise<void>;
+    workflowContinuity?: NarrationSettings["videoContinuity"];
     defaultVideoModel?: NarrationModelChoice;
     promptModel?: NarrationModelChoice;
     storyboard?: NarrationSettings["storyboard"];
@@ -105,7 +109,10 @@ export default function NarrationStudioView({
     aspectRatio,
     videoModelControl,
     onSettings,
+    batchWaiting,
+    onStopBatch,
     onBatchGenerate,
+    workflowContinuity,
     defaultVideoModel,
     referenceLimit,
     promptModel,
@@ -289,21 +296,36 @@ export default function NarrationStudioView({
                 !narrationShotGenerationBlocked(detail, shot),
         )
         .map((row) => row.shot);
-    const batchVideos = onBatchGenerate && (
-        <>
-            <Checkbox checked={includeExisting} onChange={(event) => setIncludeExisting(event.target.checked)}>
-                重拍需核对或旧版的视频
-            </Checkbox>
-            <Popconfirm
-                title={`批量生成 ${available.length} 段视频？`}
-                description={`将生成 ${available.filter((s) => !s.resourceId).length} 段缺失视频，重拍 ${available.filter((s) => s.resourceId).length} 段已有视频。仅使用已就绪的提示词，按实际模型用量计费。`}
-                onConfirm={() => perform(() => onBatchGenerate(available, detail.episode.revision))}
-            >
-                <Button type="primary" size="small" icon={<Play size={13} />} disabled={operationBusy || !canGenerate || detail.needsReview || !available.length}>
-                    批量生成视频{available.length ? " · " + available.length : ""}
-                </Button>
-            </Popconfirm>
-        </>
+    const batchContinuity = (
+        <NarrationContinuityBatch
+            followsSmart={workflowContinuity === "smart"}
+            key={detail.episode.id + detail.episode.revision + detail.stateHash}
+            detail={detail}
+            disabled={locked || dirty || !!detail.needsReview}
+            save={(shots) => perform(() => onSaveSegments(shots, detail.episode.revision), true)}
+        />
+    );
+    const batchVideos = batchWaiting ? (
+        <Button size="small" onClick={onStopBatch}>
+            停止后续提交 · 待提交 {batchWaiting} 段
+        </Button>
+    ) : (
+        onBatchGenerate && (
+            <>
+                <Checkbox checked={includeExisting} onChange={(event) => setIncludeExisting(event.target.checked)}>
+                    重拍需核对或旧版的视频
+                </Checkbox>
+                <Popconfirm
+                    title={`批量生成 ${available.length} 段视频？`}
+                    description={`将生成 ${available.filter((s) => !s.resourceId).length} 段缺失视频，重拍 ${available.filter((s) => s.resourceId).length} 段已有视频。仅使用已就绪的提示词，按实际模型用量计费。依赖前镜的段落将在前镜采用后提交。离开本集片场或更改作品设置会停止后续提交。`}
+                    onConfirm={() => perform(() => onBatchGenerate(available, detail.episode.revision))}
+                >
+                    <Button type="primary" size="small" icon={<Play size={13} />} disabled={operationBusy || !canGenerate || detail.needsReview || !available.length}>
+                        批量生成视频{available.length ? " · " + available.length : ""}
+                    </Button>
+                </Popconfirm>
+            </>
+        )
     );
     function generationButton(shot: NarrationShot, revision: number, extraDisabled = false) {
         const state = shotState(detail, shot);
@@ -399,6 +421,7 @@ export default function NarrationStudioView({
                             </button>
                         </Dropdown>
                         {review.selector}
+                        {batchContinuity}
                         {onSettings && (
                             <button type="button" className="drama-sheet-tool" onClick={onSettings}>
                                 <Settings size={14} />
@@ -448,6 +471,7 @@ export default function NarrationStudioView({
                         <div className="narration-studio-filters">
                             <Input aria-label="搜索镜头" placeholder="段号、动作或场景" prefix={<Search size={14} />} value={search} onChange={(event) => setSearch(event.target.value)} allowClear />
                             {review.selector}
+                            {batchContinuity}
                             <div role="group" aria-label="生成段状态筛选">
                                 {FILTERS.map(({ id, label }) => (
                                     <button type="button" className="drama-filter" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
@@ -479,7 +503,7 @@ export default function NarrationStudioView({
                             }}
                         />
                     ) : layout === "pipeline" ? (
-                        <div className="drama-sheet-list" aria-label="分镜流水线">
+                        <div ref={attachGrid} className="drama-sheet-list" aria-label="分镜流水线">
                             <PipelineTableHead scriptLabel="动作与原字幕" />
                             {pageRows.map(({ shot, index, state }) => (
                                 <article className="drama-sheet-row" key={shot.id} data-active={focused?.id === shot.id} onFocus={() => setFocusedId(shot.id)} onClick={() => setFocusedId(shot.id)} aria-label={`第 ${index + 1} 段`}>
@@ -488,10 +512,7 @@ export default function NarrationStudioView({
                                         <small>{((shot.endMs - shot.startMs) / 1000).toFixed(1)} 秒</small>
                                     </div>
                                     <div className="drama-sheet-version">
-                                        <button className="drama-sheet-take-card" style={previewBoxStyle(aspectRatio)} type="button" onClick={() => openShot(shot)}>
-                                            {shot.resourceId ? <StoryboardThumbnail resourceId={shot.resourceId} visible alt="视频预览" /> : <Film size={14} />}
-                                            <small>{shot.resourceId ? "视频与版本" : "待生成视频"}</small>
-                                        </button>
+                                        <PipelineVideoCover key={`${shot.resourceId}:${shot.sourceInMs ?? 0}`} shot={shot} index={index} aspectRatio={aspectRatio} observeCard={observeCard} onOpen={() => openShot(shot)} />
                                         <Status state={state} />
                                     </div>
                                     <div className="drama-sheet-refs">
@@ -939,6 +960,41 @@ export default function NarrationStudioView({
                 )}
             </AppModal>
         </section>
+    );
+}
+
+function PipelineVideoCover({ shot, index, aspectRatio, observeCard, onOpen }: { shot: NarrationShot; index: number; aspectRatio: string; observeCard: ObserveStoryboardCard; onOpen: () => void }) {
+    const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+    const [failed, setFailed] = useState(false);
+    const attach = useCallback((button: HTMLButtonElement | null) => (button ? observeCard(button, setVisible) : undefined), [observeCard]);
+    return (
+        <button ref={attach} className="drama-sheet-take-card" style={previewBoxStyle(aspectRatio)} type="button" onClick={onOpen} aria-label={shot.resourceId ? `预览第 ${index + 1} 段视频并查看历史版本` : `打开第 ${index + 1} 段待生成视频`}>
+            {!shot.resourceId ? (
+                <>
+                    <Film size={14} />
+                    <small>待生成视频</small>
+                </>
+            ) : failed ? (
+                <Film size={14} aria-label="封面暂不可用" />
+            ) : (
+                visible && (
+                    <video
+                        aria-hidden
+                        className="absolute inset-0 size-full object-cover pointer-events-none"
+                        src={resolveResourceVariantUrl(`resource:${shot.resourceId}`, "playback")}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        onLoadedMetadata={({ currentTarget: video }) => {
+                            // Seek just past zero so metadata-only loading also decodes a cover frame.
+                            const start = Math.max(0.001, (shot.sourceInMs ?? 0) / 1000);
+                            video.currentTime = start < video.duration ? start : 0;
+                        }}
+                        onError={() => setFailed(true)}
+                    />
+                )
+            )}
+        </button>
     );
 }
 

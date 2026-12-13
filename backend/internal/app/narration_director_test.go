@@ -136,14 +136,14 @@ func TestNarrationNewPlanCutsBeforeWritingAndPreparingVideo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Shots) != 2 || d.Shots[1].Continuity != "restart" || d.Shots[1].StartMs != 1200 || d.Episode.SRT != narrationTestSRT || narrationUsesContinuation(p, d.NarrationState, "insert") {
+	if len(d.Shots) != 2 || d.Shots[1].Continuity != "" || d.ContinuityPlan["insert"].Mode != "reframe" || d.Shots[1].StartMs != 1200 || d.Episode.SRT != narrationTestSRT || narrationContinuity(p, d.NarrationState, "insert").previous != nil {
 		t.Fatalf("expected independent insert at original cut: %+v", d.Shots)
 	}
 	writing, err := s.prepareNarrationGeneration("owner", p, d.Episode, d.NarrationState, NarrationGenerationRequest{Kind: "prompts", TargetID: "insert"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	checkNarrationDirection(t, writing.Prompt, []string{`"continuity":"restart"`, `"usePreviousFrame":false`, "cue-1 0.000–1.500", "手推开门", "默认固定机位"}, nil)
+	checkNarrationDirection(t, writing.Prompt, []string{`"usePreviousFrame":false`, "cue-1 0.000–1.500", "手推开门", "默认固定机位"}, nil)
 	preview, err := s.PrepareNarrationStudio("owner", d.Episode.ID, NarrationGenerationRequest{Kind: "video", TargetID: "insert", Revision: d.Episode.Revision, ExpectedStateHash: d.StateHash})
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +191,7 @@ func TestNarrationWritingSeparatesCueTimingFromCutsAndKeepsOpening(t *testing.T)
 		t.Fatal("writing changed the saved timeline")
 	}
 	state.Shots[1].Continuity = "restart"
-	timing, _ := narrationWritingTiming(p, state, state.Shots[1], cues)
+	timing, _ := narrationWritingTiming(p, state, state.Shots[1], cues, nil)
 	if timing.UsePreviousFrame {
 		t.Fatal("manual restart retained the previous composition")
 	}

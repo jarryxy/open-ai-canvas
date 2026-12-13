@@ -85,8 +85,10 @@ func TestNarrationCutBetweenPlannedFramings(t *testing.T) {
 				{ShotSize: "段首", Frames: []narration.Frame{{ShotSize: "全景"}, {ShotSize: tc.prev}}},
 				{ShotSize: "段尾", Frames: []narration.Frame{{ShotSize: tc.next}, {ShotSize: "特写"}}, Continuity: tc.mode},
 			}
-			narrationPlanCuts(shots, nil)
-			if shots[0].Continuity != "" || shots[1].Continuity != tc.want {
+			shots[0].SceneIDs = []string{"room"}
+			shots[1].SceneIDs = []string{"room"}
+			decision := narrationDecideAt(NarrationState{Shots: shots}, 1, firstNonEmpty(tc.mode, "scene_tail"))
+			if decision.Mode != firstNonEmpty(tc.want, "scene_tail") || shots[1].Continuity != tc.mode {
 				t.Fatalf("unexpected cut: %+v", shots)
 			}
 		})
@@ -101,10 +103,12 @@ func TestNarrationCameraCutOnlyUsesBoundaryLabels(t *testing.T) {
 		{ShotSize: "近景", Camera: "固定"},
 		{ShotSize: "近景", Camera: "固定，不做反打", Action: "手指插入口袋", ImagePrompt: "后续才反打"},
 	}
-	narrationPlanCuts(shots, nil)
-	for i, want := range []string{"", "restart", "", "restart", ""} {
-		if shots[i].Continuity != want {
-			t.Errorf("shot %d: got %q, want %q", i, shots[i].Continuity, want)
+	for i, want := range []string{"", "reframe", "match", "reframe", "match"} {
+		if i == 0 {
+			continue
+		}
+		if got := narrationBoundaryLink(narrationBoundaryFrame(shots[i-1], true), narrationBoundaryFrame(shots[i], false), nil); got != want {
+			t.Errorf("shot %d: got %q, want %q", i, got, want)
 		}
 	}
 }

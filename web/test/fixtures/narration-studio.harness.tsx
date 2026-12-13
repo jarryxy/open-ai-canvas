@@ -70,6 +70,33 @@ dom.document.body.append(host);
 const root = createRoot(host as unknown as HTMLElement);
 let restored = "";
 
+test("片场批量分析默认保留已有选择和视频，仅调整跟随作品的段落", async () => {
+    const { NarrationContinuityBatch } = await import("../../src/pages/narration/narration-continuity");
+    const shots: NarrationShot[] = [detail.shots[0], { ...detail.shots[0], id: "b", continuity: "restart" }, { ...detail.shots[0], id: "c" }];
+    let saved: NarrationShot[] = [];
+    await act(async () =>
+        root.render(
+            <App>
+                <NarrationContinuityBatch
+                    followsSmart={false}
+                    detail={{ ...detail, shots, continuityPlan: { b: { mode: "scene_tail", reason: "同场" }, c: { mode: "reframe", reason: "换构图" } } }}
+                    disabled={false}
+                    save={async (updates) => {
+                        saved = updates;
+                    }}
+                />
+            </App>,
+        ),
+    );
+    await act(async () => host.querySelector("button")!.click());
+    const modal = dom.document.querySelector(".ant-modal")!;
+    expect(modal.textContent).toContain("参考前镜起幅");
+    expect([...modal.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((c) => c.checked)).toEqual([false, true]);
+    await act(async () => modal.querySelector<HTMLButtonElement>(".ant-modal-footer .ant-btn-primary")!.click());
+    expect(saved).toEqual([shots[0], shots[1], { ...shots[2], continuity: "smart" }]);
+    await act(async () => root.render(null));
+});
+
 test("审片提示依据当前素材入点、相邻分镜与接戏状态", async () => {
     const { narrationReviewChecks } = await import("../../src/pages/narration/narration-studio-review");
     const shot = detail.shots[0];
@@ -536,6 +563,60 @@ test("资产抽屉按卡片选择与恢复自动参考，不改写镜头场景�
     expect(dom.document.body.textContent).toContain("从分集图片导入");
     await click("恢复自动参考");
     expect(saved).toBeUndefined();
+});
+
+test("流水线用当前视频的采用入点显示封面，点击仍可查看版本", async () => {
+    dom.localStorage.setItem("narration-board-layout", "pipeline");
+    try {
+        const source = {
+            ...detail,
+            shots: [
+                { ...detail.shots[0], sourceInMs: 750 },
+                { ...detail.shots[0], id: "pending", resourceId: undefined },
+            ],
+        };
+        await act(async () =>
+            root.render(
+                <MemoryRouter>
+                    <QueryClientProvider client={client}>
+                        <App>
+                            <Studio
+                                key="pipeline-cover"
+                                detail={source}
+                                busy={false}
+                                aspectRatio="16:9"
+                                videoModelControl={null}
+                                canGenerate
+                                onSaveSegments={async () => {}}
+                                onSave={async () => {}}
+                                onRestore={async () => {}}
+                                onOpenCanvas={async () => {}}
+                                onGenerate={async () => {}}
+                                onUpload={async () => {}}
+                            />
+                        </App>
+                    </QueryClientProvider>
+                </MemoryRouter>,
+            ),
+        );
+        const cards = host.querySelectorAll<HTMLButtonElement>(".drama-sheet-take-card");
+        expect(cards).toHaveLength(2);
+        expect(cards[0].textContent).not.toContain("视频与版本");
+        expect(cards[0].querySelector("img")).toBeNull();
+        expect(cards[1].textContent).toContain("待生成视频");
+        const cover = cards[0].querySelector("video")!;
+        expect(cover.getAttribute("src")).toContain("/resources/new-video/file?variant=playback");
+        expect(cover.hasAttribute("controls")).toBe(false);
+        Object.defineProperty(cover, "duration", { value: 5 });
+        await act(async () => cover.dispatchEvent(new dom.Event("loadedmetadata")));
+        expect(cover.currentTime).toBe(0.75);
+        await act(async () => cards[0].click());
+        await flush();
+        expect(dom.document.querySelector('[aria-label="镜头视频预览"]')?.getAttribute("src")).toContain("new-video");
+    } finally {
+        dom.localStorage.setItem("narration-board-layout", "grid");
+        await act(async () => root.render(null));
+    }
 });
 
 test("长集按 24 段分页，键盘跨页及筛选后保留正确镜号", async () => {

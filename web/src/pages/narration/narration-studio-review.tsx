@@ -38,7 +38,7 @@ export function narrationReviewChecks(detail: NarrationDetail, index: number): I
     const result: Issue[] = [];
     if (take && take.durationMs > 0 && take.durationMs - (shot.sourceInMs ?? 0) < shot.endMs - shot.startMs) result.push("时长不足");
     const previous = detail.shots[index - 1];
-    if ((previous && previous.endMs !== shot.startMs) || (shot.continuity === "scene_tail" && (!previous?.resourceId || previous.assetsStale))) result.push("衔接待核");
+    if ((previous && previous.endMs !== shot.startMs) || ((detail.videoPredecessors?.[shot.id] || shot.continuity === "scene_tail" || shot.continuity === "reframe") && (!previous?.resourceId || previous.assetsStale))) result.push("衔接待核");
     const frames = narrationFrames(shot);
     const before = previous && narrationFrames(previous).at(-1);
     if (frames.some((frame, i) => frame.action.trim() && frame.action.trim() === (i ? frames[i - 1] : before)?.action.trim())) result.push("动作重复待核");

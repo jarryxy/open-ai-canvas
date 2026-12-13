@@ -83,8 +83,28 @@ type Shot struct {
 	PreviousBindings map[string]string `json:"previousBindings,omitempty"`
 }
 
+type SpatialState struct {
+	CameraSide string `json:"cameraSide,omitempty"`
+	Characters []struct {
+		Name           string `json:"name"`
+		Position       string `json:"position,omitempty"`
+		ScreenPosition string `json:"screenPosition,omitempty"`
+		Facing         string `json:"facing,omitempty"`
+		Gaze           string `json:"gaze,omitempty"`
+		Pose           string `json:"pose,omitempty"`
+		Holding        string `json:"holding,omitempty"`
+	} `json:"characters,omitempty"`
+}
+
+type Blocking struct {
+	Link       string        `json:"link,omitempty"`
+	StartState *SpatialState `json:"startState,omitempty"`
+	EndState   *SpatialState `json:"endState,omitempty"`
+}
+
 // Frames retain the SRT timing of individual shots inside one generated video.
 type Frame struct {
+	Blocking
 	SceneIDs    []string `json:"sceneIds"`
 	ShotSize    string   `json:"shotSize,omitempty"`
 	Camera      string   `json:"camera,omitempty"`
@@ -199,7 +219,7 @@ func ValidatePlan(cues []Cue, assets []Asset, shots []Shot) error {
 		if !validScenes(shot.SceneIDs, scenes) {
 			return errors.New("本段场景归属不存在、重复或类型无效")
 		}
-		if shot.Continuity != "" && shot.Continuity != "scene_tail" && shot.Continuity != "restart" {
+		if shot.Continuity != "" && shot.Continuity != "scene_tail" && shot.Continuity != "restart" && shot.Continuity != "reframe" && shot.Continuity != "smart" {
 			return errors.New("镜头衔接方式无效")
 		}
 		if shot.ReferenceAssetIDs != nil {
@@ -223,6 +243,11 @@ func ValidatePlan(cues []Cue, assets []Asset, shots []Shot) error {
 			cursor := shot.StartMs
 			frameIDs := map[string]bool{}
 			for _, frame := range shot.Frames {
+				switch frame.Link {
+				case "", "match", "reframe", "reset":
+				default:
+					return errors.New("镜头空间衔接标记无效")
+				}
 				if !validScenes(frame.SceneIDs, scenes) {
 					return errors.New("段内分镜的场景归属无效")
 				}

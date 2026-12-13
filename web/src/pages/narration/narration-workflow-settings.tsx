@@ -7,6 +7,7 @@ import type { NarrationSettings } from "@/services/api/narration";
 
 type WorkflowOption<T extends string> = { value: T; label: string; title: string };
 export const NARRATION_CONTINUITY_OPTIONS: WorkflowOption<NonNullable<NarrationSettings["videoContinuity"]>>[] = [
+    { value: "smart", label: "智能衔接", title: "推荐。同场沿用构图时续接，切镜时参考前镜站位，跳时或换场重新起幅" },
     { value: "parallel", label: "独立生成", title: "各镜头使用资产参考图，可并行生成" },
     { value: "scene_tail", label: "同场景续接", title: "同场景沿用前镜结束帧。新分镜换景别时重新起幅，可在片场逐镜调整" },
 ];

@@ -17,6 +17,9 @@ function currentFrames(shot: NarrationShot) {
         imagePrompt: frame.imagePrompt,
         action: frame.action,
         movement: frame.movement || "",
+        link: frame.link,
+        startState: frame.startState,
+        endState: frame.endState,
         sceneIds: frame.sceneIds,
         assetIds: frame.assetIds,
     }));

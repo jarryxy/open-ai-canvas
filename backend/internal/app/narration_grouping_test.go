@@ -40,8 +40,8 @@ func TestNarrationPlanGroupingRespectsTaskStrategy(t *testing.T) {
 				t.Fatal("grouping guidance missing")
 			}
 			plan := `{"shots":[
- {"id":"a","action":"抬手","movement":"右手抬到肩高后停住","startMs":0,"endMs":900,"assetIds":["room","actor"],"sceneIds":["room"],"cueIds":["cue-1"],"groupId":"x"},
- {"id":"b","action":"碰到门","startMs":900,"endMs":1800,"assetIds":["actor","room"],"cueIds":["cue-1"],"groupId":"x","continuity":"restart"},
+ {"id":"a","action":"抬手","movement":"右手抬到肩高后停住","endState":{"cameraSide":"门外","characters":[{"name":"小雨","holding":"右手持钥匙"}]},"startMs":0,"endMs":900,"assetIds":["room","actor"],"sceneIds":["room"],"cueIds":["cue-1"],"groupId":"x"},
+ {"id":"b","action":"碰到门","startMs":900,"endMs":1800,"assetIds":["actor","room"],"cueIds":["cue-1"],"groupId":"x","continuity":"restart","link":"reframe","startState":{"cameraSide":"门外"}},
  {"id":"c","action":"门打开","startMs":1800,"endMs":2700,"assetIds":["room","actor"],"cueIds":["cue-1"],"groupId":"x"}]}`
 			if err = db.Model(&model.Task{}).Where("id = ?", task.ID).Update("result_json", narrationJSON(map[string]string{"text": plan})).Error; err != nil {
 				t.Fatal(err)
@@ -59,6 +59,19 @@ func TestNarrationPlanGroupingRespectsTaskStrategy(t *testing.T) {
 			}
 			if tc.count != 3 && (len(d.Shots[0].Frames) != 4-tc.count || d.Shots[0].Frames[1].ID != "b" || !strings.HasPrefix(narrationCutSeconds(d.Shots[0]), "0.900") || len(d.Shots[0].CueIDs) != 1) {
 				t.Fatal("lost frame or cue")
+			}
+			first := d.Shots[0].Frames[0]
+			var second narration.Frame
+			if tc.count == 3 {
+				second = d.Shots[1].Frames[0]
+				if d.Shots[1].Continuity != "" {
+					t.Fatal("director overrode user mode")
+				}
+			} else {
+				second = d.Shots[0].Frames[1]
+			}
+			if first.EndState == nil || len(first.EndState.Characters) != 1 || first.EndState.Characters[0].Holding != "右手持钥匙" || second.StartState == nil || second.StartState.CameraSide != "门外" || second.Link != "reframe" {
+				t.Fatal("lost blocking across grouping")
 			}
 			if d.Shots[0].Frames[0].Movement != "右手抬到肩高后停住" || d.Shots[0].VideoPrompt != "" {
 				t.Fatal("拆镜时应保留单镜内运动，整段正文留待生成")
@@ -96,9 +109,7 @@ func TestNarrationGroupingHardBoundaries(t *testing.T) {
 		t.Fatal("prop reference could reveal the next shot")
 	}
 	entry.AssetIDs = []string{"look", "b"}
-	cuts := []narration.Shot{left, entry}
-	narrationPlanCuts(cuts, []narration.Asset{{ID: "a", Kind: "character"}, {ID: "look", Kind: "character", ParentID: "a"}})
-	if cuts[1].Continuity != "restart" {
+	if narrationBoundaryLink(narration.FrameFromShot(left), narration.FrameFromShot(entry), []narration.Asset{{ID: "a", Kind: "character"}, {ID: "look", Kind: "character", ParentID: "a"}}) != "reset" {
 		t.Fatal("a wardrobe change inherited the previous frame")
 	}
 	for _, edit := range []func(*narration.Shot){

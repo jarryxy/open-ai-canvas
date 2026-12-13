@@ -15,17 +15,17 @@ type narrationPlanResult struct {
 	Assets []narration.Asset `json:"assets"`
 	Shots  []struct {
 		narration.Shot
+		narration.Blocking
 		GroupID  string `json:"groupId"`
 		Movement string `json:"movement"`
 	} `json:"shots"`
 }
 
 type narrationGrouping struct {
-	rules              model.NarrationStoryboard
-	durations          production.DurationOptions
-	maxFrames          int
-	maxImages          int
-	tailWithReferences bool
+	rules     model.NarrationStoryboard
+	durations production.DurationOptions
+	maxFrames int
+	maxImages int
 }
 
 func narrationGroupingFor(rules model.NarrationStoryboard, profile dramaVideoProfile, referenceLimit int) narrationGrouping {
@@ -43,7 +43,6 @@ func narrationGroupingFor(rules model.NarrationStoryboard, profile dramaVideoPro
 		return g
 	}
 	g.maxFrames = 2
-	g.tailWithReferences = profile.supportsTailFrame() && profile.tailFrameOperation(true) == "reference_to_video"
 	if rules.GenerationStrategy == "prefer" {
 		g.maxFrames = 3
 	}
@@ -58,7 +57,7 @@ func (g narrationGrouping) guide() string {
 	if g.rules.GenerationStrategy == "prefer" {
 		strategy = "优先组合。在表演清晰的前提下尽量合并连续的简单镜头。"
 	}
-	return fmt.Sprintf("\n%s字幕条目决定时间，shots 逐个列出画面镜头，不嵌套 frames。仅将适合同一次视频生成的相邻镜头标上相同的非空 groupId，例如 g1。每组最多 %d 镜、%d 个出镜资产，每镜一个动作重点。保留每镜原时间、景别、资产、切镜和衔接标记。只组合同一场景、相同人物妆造、连续发生的简单表演。换场、跳时、回忆、换装、身份或关键道具揭露、高潮及复杂特效单独成段，省略 groupId。跨时空或换造型须重新起幅。", strategy, g.maxFrames, g.maxImages)
+	return fmt.Sprintf("\n%s字幕条目决定时间，shots 逐个列出画面镜头，不嵌套 frames。优先把递接物品、起身落座、开门进入等不可中断的连续动作放在同一组，在动作完成、姿态稳定处切段。仅将适合同一次视频生成的相邻镜头标上相同的非空 groupId，例如 g1。每组最多 %d 镜、%d 个出镜资产，每镜一个动作重点。保留每镜原时间、景别、资产、切镜和衔接标记。只组合同一场景、相同人物妆造、连续发生的简单表演。换场、跳时、回忆、换装、身份或关键道具揭露、高潮及复杂特效单独成段，省略 groupId。跨时空或换造型须重新起幅。", strategy, g.maxFrames, g.maxImages)
 }
 
 func (g narrationGrouping) seconds(ms int64) int {
@@ -89,7 +88,7 @@ func narrationUnion(first, second []string) []string {
 
 func (g narrationGrouping) canJoin(left, right narration.Shot, assets map[string]narration.Asset) bool {
 	if left.EndMs != right.StartMs || len(left.Frames) >= g.maxFrames || len(right.Frames) > 1 ||
-		left.ReferenceAssetIDs != nil || right.ReferenceAssetIDs != nil || right.Continuity == "scene_tail" {
+		left.ReferenceAssetIDs != nil || right.ReferenceAssetIDs != nil || right.Continuity == "scene_tail" || right.Continuity == "reframe" || narrationBoundaryFrame(right, false).Link == "reset" {
 		return false
 	}
 	ids := narrationUnion(narration.VideoReferenceIDs(left), narration.VideoReferenceIDs(right))
@@ -161,9 +160,6 @@ func (g narrationGrouping) organize(shots []narration.Shot, assets []narration.A
 		left.AssetIDs = narrationUnion(left.AssetIDs, shot.AssetIDs)
 		left.EndMs = shot.EndMs
 		left.Action += "；" + shot.Action
-		if !g.tailWithReferences || len(narration.VideoReferenceIDs(*left)) == g.maxImages {
-			left.Continuity = "restart"
-		}
 	}
 	return out
 }

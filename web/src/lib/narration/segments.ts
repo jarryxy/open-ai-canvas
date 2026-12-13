@@ -65,8 +65,9 @@ export function insertNarrationFrame(shot: NarrationShot, index: number, cues: {
     const frame = frames[index];
     if (!frame || frame.endMs - frame.startMs < 1000) throw new Error("本镜至少需要 1 秒才能插入镜头");
     const cut = Math.floor((frame.startMs + frame.endMs) / 2);
-    const next = { ...frame, id: crypto.randomUUID(), startMs: cut, action: "", imagePrompt: "", movement: "" };
+    const next = { ...frame, startState: undefined, link: undefined, id: crypto.randomUUID(), startMs: cut, action: "", imagePrompt: "", movement: "" };
     frame.endMs = cut;
+    frame.endState = undefined;
     for (const item of [frame, next]) item.cueIds = cues.filter((cue) => cue.startMs < item.endMs && cue.endMs > item.startMs).map((cue) => cue.id);
     frames.splice(index + 1, 0, next);
     return summarizeNarrationFrames(shot, frames);
@@ -140,7 +141,7 @@ export function splitNarrationSegment(shots: NarrationShot[], index: number): Na
                     sceneIds: frame.sceneIds ?? shot.sceneIds,
                     videoPrompt: "",
                     referenceAssetIds: shot.referenceAssetIds && [...shot.referenceAssetIds],
-                    continuity: i === 0 ? shot.continuity : "restart",
+                    continuity: i === 0 ? shot.continuity : undefined,
                 },
                 [frame],
             ),

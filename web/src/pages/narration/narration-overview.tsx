@@ -145,7 +145,7 @@ export default function NarrationOverview({
                             onSettings={onSettings}
                             items={[
                                 { label: "单集时长", value: "跟随每集 SRT" },
-                                { label: "镜头衔接", value: settings.videoContinuity === "scene_tail" ? "同场景续接" : "独立生成" },
+                                { label: "镜头衔接", value: settings.videoContinuity === "smart" ? "智能衔接" : settings.videoContinuity === "scene_tail" ? "同场景续接" : "独立生成" },
                                 { label: "同时生成数", value: settings.concurrency },
                                 { label: "视频分辨率", value: settings.videoResolution || "模型默认" },
                             ]}

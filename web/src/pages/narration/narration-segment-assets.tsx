@@ -105,6 +105,7 @@ export function NarrationSegmentAssets({
         if (!asset.resourceId) return "暂无参考图";
         if (!prepared) return "待计算";
         if (prepared.config.narrationFirstFramePending) return "等待上一段尾帧";
+        if (prepared.config.narrationOperation === "text_to_video") return "仅使用文字描述";
         if (prepared.config.narrationOperation === "image_to_video") return "仅发送续接首帧";
         return "超出发送上限";
     }
@@ -251,7 +252,17 @@ export function NarrationSegmentAssets({
                         <img src={resourceFileUrl(frame.storageKey.replace(/^resource:/, ""))} alt="上一段尾帧" />
                     </button>
                 )}
-                <span>{prepared?.config.narrationFirstFramePending ? "等待上一同场景段视频生成" : frame ? "首帧：上一同场景段尾帧" : detail.shots[0]?.id === shot.id ? "开场段：无首帧，按提示词与参考图生成" : "本段独立生成，按提示词与参考图起幅"}</span>
+                <span>
+                    {prepared?.config.narrationFirstFramePending
+                        ? "等待上一同场景段视频生成"
+                        : frame
+                          ? prepared?.config.narrationContinuity === "reframe"
+                              ? "空间参考：前镜尾帧，按本段构图起拍"
+                              : "首帧：上一同场景段尾帧"
+                          : detail.shots[0]?.id === shot.id
+                            ? "开场段：无首帧，按提示词与参考图生成"
+                            : "本段独立生成，按提示词与参考图起幅"}
+                </span>
             </div>
             <details className="drama-reference-settings">
                 <summary>参考顺序与角色音色</summary>

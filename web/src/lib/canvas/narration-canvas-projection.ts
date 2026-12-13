@@ -10,7 +10,10 @@ import { CanvasNodeType, type CanvasNodeData, type CanvasConnection, type Canvas
 export type NarrationProjectionTarget = { kind: "asset" | "shot"; id: string };
 export function narrationSourceSignature(project: NarrationProject, data: NarrationDetail, target: NarrationProjectionTarget) {
     const item = target.kind === "asset" ? data.assets.find((a) => a.id === target.id) : data.shots.find((s) => s.id === target.id);
-    return JSON.stringify([item && { ...item, resourceId: undefined, sourceInMs: undefined }, project.style, project.aspectRatio, project.settings]);
+    const index = target.kind === "shot" ? data.shots.findIndex((s) => s.id === target.id) : -1;
+    const prev = data.shots[index - 1];
+    const boundary = prev && [prev.resourceId, prev.sourceInMs, prev.startMs, prev.endMs, prev.frames?.at(-1), prev.sceneIds];
+    return JSON.stringify([boundary, item && { ...item, resourceId: undefined, sourceInMs: undefined }, project.style, project.aspectRatio, project.settings]);
 }
 
 export function narrationPreparedMetadata(prepared: NarrationCanvasPreparation): CanvasNodeMetadata {
@@ -130,21 +133,21 @@ export function projectNarrationTarget(input: {
         const resource = reference.storageKey.replace(/^resource:/, "");
         const ratio = reference.width && reference.height ? `${reference.width}:${reference.height}` : "1:1";
         const [w, h] = dimensions(ratio, 180);
+        const title = `${reference.role === "first_frame" ? "续接首帧" : `参考图 ${i + 1}`} · ${reference.name || "上一镜头"}`;
         const image =
             find("reference", id) ||
-            add(
-                CanvasNodeType.Image,
-                `${reference.role === "first_frame" ? "续接首帧" : `参考图 ${i + 1}`} · ${reference.name || "上一镜头"}`,
-                frame.position.x + 400 + (i % 2) * 210,
-                frame.position.y + 64 + Math.floor(i / 2) * 220,
-                w,
-                h,
-                { ...media(resource), manualSize: true, narrationRef: ref("reference", id, resource) },
-                frame.id,
-            );
+            add(CanvasNodeType.Image, title, frame.position.x + 400 + (i % 2) * 210, frame.position.y + 64 + Math.floor(i / 2) * 220, w, h, { ...media(resource), manualSize: true, narrationRef: ref("reference", id, resource) }, frame.id);
         if (input.refreshReferences) {
             const at = nodes.findIndex((n) => n.id === image.id);
-            nodes[at] = recordReplacedMediaVersion(image, { ...image, metadata: { ...image.metadata, ...media(resource), narrationRef: ref("reference", id, resource) } }, "upload");
+            nodes[at] = recordReplacedMediaVersion(
+                image,
+                {
+                    ...image,
+                    ...(reference.id === "continuation" && (image.title?.startsWith("续接首帧 · ") || image.title?.startsWith("参考图 1 · ")) ? { title } : {}),
+                    metadata: { ...image.metadata, ...media(resource), narrationRef: ref("reference", id, resource) },
+                },
+                "upload",
+            );
         }
         if (!connections.some((c) => c.fromNodeId === image.id && c.toNodeId === video.id)) connections.push({ id: crypto.randomUUID(), fromNodeId: image.id, toNodeId: video.id });
         if (reference.role === "first_frame" && (input.refreshReferences || !video.metadata?.videoStartFrameNodeId)) {

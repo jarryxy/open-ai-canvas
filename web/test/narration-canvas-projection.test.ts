@@ -38,6 +38,15 @@ describe("narration canvas projection", () => {
         expect(refreshed.nodes.find((n) => n.id === refreshed.connections[0].fromNodeId)?.metadata?.storageKey).toBe("resource:r");
         expect(video.id).toBe(old.id);
     });
+    it("将续接首帧同步为空间参考时清除首帧绑定，保留资产次序", () => {
+        const input = { project, data, target: { kind: "shot" as const, id: "s" }, assets: new Map<string, string>(), nodes: [], connections: [] };
+        const ref = { id: "continuation", storageKey: "resource:tail", role: "first_frame" };
+        const first = projectNarrationTarget({ ...input, prepared: { ...prepared, references: [ref] } });
+        const next = projectNarrationTarget({ ...input, ...first, refreshReferences: true, prepared: { ...prepared, references: [{ ...ref, name: "前镜空间参考", role: "reference_image" }, ...prepared.references] } });
+        expect(next.nodes.find((n) => n.type === "video")?.metadata?.videoStartFrameNodeId).toBeUndefined();
+        expect(next.connections.map((c) => next.nodes.find((n) => n.id === c.fromNodeId)?.metadata?.storageKey)).toEqual(["resource:tail", "resource:r"]);
+        expect(next.nodes.find((n) => n.metadata?.storageKey === "resource:tail")?.title).toContain("空间参考");
+    });
     it("inherits canonical model and legal duration with silent audio", () => {
         const spec = narrationPreparedMetadata(prepared).generationSpec!;
         expect(spec.modelSelection).toEqual({ kind: "channel", channelId: "ch", modelKey: "m" });

@@ -124,7 +124,7 @@ func TestNarrationRewritePreviewAdoptionAndNextVideo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(preview.Frames) != 2 || preview.Frames[0].EndMs != 925 || !preview.AssetsStale || preview.Continuity != "restart" || preview.ResourceID != "adopted" || preview.SourceInMs != 118 {
+	if len(preview.Frames) != 2 || preview.Frames[0].EndMs != 925 || !preview.AssetsStale || preview.Continuity != "" || preview.ResourceID != "adopted" || preview.SourceInMs != 118 {
 		t.Fatalf("incorrect preview: %+v", preview)
 	}
 	current, err := s.NarrationEpisode("owner", id)

@@ -10,7 +10,7 @@ export type NarrationSettings = {
     storyboard?: NarrationStoryboard;
     worldNotes?: string;
     storyboardRules?: string;
-    videoContinuity?: "parallel" | "scene_tail";
+    videoContinuity?: "smart" | "parallel" | "scene_tail";
     videoResolution?: string;
     referenceLimit?: number;
     models: Partial<Record<NarrationModelKey, NarrationModelChoice>>;
@@ -54,14 +54,15 @@ export type NarrationAssetView = NarrationAsset & {
     error?: string;
 };
 type NarrationVisual = { id: string; startMs: number; endMs: number; cueIds: string[]; action: string; imagePrompt: string; assetIds: string[]; sceneIds?: string[]; shotSize?: string; camera?: string; transition?: string };
-export type NarrationFrame = NarrationVisual & { movement?: string };
+export type NarrationSpatialState = { cameraSide?: string; characters?: { name: string; position?: string; screenPosition?: string; facing?: string; gaze?: string; pose?: string; holding?: string }[] };
+export type NarrationFrame = NarrationVisual & { movement?: string; link?: "match" | "reframe" | "reset"; startState?: NarrationSpatialState; endState?: NarrationSpatialState };
 export type NarrationShot = NarrationVisual & {
     videoPrompt: string;
     promptStatus?: "missing" | "ready" | "review";
     promptSource?: "ai" | "manual" | "rewrite" | "imported";
     videoStatus?: "missing" | "ready" | "review" | "stale";
     previousPrompt?: string;
-    continuity?: "scene_tail" | "restart";
+    continuity?: "smart" | "scene_tail" | "reframe" | "restart";
     frames?: NarrationFrame[];
     referenceAssetIds?: string[];
     resourceId?: string;
@@ -85,6 +86,8 @@ export type NarrationTask = {
 export type NarrationFinal = { resourceId: string; renderHash: string; savedAt: string; source?: "timeline" | "storyboard"; durationMs?: number };
 export type NarrationFinalInput = { resourceId: string; renderHash: string; source: "timeline" | "storyboard"; durationMs: number; expectedStateHash: string };
 export type NarrationDetail = {
+    videoPredecessors?: Record<string, string>;
+    continuityPlan?: Record<string, { mode: "scene_tail" | "reframe" | "restart"; reason: string }>;
     mentionNames?: Record<string, Record<string, string>>;
     videoTakes?: Record<string, NarrationVideoTake[]>;
     assetOperation?: { queued: number; skipped: number; failed: string[] };

@@ -5,6 +5,7 @@ import { progressFillStyle } from "@/lib/progress-fill";
 import { ShotTextField } from "@/components/production/script-controls";
 import { narrationNeedsPolling, narrationEpisodeProgress } from "@/lib/narration/progress";
 import { narrationPendingWrites, narrationPlanGenerationBlocked } from "@/lib/narration/task-conflicts";
+import { submitNarrationVideos } from "@/lib/narration/video-batch";
 import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
 import { NarrationReviewActions } from "./narration-review-actions";
 import { NarrationSegmentShots } from "./narration-segment-shots";
@@ -537,6 +538,15 @@ function Episode({
     const [title, setTitle] = useState("");
     const [shotEdit, setShotEdit] = useState<api.NarrationShot | null>(null);
     const [originalEdit, setOriginalEdit] = useState<api.NarrationShot | null>(null);
+    const batchRef = useRef<AbortController | null>(null);
+    const [waiting, setWaiting] = useState(0);
+    useEffect(() => {
+        setWaiting(0);
+        return () => {
+            batchRef.current?.abort();
+            batchRef.current = null;
+        };
+    }, [id, tab, userId, project.revision]);
     const [prepareForId, setPrepareForId] = useState("");
     const copyDirty = !!shotEdit && JSON.stringify(shotEdit) !== JSON.stringify(originalEdit);
     useEffect(() => {
@@ -624,7 +634,7 @@ function Episode({
         const shot = kind === "video" ? data?.shots.find((item) => item.id === targetId) : undefined;
         if (kind === "video" && !shot) throw new Error("镜头已变化，请刷新后重试");
         const seconds = shot ? narrationGenerationSeconds(shot.endMs - shot.startMs, model.duration, project.settings.storyboard) : undefined;
-        await api.generateNarrationTask(id, {
+        return api.generateNarrationTask(id, {
             revision: revision!,
             kind,
             targetId,
@@ -867,6 +877,7 @@ function Episode({
                     canGenerate={!!modelIds.video}
                     videoModelControl={modelSelect("video")}
                     referenceLimit={project.settings.referenceLimit}
+                    workflowContinuity={project.settings.videoContinuity}
                     defaultVideoModel={modelIds.video}
                     promptModel={modelIds.promptText || modelIds.text}
                     storyboard={project.settings.storyboard}
@@ -893,23 +904,50 @@ function Episode({
                         )
                     }
                     onSettings={onSettings}
-                    onBatchGenerate={(shots, revision) =>
-                        run(
-                            async () => {
-                                const failed: string[] = [];
-                                for (const shot of shots) {
-                                    try {
-                                        await generate("video", shot.id, revision);
-                                    } catch (error) {
-                                        failed.push(shot.id + " · " + (error instanceof Error ? error.message : "提交失败"));
-                                    }
-                                }
-                                if (failed.length) throw new Error("已提交 " + (shots.length - failed.length) + " 个镜头。" + failed.join("\n"));
-                                void message.success("已提交 " + shots.length + " 个镜头");
+                    batchWaiting={waiting}
+                    onStopBatch={() => {
+                        batchRef.current?.abort();
+                        void message.info("已停止后续提交，已提交的任务继续生成");
+                    }}
+                    onBatchGenerate={async (shots, revision) => {
+                        if (batchRef.current) return;
+                        const control = new AbortController();
+                        batchRef.current = control;
+                        setWaiting(shots.length);
+                        const refresh = async () => {
+                            await new Promise((resolve) => setTimeout(resolve, 2500));
+                            control.signal.throwIfAborted();
+                            const fresh = await query.refetch({ throwOnError: true });
+                            if (!fresh.data) throw new Error("无法读取本集进度");
+                            return fresh.data;
+                        };
+                        void submitNarrationVideos(
+                            data,
+                            shots,
+                            control.signal,
+                            async (shot) => (await generate("video", shot.id, revision))?.id || "",
+                            refresh,
+                            (n) => {
+                                if (!control.signal.aborted) setWaiting(n);
                             },
-                            { throwOnError: true },
                         )
-                    }
+                            .then(({ submitted, failures }) => {
+                                if (control.signal.aborted) return;
+                                if (failures.length) void message.error(`已提交 ${submitted} 段，跳过 ${failures.length} 段。${failures.slice(0, 3).join("；")}`);
+                                else void message.success(`已提交 ${submitted} 段视频`);
+                            })
+                            .catch((err) => {
+                                if (!control.signal.aborted) void message.error(err instanceof Error ? err.message : "批量提交中断");
+                            })
+                            .finally(() => {
+                                if (batchRef.current === control) {
+                                    batchRef.current = null;
+                                    setWaiting(0);
+                                    void query.refetch();
+                                    void queryClient.invalidateQueries({ queryKey: ["narration", userId, "project", project.id] });
+                                }
+                            });
+                    }}
                     onGenerate={(shot, revision) => run(() => generate("video", shot.id, revision), { throwOnError: true })}
                     onUpload={(shot, file, revision) =>
                         run(

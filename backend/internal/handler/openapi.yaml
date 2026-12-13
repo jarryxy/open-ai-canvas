@@ -1330,7 +1330,20 @@ paths:
                     revision: { type: integer, format: int64 }
                     expectedStateHash: { type: string }
                     title: { type: string }
-                    shots: { type: array, items: { type: object } }
+                    shots:
+                      type: array
+                      items:
+                        type: object
+                        properties:
+                          continuity: { type: string, enum: ["", smart, scene_tail, reframe, restart], description: 省略或空值跟随作品 }
+                          frames:
+                            type: array
+                            items:
+                              type: object
+                              properties:
+                                link: { type: string, enum: ["", match, reframe, reset] }
+                                startState: { type: object, description: 起始摄影机轴线 cameraSide 与人物站位 characters }
+                                endState: { type: object, description: 结束摄影机轴线 cameraSide 与人物站位 characters }
                     assets: { type: array, items: { type: object } }
                     cut: { type: object }
                     voiceSamples: { type: object, additionalProperties: { type: string } }
@@ -1476,7 +1489,7 @@ paths:
                 model: { type: string }
                 config: { type: object, additionalProperties: true }
       responses:
-        "200": { description: "成功信封，data 包含 prompt、header、mode、config、choice、references；header 为系统附加设定，prompt 为 header 加正文。config 的 narrationMaxVideoSeconds、narrationPromptMaxChars、narrationModelMaxImages、narrationReferenceCapacity 为已读取的模型约束，narrationFirstFramePending 表示等待前段。预览允许空正文及待修正的引用，实际提交仍严格校验；续接可能抽取尾帧" }
+        "200": { description: "成功信封，data 包含 prompt、header、mode、config、choice、references；header 为系统附加设定，prompt 为 header 加正文。config 的 narrationMaxVideoSeconds、narrationPromptMaxChars、narrationModelMaxImages、narrationReferenceCapacity 为已读取的模型约束，narrationFirstFramePending 表示等待前段，narrationContinuity 和 narrationContinuityReason 表示实际策略及原因。reframe 将前段结束帧作为普通空间参考图。预览允许空正文及待修正的引用，实际提交仍严格校验；续接可能抽取尾帧" }
         "400": { description: 版本过期或生成规格无效 }
         "404": { description: 本集不存在或无权访问 }
   /narration/episodes/{episodeId}/video-restore:

@@ -17,7 +17,7 @@ func validateNarrationWorkflow(settings *model.NarrationSettings) error {
 		value   string
 		allowed []string
 	}{
-		{settings.VideoContinuity, []string{"", "parallel", "scene_tail"}},
+		{settings.VideoContinuity, []string{"", "parallel", "scene_tail", "smart"}},
 	} {
 		found := false
 		for _, v := range item.allowed {
@@ -63,15 +63,6 @@ func narrationPlanChanged(before, after NarrationState) bool {
 	return text(before) != text(after)
 }
 
-func narrationUsesContinuation(p *model.NarrationProject, state NarrationState, target string) bool {
-	for _, shot := range state.Shots {
-		if shot.ID == target {
-			return shot.Continuity == "scene_tail" || (shot.Continuity == "" && p.Settings.VideoContinuity == "scene_tail")
-		}
-	}
-	return false
-}
-
 // Scene identity comes from the confirmed scene asset, not similarity of prose.
 func narrationPreviousShot(state NarrationState, target string) *narration.Shot {
 	for i := range state.Shots {
@@ -83,7 +74,14 @@ func narrationPreviousShot(state NarrationState, target string) *narration.Shot 
 }
 
 func narrationPredecessorAt(state NarrationState, i int) *narration.Shot {
-	if i <= 0 || state.Shots[i].Continuity == "restart" || state.Shots[i-1].EndMs != state.Shots[i].StartMs {
+	if state.Shots[i].Continuity == "restart" {
+		return nil
+	}
+	return narrationAdjacentScene(state, i)
+}
+
+func narrationAdjacentScene(state NarrationState, i int) *narration.Shot {
+	if i <= 0 || state.Shots[i-1].EndMs != state.Shots[i].StartMs {
 		return nil
 	}
 	scene := func(s narration.Shot, last bool) string {
@@ -124,9 +122,7 @@ func narrationWorkflowPrompt(settings model.NarrationSettings, kind, prompt stri
 			prompt += "\n仅采用与拍摄正文和静音要求一致的视觉偏好：" + rules
 		}
 	}
-	if kind == "plan" && settings.VideoContinuity == "scene_tail" {
-		prompt += "\n同场景仅在前镜结束构图可直接作为本镜起幅时续接尾帧。换观察对象需要新构图时也用 \"continuity\":\"restart\" 重新起幅，保持人物和道具状态，不从上一构图移动过来。每个镜头在 sceneIds 明确引用唯一场景资产 ID。"
-	}
+
 	return prompt
 }
 
@@ -134,7 +130,7 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 	profile, err := s.dramaVideoProfile(DramaModelChoice{LogicalModelID: req.LogicalModelID, ChannelID: stringValue(config["channelId"]), ModelKey: req.Model})
 	if err != nil {
 		// Without a declared profile, normal task admission remains authoritative.
-		if !narrationUsesContinuation(p, state, req.TargetID) && p.Settings.VideoResolution == "" && p.Settings.ReferenceLimit == 0 {
+		if narrationContinuity(p, state, req.TargetID).previous == nil && p.Settings.VideoResolution == "" && p.Settings.ReferenceLimit == 0 {
 			return "", refs, nil
 		}
 		return "", nil, err
@@ -150,39 +146,51 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 	if len(refs) > 0 {
 		operation = "reference_to_video"
 	}
-	if narrationUsesContinuation(p, state, req.TargetID) {
-		if prev := narrationPreviousShot(state, req.TargetID); prev != nil {
-			if prev.ResourceID == "" {
-				if !req.Preview {
-					return "", nil, BadAuthRequest("请先采用上一同场景镜头的视频")
-				}
-				config["narrationFirstFramePending"] = true
-				return profile.tailFrameOperation(false), []any{}, nil
-			}
+	decision := narrationContinuity(p, state, req.TargetID).forModel(profile)
+	config["narrationContinuity"] = decision.Mode
+	config["narrationContinuityReason"] = decision.Reason
+	if prev := decision.previous; prev != nil {
+		role := "reference_image"
+		if decision.Mode == "reframe" {
+			operation = "reference_to_video"
+		} else {
 			if !profile.supportsTailFrame() {
 				return "", nil, BadAuthRequest("当前模型不支持同场景续接")
 			}
-			var frame string
-			// Checking a text candidate only needs the reference slot and role.
-			if !req.checkReferencesOnly {
-				frame, err = s.extractDramaTailFrame(user, prev.ResourceID, prev.SourceInMs+prev.EndMs-prev.StartMs)
-				if err != nil {
-					return "", nil, narrationTailFrameError(err)
-				}
-			}
 			operation = profile.tailFrameOperation(len(refs) > 0 && profile.video.maxImagesFor("reference_to_video") > 1)
-			role := "first_frame"
-			if operation == "reference_to_video" && profile.tailFrameMode() == protocol.DramaTailFrameReference {
-				role = "reference_image"
+			if operation != "reference_to_video" || profile.tailFrameMode() != protocol.DramaTailFrameReference {
+				role = "first_frame"
 			}
-			tail := map[string]any{"id": "continuation", "role": role, "storageKey": "resource:" + frame, "type": "image/png", "mimeType": "image/png"}
-			if operation == "reference_to_video" {
-				refs = append([]any{tail}, refs...)
-			} else {
-				refs = []any{tail}
-			}
-			config["narrationPredecessor"] = narrationTailDependency(prev)
 		}
+		if prev.ResourceID == "" {
+			if !req.Preview {
+				return "", nil, BadAuthRequest("请先采用上一同场景镜头的视频，或选择重新起幅仅用文字衔接")
+			}
+			config["narrationFirstFramePending"] = true
+			return operation, []any{}, nil
+		}
+		if operation != "reference_to_video" && len(refs) > 0 && decision.shot.ReferenceAssetIDs != nil {
+			return "", nil, BadAuthRequest("续接首帧无法同时使用手选参考图，请调整衔接或参考图")
+		}
+		var frame string
+		if !req.checkReferencesOnly {
+			frame, err = s.extractDramaTailFrame(user, prev.ResourceID, prev.SourceInMs+prev.EndMs-prev.StartMs)
+			if err != nil {
+				return "", nil, narrationTailFrameError(err)
+			}
+		}
+		tail := map[string]any{"id": "continuation", "role": role, "storageKey": "resource:" + frame, "type": "image/png", "mimeType": "image/png"}
+		if decision.Mode == "reframe" {
+			tail["name"] = "上一段尾帧（空间参考）"
+		}
+		if operation == "reference_to_video" {
+			refs = append([]any{tail}, refs...)
+		} else {
+			refs = []any{tail}
+		}
+		config["narrationPredecessor"] = narrationTailDependency(prev)
+	} else if operation == "reference_to_video" && !profile.supports(operation) && profile.supports("text_to_video") && decision.shot != nil && decision.shot.ReferenceAssetIDs == nil {
+		operation, refs = "text_to_video", nil
 	}
 	if !profile.supports(operation) {
 		return "", nil, BadAuthRequest("当前模型不支持所需视频生成方式")
@@ -195,6 +203,9 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 	}
 	config["narrationReferenceCapacity"] = capacity
 	if capacity > 0 && len(refs) > capacity {
+		if decision.previous != nil && decision.shot.ReferenceAssetIDs != nil {
+			return "", nil, BadAuthRequest("手选参考图与前镜图合计超过容量，请减少参考图或调整衔接")
+		}
 		// Select by priority, then restore the original order of the retained images.
 		for _, shot := range state.Shots {
 			if shot.ID != req.TargetID || shot.ReferenceAssetIDs != nil {

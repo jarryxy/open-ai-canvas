@@ -41,7 +41,7 @@ func TestNarrationShotContinuityReferences(t *testing.T) {
 		count int
 		tail  bool
 	}{
-		{"", 0, 3, true}, {"scene_tail", 2, 2, true}, {"restart", 0, 2, false},
+		{"", 0, 3, true}, {"scene_tail", 2, 2, true}, {"restart", 0, 2, false}, {"reframe", 0, 3, true}, {"reframe", 1, 1, true},
 	} {
 		state.Shots[1].Continuity = tc.mode
 		p.Settings.ReferenceLimit = tc.limit
@@ -53,13 +53,16 @@ func TestNarrationShotContinuityReferences(t *testing.T) {
 		if (calls > before) != tc.tail {
 			t.Fatalf("%s: unexpected tail extraction", tc.mode)
 		}
+		if tc.mode == "reframe" && got[0].(map[string]any)["role"] != "reference_image" {
+			t.Fatal("spatial reference pinned as first frame")
+		}
 		if tc.tail && got[0].(map[string]any)["id"] != "continuation" {
 			t.Fatal("tail must precede assets")
 		}
 	}
 	p.Settings.VideoContinuity = "parallel"
 	state.Shots[1].Continuity = "scene_tail"
-	if !narrationUsesContinuation(p, state, "b") {
+	if narrationContinuity(p, state, "b").Mode != "scene_tail" {
 		t.Fatal("explicit continuation ignored")
 	}
 	video := dramaVideoFixture()

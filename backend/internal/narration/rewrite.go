@@ -14,6 +14,7 @@ import (
 // The model supplies only visual decisions and relative times. Identity,
 // media, cue assignments and absolute time belong to the saved episode.
 type rewriteFrame struct {
+	Blocking
 	StartMs     *int64   `json:"startMs"`
 	EndMs       *int64   `json:"endMs"`
 	AssetIDs    []string `json:"assetIds"`
@@ -124,7 +125,7 @@ func RewriteShot(original Shot, assets []Asset, cues []Cue, mode, candidate stri
 		if !validScenes(f.SceneIDs, scenes) {
 			return Shot{}, fmt.Errorf("第 %d 镜场景归属不存在、重复或类型无效", i+1)
 		}
-		frame := Frame{StartMs: original.StartMs + *f.StartMs, EndMs: original.StartMs + cursor,
+		frame := Frame{Blocking: f.Blocking, StartMs: original.StartMs + *f.StartMs, EndMs: original.StartMs + cursor,
 			ShotSize: strings.TrimSpace(f.ShotSize), Camera: strings.TrimSpace(f.Camera), Transition: strings.TrimSpace(f.Transition),
 			ImagePrompt: strings.TrimSpace(f.ImagePrompt), Action: strings.TrimSpace(f.Action), Movement: strings.TrimSpace(f.Movement),
 			AssetIDs: f.AssetIDs, SceneIDs: f.SceneIDs, CueIDs: []string{}}

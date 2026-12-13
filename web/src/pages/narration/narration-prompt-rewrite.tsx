@@ -1,3 +1,4 @@
+import { spatialDescription, linkLabels } from "./narration-continuity";
 import { Button, Input } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { narrationFrames } from "@/lib/narration/segments";
@@ -51,7 +52,6 @@ function DirectionChanges({ detail, before, after }: { detail: NarrationDetail; 
                 <Difference label="段内切点" before={cuts(before)} after={cuts(after)} />
                 <Difference label="出镜资产" before={assets(before.assetIds)} after={assets(after.assetIds)} />
                 <Difference label="所属场景" before={assets(before.sceneIds || [])} after={assets(after.sceneIds || [])} />
-                {before.continuity !== after.continuity && <Difference label="起幅" before="跟随作品" after="重新起幅" />}
             </dl>
             <p className="text-muted-foreground">本段 {seconds(after.endMs - after.startMs)} 秒，原 SRT 和本段起止时间不变。时间从本段开头算起。</p>
             {after.referenceAssetIds && <p className="text-muted-foreground">保留手动设置的参考图。更改出镜资产后请核对参考图。</p>}
@@ -72,6 +72,9 @@ function DirectionChanges({ detail, before, after }: { detail: NarrationDetail; 
                             <Difference label="转场" before={prior?.transition} after={frame?.transition} />
                             <Difference label="出镜资产" before={prior && assets(prior.assetIds)} after={frame && assets(frame.assetIds)} />
                             <Difference label="所属场景" before={prior && assets(prior.sceneIds || [])} after={frame && assets(frame.sceneIds || [])} />
+                            <Difference label="空间衔接" before={prior?.link && linkLabels[prior.link]} after={frame?.link && linkLabels[frame.link]} />
+                            <Difference label="起始站位" before={spatialDescription(prior?.startState)} after={spatialDescription(frame?.startState)} />
+                            <Difference label="结束站位" before={spatialDescription(prior?.endState)} after={spatialDescription(frame?.endState)} />
                             <Difference label="画面" before={prior?.imagePrompt} after={frame?.imagePrompt} />
                             <Difference label="动作" before={prior?.action} after={frame?.action} />
                             <Difference label="运动" before={prior?.movement} after={frame?.movement} />
@@ -92,7 +95,11 @@ function rewriteBlockReason(detail: NarrationDetail, shot: NarrationShot, linked
     if (!prepared) return "请等待本段视频设置与参考素材准备完成。";
     if (!linked) {
         const design = (s: NarrationShot) =>
-            JSON.stringify([s.continuity, s.referenceAssetIds, narrationFrames(s).map((f) => [f.id, f.startMs, f.endMs, f.cueIds, f.sceneIds, f.assetIds, f.action, f.imagePrompt, f.shotSize, f.camera, f.transition, f.movement])]);
+            JSON.stringify([
+                s.continuity,
+                s.referenceAssetIds,
+                narrationFrames(s).map((f) => [f.id, f.startMs, f.endMs, f.cueIds, f.sceneIds, f.assetIds, f.action, f.imagePrompt, f.shotSize, f.camera, f.transition, f.movement, f.link, f.startState, f.endState]),
+            ]);
         if (design(shot) !== design(original)) return "仅修改提示词前，请先保存或撤销分镜草稿。";
     }
     if (!linked && !shot.videoPrompt.trim()) return "请先填写视频提示词。";

@@ -1,3 +1,4 @@
+import { spatialDescription, linkLabels } from "./narration-continuity";
 import { ShotSelectFields, ShotTextField } from "@/components/production/script-controls";
 import { useState } from "react";
 import { App, Button, Tooltip, Select } from "antd";
@@ -51,6 +52,9 @@ export function NarrationSegmentShots({
                                 .filter(Boolean)
                                 .join("、"),
                         ],
+                        ["空间衔接", frame.link ? linkLabels[frame.link] : ""],
+                        ["起始站位", spatialDescription(frame.startState)],
+                        ["结束站位", spatialDescription(frame.endState)],
                         ["画面", frame.imagePrompt],
                         ["动作", frame.action],
                         ["运动", frame.movement || ""],
@@ -156,6 +160,22 @@ export function NarrationSegmentShots({
                                             onChange={(assetIds) => patchFrame(frame, { assetIds })}
                                         />
                                     </label>
+                                    <label>
+                                        空间衔接
+                                        <Select
+                                            disabled={disabled}
+                                            allowClear
+                                            placeholder="根据构图判断"
+                                            value={frame.link}
+                                            options={Object.entries(linkLabels).map(([value, label]) => ({ value, label }))}
+                                            onChange={(link: NarrationFrame["link"]) => patchFrame(frame, { link })}
+                                        />
+                                    </label>
+                                    {(frame.startState || frame.endState) && (
+                                        <Button size="small" disabled={disabled} onClick={() => patchFrame(frame, { startState: undefined, endState: undefined })}>
+                                            清除本镜起止站位
+                                        </Button>
+                                    )}
                                     <ShotSelectFields
                                         shotSize={frame.shotSize}
                                         camera={frame.camera}

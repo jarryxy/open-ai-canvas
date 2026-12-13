@@ -4,7 +4,7 @@ import { narrationSummaryStage } from "@/lib/narration/progress";
 import { progressFillStyle } from "@/lib/progress-fill";
 import { ShotTextField } from "@/components/production/script-controls";
 import { narrationNeedsPolling, narrationEpisodeProgress } from "@/lib/narration/progress";
-import { narrationPendingWrites, narrationPlanGenerationBlocked } from "@/lib/narration/task-conflicts";
+import { narrationPendingWrites, narrationPlanGenerationBlocked, narrationPromptOnly } from "@/lib/narration/task-conflicts";
 import { submitNarrationVideos } from "@/lib/narration/video-batch";
 import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration/cue-editing";
 import { NarrationReviewActions } from "./narration-review-actions";
@@ -23,7 +23,6 @@ import { useUserStore } from "@/stores/use-user-store";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import { uploadResourceFile } from "@/services/api/resources";
 import * as api from "@/services/api/narration";
-import { narrationGenerationSeconds } from "@/lib/narration/model-duration";
 import { WorkspacePage } from "@/components/layout/workspace-page";
 import { WorkspaceErrorState, WorkspaceLoadingState, WorkspaceState } from "@/components/layout/workspace-state";
 import { StudioOpening } from "../projects/studio/studio-opening";
@@ -633,7 +632,6 @@ function Episode({
         if (!model || !choice) throw new Error("请先选择可用的生成模型");
         const shot = kind === "video" ? data?.shots.find((item) => item.id === targetId) : undefined;
         if (kind === "video" && !shot) throw new Error("镜头已变化，请刷新后重试");
-        const seconds = shot ? narrationGenerationSeconds(shot.endMs - shot.startMs, model.duration, project.settings.storyboard) : undefined;
         return api.generateNarrationTask(id, {
             revision: revision!,
             kind,
@@ -641,7 +639,7 @@ function Episode({
             logicalModelId: choice.logicalModelId,
             provider: choice.provider,
             model: choice.model,
-            config: { ...choice.config, size: project.aspectRatio, ...(seconds === undefined ? {} : { videoSeconds: String(seconds) }) },
+            config: { ...choice.config, size: project.aspectRatio },
             idempotencyKey: crypto.randomUUID(),
         });
     }
@@ -893,13 +891,15 @@ function Episode({
                     onOpenAssets={(assetId) => setTab("资产", assetId)}
                     onSave={(shot, revision, rewrite) =>
                         run(
-                            () =>
-                                rewrite
+                            async () => {
+                                const original = data.shots.find((s) => s.id === shot.id);
+                                const updated = await (rewrite
                                     ? api.updateNarrationEpisode(id, rewrite)
-                                    : save({
-                                          revision,
-                                          shots: applyNarrationShotEdit(data.shots, shot, data.cues),
-                                      }),
+                                    : original && narrationPromptOnly(original, shot)
+                                      ? save({ revision, expectedStateHash: data.stateHash, promptEdit: { targetId: shot.id, videoPrompt: shot.videoPrompt } })
+                                      : save({ revision, shots: applyNarrationShotEdit(data.shots, shot, data.cues) }));
+                                queryClient.setQueryData(["narration", userId, "episode", id], updated);
+                            },
                             { throwOnError: true },
                         )
                     }

@@ -26,7 +26,8 @@ import { narrationPromptState } from "@/lib/narration/prompt";
 import { useGlobalAgentStore } from "@/stores/use-global-agent-store";
 import type { NarrationCanvasEditor } from "@/services/narration-canvas";
 import { latestNarrationTask } from "@/lib/narration/progress";
-import { narrationPendingWrites, narrationShotGenerationBlocked } from "@/lib/narration/task-conflicts";
+import { narrationPendingWrites, narrationPromptOnly, narrationShotGenerationBlocked } from "@/lib/narration/task-conflicts";
+import { NarrationPromptBatchButton } from "./narration-prompt-batch";
 import "./narration-studio-view.css";
 import { useSearchParams } from "react-router";
 
@@ -136,11 +137,17 @@ export default function NarrationStudioView({
     const videoOption = narrationModelOptions(catalog.data).find((item) => item.capability === "video" && narrationChoiceKey(item.choice) === narrationChoiceKey(defaultVideoModel));
     const maxSeconds = videoOption?.duration?.max || Math.max(0, ...(videoOption?.duration?.values || []).map(Number).filter(Number.isFinite));
     function requestSeconds(shot: NarrationShot) {
-        if (!videoOption) return "";
+        const seconds = detail.videoRequestSeconds?.[shot.id];
+        if (seconds === undefined) return "";
+        return seconds > 0 ? `${seconds}s` : "超出当前档位";
+    }
+    function exceedsModelDuration(durationMs: number) {
+        if (!videoOption) return false;
         try {
-            return `${narrationGenerationSeconds(shot.endMs - shot.startMs, videoOption.duration, storyboard)}s`;
+            narrationGenerationSeconds(durationMs, videoOption.duration, storyboard);
+            return false;
         } catch {
-            return "超出当前档位";
+            return true;
         }
     }
     const [layout, setLayout] = useBoardLayout("narration-board-layout");
@@ -167,10 +174,12 @@ export default function NarrationStudioView({
         return () => onDirtyChange?.(false);
     }, [dirty, onDirtyChange]);
     useEffect(() => setIncludeExisting(false), [detail.episode.id]);
-    const stale = !!editor && (editor.revision !== detail.episode.revision || editor.hash !== detail.stateHash || !current || JSON.stringify(current) !== JSON.stringify(editor.original));
+    const promptOnly = !!editor && narrationPromptOnly(editor.original, editor.draft);
+    const stale = !!editor && (editor.revision !== detail.episode.revision || (!promptOnly && editor.hash !== detail.stateHash) || !current || JSON.stringify(current) !== JSON.stringify(editor.original));
     const operationBusy = busy || pending;
-    // 内容保存会递增整集版本；生成与查看不应继承此写入锁。
-    const locked = operationBusy || narrationPendingWrites(detail).length > 0;
+    const writes = narrationPendingWrites(detail);
+    const locked = operationBusy || writes.length > 0;
+    const promptLocked = operationBusy || stale || !!detail.needsReview || (dirty && !promptOnly && locked) || writes.some((task) => task.kind !== "video" || !task.targetId || task.targetId === current?.id);
     const shotIndex = editor ? detail.shots.findIndex((shot) => shot.id === editor.draft.id) : -1;
     const focusedIndex = focused ? detail.shots.indexOf(focused) : -1;
     const assetsById = useMemo(() => new Map(detail.assets.map((asset) => [asset.id, asset])), [detail.assets]);
@@ -296,6 +305,7 @@ export default function NarrationStudioView({
                 !narrationShotGenerationBlocked(detail, shot),
         )
         .map((row) => row.shot);
+    const batchPrompts = <NarrationPromptBatchButton studio detail={detail} model={promptModel} disabled={operationBusy || dirty || !!batchWaiting || writes.some((task) => task.kind !== "video" || !task.targetId)} />;
     const batchContinuity = (
         <NarrationContinuityBatch
             followsSmart={workflowContinuity === "smart"}
@@ -351,7 +361,7 @@ export default function NarrationStudioView({
 
     const nextSegment = detail.shots[shotIndex + 1];
     const crossesScenes = !!current && !!nextSegment && new Set([...narrationSceneIds(current, detail.assets), ...narrationSceneIds(nextSegment, detail.assets)]).size > 1;
-    const mergeTooLong = !!current && !!nextSegment && requestSeconds({ ...current, endMs: nextSegment.endMs }) === "超出当前档位";
+    const mergeTooLong = !!current && !!nextSegment && exceedsModelDuration(nextSegment.endMs - current.startMs);
     const mergedRefCount = current && nextSegment ? new Set([...narrationReferenceIds(current), ...narrationReferenceIds(nextSegment)]).size : 0;
     const referenceWarning = referenceLimit && mergedRefCount > referenceLimit ? `两段共关联 ${mergedRefCount} 个参考资产，作品设置上限为 ${referenceLimit}，请核对合并后的参考顺序。` : "";
     function promptPreview(shot: NarrationShot) {
@@ -422,6 +432,7 @@ export default function NarrationStudioView({
                         </Dropdown>
                         {review.selector}
                         {batchContinuity}
+                        {batchPrompts}
                         {onSettings && (
                             <button type="button" className="drama-sheet-tool" onClick={onSettings}>
                                 <Settings size={14} />
@@ -472,6 +483,7 @@ export default function NarrationStudioView({
                             <Input aria-label="搜索镜头" placeholder="段号、动作或场景" prefix={<Search size={14} />} value={search} onChange={(event) => setSearch(event.target.value)} allowClear />
                             {review.selector}
                             {batchContinuity}
+                            {batchPrompts}
                             <div role="group" aria-label="生成段状态筛选">
                                 {FILTERS.map(({ id, label }) => (
                                     <button type="button" className="drama-filter" key={id} aria-pressed={filter === id} onClick={() => setFilter(id)}>
@@ -735,6 +747,7 @@ export default function NarrationStudioView({
                                     canGenerate={canGenerate}
                                     running={!!current && shotState(detail, current).id === "busy"}
                                     editingDisabled={locked || stale}
+                                    promptDisabled={promptLocked}
                                     dirty={dirty}
                                     onShotChange={(draft) => setEditor({ ...editor, draft })}
                                     onOpenAssets={onOpenAssets}
@@ -945,7 +958,7 @@ export default function NarrationStudioView({
                             <Button
                                 type="primary"
                                 loading={pending}
-                                disabled={locked || stale || !dirty}
+                                disabled={(promptOnly ? promptLocked : locked || stale) || !dirty}
                                 onClick={() =>
                                     void perform(async () => {
                                         await onSave(editor.draft, editor.revision);

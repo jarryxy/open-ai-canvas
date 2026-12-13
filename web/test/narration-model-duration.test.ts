@@ -2,6 +2,11 @@ import { describe, expect, it } from "bun:test";
 import { narrationGenerationSeconds } from "../src/lib/narration/model-duration";
 
 describe("narration model duration", () => {
+    it("范围模型忽略残留枚举档位", () => {
+        const duration = { selection: "range", min: 4, max: 30, step: 1, values: [15, 30] };
+        expect(narrationGenerationSeconds(3400, duration)).toBe(4);
+        expect(narrationGenerationSeconds(7200, duration)).toBe(8);
+    });
     it("keeps a 2.7 second shot inside the next supported generation length", () => {
         expect(narrationGenerationSeconds(2700, { values: [10, 5] })).toBe(5);
     });

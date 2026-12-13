@@ -86,6 +86,7 @@ export type NarrationTask = {
 export type NarrationFinal = { resourceId: string; renderHash: string; savedAt: string; source?: "timeline" | "storyboard"; durationMs?: number };
 export type NarrationFinalInput = { resourceId: string; renderHash: string; source: "timeline" | "storyboard"; durationMs: number; expectedStateHash: string };
 export type NarrationDetail = {
+    videoRequestSeconds?: Record<string, number>;
     videoPredecessors?: Record<string, string>;
     continuityPlan?: Record<string, { mode: "scene_tail" | "reframe" | "restart"; reason: string }>;
     mentionNames?: Record<string, Record<string, string>>;
@@ -146,7 +147,10 @@ export type NarrationRewritePatch = { revision: number; expectedStateHash: strin
 export const previewNarrationRewrite = (id: string, input: NarrationRewritePatch, signal: AbortSignal) => http.post<NarrationShot>(`${episodePath(id)}/prompt-rewrite-preview`, input, { signal });
 export const updateNarrationEpisode = (
     id: string,
-    input: NarrationRewritePatch | { revision: number; expectedStateHash?: string; voiceSamples?: Record<string, string>; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> },
+    input:
+        | NarrationRewritePatch
+        | { revision: number; expectedStateHash: string; promptEdit: { targetId: string; videoPrompt: string } }
+        | { revision: number; expectedStateHash?: string; voiceSamples?: Record<string, string>; title?: string; shots?: NarrationShot[]; assets?: NarrationAsset[]; cut?: Record<string, unknown> },
 ) => http.patch<NarrationDetail>(episodePath(id), input);
 export type NarrationReviewAction = "confirm-prompt" | "confirm-video" | "restore-prompt";
 export const reviewNarrationShot = (id: string, input: { revision: number; expectedStateHash: string } & ({ targetId: string; action: NarrationReviewAction } | { action: "confirm-prompts" })) =>

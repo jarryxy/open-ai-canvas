@@ -44,17 +44,22 @@ type NarrationState struct {
 	Cut            map[string]any                  `json:"cut"`
 	NeedsReview    bool                            `json:"needsReview"`
 }
+type NarrationPromptEdit struct {
+	TargetID    string  `json:"targetId"`
+	VideoPrompt *string `json:"videoPrompt"`
+}
 type NarrationPatch struct {
-	Rewrite           *NarrationRewrite  `json:"rewrite,omitempty"`
-	VoiceSamples      map[string]string  `json:"voiceSamples,omitempty"`
-	AssetSource       string             `json:"-"`
-	VideoSource       string             `json:"-"`
-	Revision          int64              `json:"revision"`
-	ExpectedStateHash string             `json:"expectedStateHash"`
-	Title             *string            `json:"title"`
-	Assets            *[]narration.Asset `json:"assets"`
-	Shots             *[]narration.Shot  `json:"shots"`
-	Cut               *map[string]any    `json:"cut"`
+	PromptEdit        *NarrationPromptEdit `json:"promptEdit,omitempty"`
+	Rewrite           *NarrationRewrite    `json:"rewrite,omitempty"`
+	VoiceSamples      map[string]string    `json:"voiceSamples,omitempty"`
+	AssetSource       string               `json:"-"`
+	VideoSource       string               `json:"-"`
+	Revision          int64                `json:"revision"`
+	ExpectedStateHash string               `json:"expectedStateHash"`
+	Title             *string              `json:"title"`
+	Assets            *[]narration.Asset   `json:"assets"`
+	Shots             *[]narration.Shot    `json:"shots"`
+	Cut               *map[string]any      `json:"cut"`
 }
 type NarrationTaskView struct {
 	TargetIDs []string `json:"targetIds,omitempty"`
@@ -63,14 +68,15 @@ type NarrationTaskView struct {
 	Billing *TaskBillingSummary `json:"billing"`
 }
 type NarrationDetail struct {
-	MentionNames   map[string]map[string]string `json:"mentionNames,omitempty"`
-	AssetOperation *NarrationAssetBatchResult   `json:"assetOperation,omitempty"`
-	RenderHash     string                       `json:"renderHash"`
-	FinalStale     bool                         `json:"finalStale"`
-	Episode        *model.NarrationEpisode      `json:"episode"`
-	StateHash      string                       `json:"stateHash"`
-	Cues           []narration.Cue              `json:"cues"`
-	Warnings       []string                     `json:"warnings"`
+	VideoRequestSeconds map[string]int64             `json:"videoRequestSeconds,omitempty"`
+	MentionNames        map[string]map[string]string `json:"mentionNames,omitempty"`
+	AssetOperation      *NarrationAssetBatchResult   `json:"assetOperation,omitempty"`
+	RenderHash          string                       `json:"renderHash"`
+	FinalStale          bool                         `json:"finalStale"`
+	Episode             *model.NarrationEpisode      `json:"episode"`
+	StateHash           string                       `json:"stateHash"`
+	Cues                []narration.Cue              `json:"cues"`
+	Warnings            []string                     `json:"warnings"`
 	NarrationState
 	VideoPredecessors map[string]string            `json:"videoPredecessors,omitempty"`
 	ContinuityPlan    map[string]narrationDecision `json:"continuityPlan,omitempty"`
@@ -342,6 +348,16 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 	out.MentionNames = make(map[string]map[string]string, len(out.Shots))
 	out.ContinuityPlan = make(map[string]narrationDecision, len(out.Shots))
 	out.VideoPredecessors = map[string]string{}
+	video := project.Settings.Models["video"]
+	if len(out.Shots) > 0 && narrationChoicePresent(video) {
+		if selectSeconds, resolveErr := s.narrationDurationSelector(video.LogicalModelID, video.Config); resolveErr == nil {
+			out.VideoRequestSeconds = make(map[string]int64, len(out.Shots))
+			for _, shot := range out.Shots {
+				seconds, _ := selectSeconds.forShot(shot.EndMs-shot.StartMs, project.Settings.Storyboard)
+				out.VideoRequestSeconds[shot.ID] = seconds
+			}
+		}
+	}
 	var profile *dramaVideoProfile
 	if len(out.Shots) > 1 {
 		profile = s.narrationProjectProfile(project)
@@ -559,6 +575,24 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 	}
 	state := narrationState(e)
 	narrationUpgradeFinal(project, e, &state)
+	if edit := req.PromptEdit; edit != nil {
+		if req.ExpectedStateHash == "" || edit.TargetID == "" || edit.VideoPrompt == nil || req.Rewrite != nil || req.Title != nil || req.Assets != nil || req.Cut != nil || req.Shots != nil || req.VoiceSamples != nil {
+			return nil, BadAuthRequest("请单独提交目标段提示词与当前内容摘要")
+		}
+		if state.NeedsReview {
+			return nil, BadAuthRequest("请先确认本集分镜")
+		}
+		for i := range state.Shots {
+			if state.Shots[i].ID == edit.TargetID {
+				state.Shots[i].VideoPrompt = *edit.VideoPrompt
+				req.Shots = &state.Shots
+				break
+			}
+		}
+		if req.Shots == nil {
+			return nil, BadAuthRequest("目标段不存在")
+		}
+	}
 	if req.Rewrite != nil {
 		if err := req.validateRewrite(); err != nil {
 			return nil, err
@@ -680,7 +714,15 @@ func (s *Service) PatchNarrationEpisode(user, id string, req NarrationPatch) (*N
 	if len(e.StateJSON) > 2<<20 {
 		return nil, BadAuthRequest("本集编辑数据过大")
 	}
-	if err = s.repo.UpdateNarrationEpisode(e, req.Revision, newID(), previous, firstNonEmpty(req.AssetSource, "上传或编辑")); err != nil {
+	if req.PromptEdit != nil {
+		err = s.repo.SaveNarrationPrompt(e, previous, newID(), req.PromptEdit.TargetID)
+		if errors.Is(err, repository.ErrNarrationPromptBusy) {
+			return nil, NewAppError(409, "当前段仍有生成任务或本集有其他内容待写入，请刷新后重试")
+		}
+	} else {
+		err = s.repo.UpdateNarrationEpisode(e, req.Revision, newID(), previous, firstNonEmpty(req.AssetSource, "上传或编辑"))
+	}
+	if err != nil {
 		return nil, narrationError(err)
 	}
 	return s.NarrationEpisode(user, id)
@@ -1133,7 +1175,7 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 	if req.Kind == "plan" && !state.AssetsPrepared {
 		return nil, BadAuthRequest("请先提取并采用资产")
 	}
-	snapshot := repository.NarrationAdmissionSnapshot{BatchItemID: req.batchItemID, StateJSON: e.StateJSON, AssetJSON: assetSnapshot}
+	snapshot := repository.NarrationAdmissionSnapshot{BatchItemID: req.batchItemID, StateJSON: e.StateJSON, AssetJSON: assetSnapshot, PromptTargets: prepared.promptTargets}
 	if assetSnapshot != "" && state.Assets[0].ParentID != "" {
 		snapshot.EpisodeUpdatedAt = &e.UpdatedAt
 	}
@@ -1222,26 +1264,48 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 	return task, nil
 }
 
-func (s *Service) narrationSelectedVideoSeconds(logicalID string, config map[string]any, minimum int64) (int64, error) {
-	if logicalID == "" {
-		return s.narrationVideoSeconds(config, minimum)
+type narrationDurationSelector func(minimum int64) (int64, error)
+
+// 一次读取模型声明，整集卡片、单段预览和任务提交共用同一选档逻辑。
+func (s *Service) narrationDurationSelector(logicalID string, config map[string]any) (narrationDurationSelector, error) {
+	if logicalID != "" {
+		m, err := s.repo.LogicalModel(logicalID)
+		if err != nil {
+			return nil, err
+		}
+		revision, err := s.repo.LogicalModelRevision(m.ActiveRevisionID)
+		if err != nil {
+			return nil, err
+		}
+		var spec CapabilitySpec
+		if err = json.Unmarshal([]byte(revision.CapabilitySpecJSON), &spec); err != nil {
+			return nil, err
+		}
+		d, ok := spec.Options["videoSeconds"]
+		if !ok {
+			return nil, BadAuthRequest("视频模型未声明可用时长")
+		}
+		return func(minimum int64) (int64, error) { return logicalNarrationSeconds(d, minimum) }, nil
 	}
-	m, err := s.repo.LogicalModel(logicalID)
+	channel, modelKey := stringValue(config["channelId"]), stringValue(config["model"])
+	if channel == "" || modelKey == "" {
+		return nil, BadAuthRequest("请明确选择模型支持的视频生成时长")
+	}
+	row, err := s.repo.ChannelModelByKey(channel, modelKey)
 	if err != nil {
-		return 0, err
+		return nil, InvalidModelSelection("视频模型不存在")
 	}
-	revision, err := s.repo.LogicalModelRevision(m.ActiveRevisionID)
+	capability, err := normalizedChannelModelCapability(row, s.protocolRegistry())
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	var spec CapabilitySpec
-	if err = json.Unmarshal([]byte(revision.CapabilitySpecJSON), &spec); err != nil {
-		return 0, err
+	if capability == nil || capability.Video == nil {
+		return nil, InvalidModelSelection("模型未声明视频能力")
 	}
-	d, ok := spec.Options["videoSeconds"]
-	if !ok {
-		return 0, BadAuthRequest("视频模型未声明可用时长")
-	}
+	return func(minimum int64) (int64, error) { return channelNarrationSeconds(capability.Video.Duration, minimum) }, nil
+}
+
+func logicalNarrationSeconds(d OptionConstraint, minimum int64) (int64, error) {
 	selected := int64(0)
 	for _, value := range d.Values {
 		seconds, err := strconv.ParseFloat(fmt.Sprint(value), 64)
@@ -1268,23 +1332,7 @@ func (s *Service) narrationSelectedVideoSeconds(logicalID string, config map[str
 	return selected, nil
 }
 
-func (s *Service) narrationVideoSeconds(config map[string]any, minimum int64) (int64, error) {
-	channel, modelKey := stringValue(config["channelId"]), stringValue(config["model"])
-	if channel == "" || modelKey == "" {
-		return 0, BadAuthRequest("请明确选择模型支持的视频生成时长")
-	}
-	row, err := s.repo.ChannelModelByKey(channel, modelKey)
-	if err != nil {
-		return 0, InvalidModelSelection("视频模型不存在")
-	}
-	capability, err := normalizedChannelModelCapability(row, s.protocolRegistry())
-	if err != nil {
-		return 0, err
-	}
-	if capability == nil || capability.Video == nil {
-		return 0, InvalidModelSelection("模型未声明视频能力")
-	}
-	d := capability.Video.Duration
+func channelNarrationSeconds(d VideoDurationConfig, minimum int64) (int64, error) {
 	var selected int64
 	if d.Selection == "enum" {
 		for _, value := range d.Values {
@@ -1399,7 +1447,9 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 	narrationUpgradeFinal(project, e, &state)
 	cues, _, _ := narration.ParseSRT(e.SRT)
 	fillingPrompts := false
+	var writtenPrompts map[string]bool
 	if binding.Kind == "prompts" {
+		writtenPrompts = map[string]bool{}
 		state.Approved, state.MediaReleased, state.SampleApproved = false, false, false
 		if state.NeedsReview {
 			return nil, BadAuthRequest("请先确认本集分镜")
@@ -1483,6 +1533,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 				state.Shots[i].AssetsStale = true
 			}
 			old := state.Shots[i]
+			writtenPrompts[old.ID] = true
 			state.Shots[i].VideoPrompt = prompt
 			acceptNarrationBody(&state.Shots[i], old, "ai", basis)
 			bindNarrationMentions(&state.Shots[i], state.Assets)
@@ -1741,7 +1792,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 			}
 		}
 	}
-	if err = s.repo.ApplyNarrationTaskState(e, oldState, binding.TaskID, planSnapshotID, requireLatest, plannedCharacters); err != nil {
+	if err = s.repo.ApplyNarrationTaskState(e, oldState, binding.TaskID, planSnapshotID, requireLatest, plannedCharacters, writtenPrompts); err != nil {
 		return nil, narrationError(err)
 	}
 	return afterApply()

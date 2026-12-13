@@ -10,6 +10,7 @@ import (
 )
 
 var ErrNarrationRevision = errors.New("本集已修改，请刷新后重试")
+var ErrNarrationPromptBusy = errors.New("提示词与当前生成任务冲突")
 
 func (r *Repository) SetNarrationApplyError(id, message string) error {
 	return r.db.Model(&model.NarrationTask{}).Where("id = ? AND applied = ? AND COALESCE(apply_error, '') <> ?", id, false, message).UpdateColumn("apply_error", message).Error
@@ -111,6 +112,51 @@ func (r *Repository) UpdateNarrationEpisode(v *model.NarrationEpisode, expected 
 			return err
 		}
 		return saveNarrationEpisodeRevision(tx, v, &old, snapshotID)
+	})
+}
+
+// 与任务准入串行检查。其他段视频仍需按当前版本回写，正文的上一版由 PreviousPrompt 保留。
+func narrationPromptGate(tx *gorm.DB, v *model.NarrationEpisode, previous string, targets map[string]bool, applyingTask bool) (bool, error) {
+	gate := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND revision = ? AND state_json = ?", v.ID, v.UserID, v.Revision, previous).
+		UpdateColumn("updated_at", gorm.Expr("updated_at"))
+	if gate.Error != nil {
+		return false, gate.Error
+	}
+	if gate.RowsAffected != 1 {
+		return false, ErrNarrationRevision
+	}
+	var pending []model.NarrationTask
+	query := tx.Table("narration_tasks AS n").Select("n.kind, n.target_id").Joins("LEFT JOIN tasks t ON t.id = n.task_id").
+		Where("n.episode_id = ? AND n.revision = ? AND n.applied = ?", v.ID, v.Revision, false).
+		Where("n.task_id = '' OR t.status IN ? OR (t.status = 'succeeded' AND COALESCE(n.apply_error,'') = '' AND "+latestNarrationBinding+")", []string{"pending", "queued", "running"})
+	if applyingTask {
+		query = query.Where("n.kind = 'video'")
+	}
+	if err := query.Scan(&pending).Error; err != nil {
+		return false, err
+	}
+	for _, task := range pending {
+		if task.Kind != "video" || task.TargetID == "" || targets[task.TargetID] {
+			return false, ErrNarrationPromptBusy
+		}
+	}
+
+	return len(pending) > 0, nil
+}
+
+func (r *Repository) SaveNarrationPrompt(v *model.NarrationEpisode, previous, snapshotID, target string) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		active, err := narrationPromptGate(tx, v, previous, map[string]bool{target: true}, false)
+		if err != nil {
+			return err
+		}
+		if !active {
+			old := *v
+			old.StateJSON = previous
+			return saveNarrationEpisodeRevision(tx, v, &old, snapshotID)
+		}
+		return tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ?", v.ID, v.UserID).
+			Updates(map[string]any{"state_json": v.StateJSON, "released": v.Released, "updated_at": time.Now()}).Error
 	})
 }
 
@@ -317,12 +363,21 @@ func (r *Repository) BindNarrationTask(id, taskID string) error {
 
 const latestNarrationBinding = "n.id = (SELECT latest.id FROM narration_tasks latest WHERE latest.episode_id = n.episode_id AND latest.revision = n.revision AND latest.kind = n.kind AND latest.target_id = n.target_id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)"
 
-func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous, taskID, planSnapshotID string, requireLatest bool, plannedCharacters []string) error {
+func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous, taskID, planSnapshotID string, requireLatest bool, plannedCharacters []string, promptTargets map[string]bool) error {
 	nextRevision := v.Revision
-	if planSnapshotID != "" {
-		nextRevision++
-	}
 	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if promptTargets != nil {
+			active, err := narrationPromptGate(tx, v, previous, promptTargets, true)
+			if err != nil {
+				return err
+			}
+			if active {
+				planSnapshotID = ""
+			}
+		}
+		if planSnapshotID != "" {
+			nextRevision++
+		}
 		if err := syncNarrationAssets(tx, v.UserID, v.ProjectID, v.ID, &v.StateJSON, previous, "生成", taskID); err != nil {
 			return err
 		}

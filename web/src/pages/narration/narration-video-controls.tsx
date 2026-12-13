@@ -33,6 +33,7 @@ export function NarrationVideoControls({
     canGenerate,
     running,
     editingDisabled,
+    promptDisabled,
     dirty,
     onShotChange,
     onSave,
@@ -47,6 +48,7 @@ export function NarrationVideoControls({
     canGenerate: boolean;
     running: boolean;
     editingDisabled: boolean;
+    promptDisabled: boolean;
     dirty: boolean;
     onShotChange: (shot: NarrationShot) => void;
     onSave: (shot?: NarrationShot, rewrite?: NarrationRewritePatch) => Promise<void>;
@@ -87,7 +89,7 @@ export function NarrationVideoControls({
     const unmentioned = prepared?.references.filter((_, index) => !usage.used.has(index + 1)) || [];
     const omitted = [...new Set(matches.filter((item) => !item.slot).map((item) => item.name))];
     async function commit() {
-        if (saving || editingDisabled) throw new Error("当前无法保存，请稍后重试");
+        if (saving || promptDisabled) throw new Error("当前无法保存，请稍后重试");
         if (!dirty) return;
         if (overLimit || (prepared && usage.unknown.length)) {
             const error = new Error("请先修正提示词字数和引用编号");
@@ -353,10 +355,10 @@ export function NarrationVideoControls({
                     <CanvasResourceMentionTextarea
                         value={shot.videoPrompt}
                         references={references}
-                        readOnly={editingDisabled || pending || saving || promptState.busy}
+                        readOnly={promptDisabled || pending || saving || promptState.busy}
                         onContentSizeChange={setEditorHeight}
                         onKeyDown={(event) => {
-                            if (event.key === "Escape" && dirty && !editingDisabled) {
+                            if (event.key === "Escape" && dirty && !promptDisabled) {
                                 event.stopPropagation();
                                 const saved = detail.shots.find((item) => item.id === shot.id);
                                 if (saved) onShotChange({ ...shot, videoPrompt: saved.videoPrompt });

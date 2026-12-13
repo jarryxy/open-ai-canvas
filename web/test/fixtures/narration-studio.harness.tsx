@@ -205,8 +205,8 @@ test("真实分镜编辑可选择字幕、联动切点并保存，非法范围�
     await act(async () => root.render(<></>));
 });
 
-test("其他镜头运行时可生成、重写及精修当前段，内容写入仍锁定", async () => {
-    const running = { ...detail, tasks: [{ kind: "video", targetId: "other", revision: 1, applied: false, task: { status: "running" } }] } as NarrationDetail;
+test("其他镜头运行时可编辑当前段提示词，仍锁定结构操作与同段任务", async () => {
+    const running = { ...detail, videoRequestSeconds: { s: 5 }, tasks: [{ kind: "video", targetId: "other", revision: 1, applied: false, task: { status: "running" } }] } as NarrationDetail;
     const render = async (value: NarrationDetail) => {
         await act(async () =>
             root.render(
@@ -238,6 +238,8 @@ test("其他镜头运行时可生成、重写及精修当前段，内容写入�
         await flush();
     };
     await render(running);
+    expect(host.textContent).toContain("请求时长 5s");
+    expect(host.textContent).toContain("批量重写提示词");
     await click("办公室");
     const button = (label: string) => {
         const found = [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((node) => node.textContent?.includes(label));
@@ -248,7 +250,10 @@ test("其他镜头运行时可生成、重写及精修当前段，内容写入�
     expect(button("AI 重新撰写").disabled).toBe(false);
     expect(button("精修镜头").disabled).toBe(false);
     expect(button("上传镜头视频").disabled).toBe(true);
+    const input = () => dom.document.querySelector('.drama-sdx-editor [role="textbox"]')!;
+    expect(input().getAttribute("aria-readonly")).toBe("false");
     await render({ ...running, tasks: [{ ...running.tasks[0], targetId: "s" }] });
+    expect(input().getAttribute("aria-readonly")).toBe("true");
     expect(button("视频生成中").disabled).toBe(true);
     expect(button("AI 重新撰写").disabled).toBe(true);
     await act(async () => root.render(<></>));

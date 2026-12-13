@@ -78,6 +78,31 @@ test("批量写作默认不覆盖人工稿；重新打开后以明确目标提�
     }
 });
 
+test("片场批量重写仅提交勾选段，默认保护手改稿并传递修改要求", async () => {
+    const post = spyOn(http, "post").mockResolvedValue({ id: "rewrite" });
+    const ui = setup();
+    const ai = { ...manual, id: "ai", promptSource: "ai" as const };
+    try {
+        const running = { ...detail, shots: [empty, manual, ai, { ...ai, id: "filming" }], tasks: [{ kind: "video", targetId: "filming", revision: 3, applied: false, task: { status: "running" } }] } as NarrationDetail;
+        await ui.render(<NarrationPromptBatchModal studio detail={running} disabled={false} model={{ logicalModelId: "text" }} onClose={() => {}} />);
+        expect(document.body.textContent).toContain("已跳过 1 段");
+        expect(findButton("重写2段")?.disabled).toBe(false);
+        const rows = document.querySelectorAll<HTMLInputElement>('[aria-label="重写段落"] input');
+        expect(rows).toHaveLength(2);
+        await act(async () => rows[0].click());
+        const input = document.querySelector<HTMLTextAreaElement>('[aria-label="统一修改要求"]')!;
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(input, "减少运镜");
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await act(async () => findButton("重写1段")!.click());
+        expect(post.mock.calls[0][1]).toMatchObject({ kind: "prompts", targetIds: ["ai"], includeProtected: false, instruction: "减少运镜" });
+    } finally {
+        await ui.close();
+        post.mockRestore();
+    }
+});
+
 test("保留视频只走视频确认接口，保留待核对正文和上一版对比", async () => {
     const post = spyOn(http, "post").mockResolvedValue(detail);
     const ui = setup();

@@ -24,7 +24,7 @@ func (req NarrationPatch) validateRewrite() error {
 	if req.Rewrite == nil || req.ExpectedStateHash == "" {
 		return BadAuthRequest("缺少本段修改候选或当前内容摘要")
 	}
-	if req.Title != nil || req.Assets != nil || req.Cut != nil || req.Shots != nil || req.VoiceSamples != nil {
+	if req.PromptEdit != nil || req.Title != nil || req.Assets != nil || req.Cut != nil || req.Shots != nil || req.VoiceSamples != nil {
 		return BadAuthRequest("本段修改候选不能与其他编辑一起提交")
 	}
 	return nil

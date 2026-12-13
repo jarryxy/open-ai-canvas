@@ -70,6 +70,14 @@ func narrationStoryboardPrompt(value *model.NarrationStoryboard, kind string) st
 }
 
 func (s *Service) narrationRuleVideoSeconds(logicalID string, config map[string]any, targetMs int64, value *model.NarrationStoryboard) (int64, error) {
+	selectSeconds, err := s.narrationDurationSelector(logicalID, config)
+	if err != nil {
+		return 0, err
+	}
+	return selectSeconds.forShot(targetMs, value)
+}
+
+func (selectSeconds narrationDurationSelector) forShot(targetMs int64, value *model.NarrationStoryboard) (int64, error) {
 	if err := validateNarrationStoryboard(value); err != nil {
 		return 0, err
 	}
@@ -84,7 +92,7 @@ func (s *Service) narrationRuleVideoSeconds(logicalID string, config map[string]
 	if r.SegmentMode == "range" && minimum < int64(r.SegmentMinSeconds) {
 		minimum = int64(r.SegmentMinSeconds)
 	}
-	selected, err := s.narrationSelectedVideoSeconds(logicalID, config, minimum)
+	selected, err := selectSeconds(minimum)
 	if err != nil {
 		return 0, err
 	}

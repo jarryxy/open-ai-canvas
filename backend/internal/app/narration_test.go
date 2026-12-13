@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 	"yingce/backend/internal/model"
@@ -146,6 +147,98 @@ func TestNarrationTaskReceiptAndClaim(t *testing.T) {
 		t.Fatal("different request reused key")
 	}
 }
+func TestNarrationBatchRewriteDuringVideo(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	id := d.Episode.ID
+	narrationTestModels(t, s, d.Episode.ProjectID, 2)
+	shots := []narration.Shot{{ID: "one", EndMs: 1300, CueIDs: []string{"cue-1"}, Action: "开门", VideoPrompt: "开门"}, {ID: "two", StartMs: 1300, EndMs: 2700, CueIDs: []string{"cue-1"}, Action: "停步", VideoPrompt: "停步"}}
+	d, err := s.PatchNarrationEpisode("owner", id, NarrationPatch{Revision: 1, Shots: &shots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := d.Episode.Revision
+	var requests []CreateTaskRequest
+	narrationTestTaskAdmission(t, s, db, &requests, model.TaskStatusRunning)
+	if _, err = s.CreateNarrationTask("owner", id, NarrationGenerationRequest{Kind: "video", TargetID: "one", Revision: rev, IdempotencyKey: "video"}); err != nil {
+		t.Fatal(err)
+	}
+	req := NarrationGenerationRequest{Kind: "prompts", Revision: rev, ExpectedStateHash: d.StateHash, TargetIDs: []string{"one", "two"}, IncludeProtected: true, Instruction: "减少运镜", IdempotencyKey: "conflict"}
+	if _, err = s.CreateNarrationTask("owner", id, req); err == nil {
+		t.Fatal("admitted conflicting rewrite")
+	}
+	req.TargetIDs = []string{"two"}
+	req.IdempotencyKey = "rewrite"
+	task, err := s.CreateNarrationTask("owner", id, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 2 || !strings.Contains(requests[1].Prompt, "减少运镜") {
+		t.Fatal("incorrect billing or instruction")
+	}
+	if err = db.Model(task).Updates(map[string]any{"status": "succeeded", "result_json": narrationJSON(map[string]string{"text": `{"shots":[{"id":"two","videoPrompt":"站定"}]}`})}).Error; err != nil {
+		t.Fatal(err)
+	}
+	d, err = s.ApplyNarrationTask("owner", id, task.ID, rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Episode.Revision != rev || d.Shots[0].VideoPrompt != "开门" || d.Shots[1].VideoPrompt != "站定" {
+		t.Fatalf("unexpected result: %+v", d.Shots)
+	}
+}
+
+func TestNarrationPromptEditDuringVideo(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	id := d.Episode.ID
+	shots := []narration.Shot{
+		{ID: "one", EndMs: 1300, CueIDs: []string{"cue-1"}, Action: "开门", VideoPrompt: "开门"},
+		{ID: "two", StartMs: 1300, EndMs: 2700, CueIDs: []string{"cue-1"}, Action: "停步", VideoPrompt: "停步"},
+	}
+	d, err := s.PatchNarrationEpisode("owner", id, NarrationPatch{Revision: 1, Shots: &shots})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rev := d.Episode.Revision
+	task := model.Task{ID: "run", UserID: "owner", Type: "canvas_video", Status: model.TaskStatusRunning, ResultJSON: `{"videos":[{"storageKey":"resource:movie"}]}`}
+	if err = db.Create(&task).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = s.repo.SaveNarrationTask(&model.NarrationTask{ID: "link", EpisodeID: id, Revision: rev, TargetID: "one", Kind: "video", TaskID: task.ID, RequestKey: "task"}); err != nil {
+		t.Fatal(err)
+	}
+	body := "停步回头"
+	req := NarrationPatch{Revision: rev, ExpectedStateHash: d.StateHash, PromptEdit: &NarrationPromptEdit{TargetID: "one", VideoPrompt: &body}}
+	if _, err = s.PatchNarrationEpisode("owner", id, req); err == nil {
+		t.Fatal("edited running target")
+	}
+	req.PromptEdit.TargetID = "two"
+	d, err = s.PatchNarrationEpisode("owner", id, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Episode.Revision != rev || d.Shots[1].PreviousPrompt != "停步" || d.Shots[1].PromptSource != "manual" {
+		t.Fatalf("edit lost prior prompt or invalidated video: %+v", d.Shots)
+	}
+	if _, err = s.PatchNarrationEpisode("owner", id, req); err == nil {
+		t.Fatal("accepted stale state")
+	}
+	if err = db.Create(&model.Resource{ID: "movie", UserID: "owner", Kind: "video", Status: model.ResourceStatusReady, DurationMs: 5000}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Model(&task).Update("status", model.TaskStatusSucceeded).Error; err != nil {
+		t.Fatal(err)
+	}
+	d, err = s.ApplyNarrationTask("owner", id, task.ID, rev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d.Shots[0].ResourceID != "movie" || d.Shots[1].VideoPrompt != body {
+		t.Fatalf("lost video or edit: %+v", d.Shots)
+	}
+}
+
 func TestNarrationParallelResultAndStaleSource(t *testing.T) {
 	s, db := narrationTestService(t)
 	d := narrationTestEpisode(t, s)

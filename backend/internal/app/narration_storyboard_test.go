@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"yingce/backend/internal/model"
@@ -109,6 +110,34 @@ func TestNarrationCameraCutOnlyUsesBoundaryLabels(t *testing.T) {
 		}
 		if got := narrationBoundaryLink(narrationBoundaryFrame(shots[i-1], true), narrationBoundaryFrame(shots[i], false), nil); got != want {
 			t.Errorf("shot %d: got %q, want %q", i, got, want)
+		}
+	}
+}
+
+func TestNarrationCardSecondsMatchPreparation(t *testing.T) {
+	s, db := narrationTestService(t)
+	d := narrationTestEpisode(t, s)
+	narrationTestModels(t, s, d.Episode.ProjectID, 1)
+	video := dramaVideoFixture()
+	video.Duration = VideoDurationConfig{Selection: "range", Min: 4, Max: 30, Step: 1, Default: 15}
+	if err := db.Model(&model.ChannelModel{}).Where("id = ?", "narration-video").Update("capability_config_json", narrationJSON(ModelCapabilityConfig{Version: 1, Video: &video})).Error; err != nil {
+		t.Fatal(err)
+	}
+	state := NarrationState{Shots: []narration.Shot{{ID: "a", EndMs: 3400, VideoPrompt: "开门"}, {ID: "b", StartMs: 3400, EndMs: 10600, VideoPrompt: "进屋"}}}
+	if err := db.Model(d.Episode).Update("state_json", narrationJSON(state)).Error; err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.NarrationEpisode("owner", d.Episode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]int64{"a": 4, "b": 8} {
+		preview, err := s.PrepareNarrationStudio("owner", d.Episode.ID, NarrationGenerationRequest{Kind: "video", Revision: d.Episode.Revision, ExpectedStateHash: d.StateHash, TargetID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.VideoRequestSeconds[id] != want || preview.Config["videoSeconds"] != fmt.Sprint(want) {
+			t.Fatalf("card %v / preview %v", d.VideoRequestSeconds, preview.Config)
 		}
 	}
 }

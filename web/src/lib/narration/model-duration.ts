@@ -11,7 +11,7 @@ export function narrationGenerationSeconds(targetMs: number, declaration?: Durat
         if ((rules.segmentMode === "fixed" && value !== rules.segmentSeconds) || (rules.segmentMode === "range" && value > rules.segmentMaxSeconds)) throw new Error("所选生成时长内没有能覆盖镜头的模型档位");
         return value;
     };
-    if (declaration?.values?.length) {
+    if (declaration?.selection !== "range" && declaration?.values?.length) {
         const available = declaration.values
             .map(Number)
             .filter((value) => Number.isFinite(value) && value >= target)

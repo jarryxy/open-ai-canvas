@@ -6,6 +6,10 @@ export function narrationPendingWrites(detail: NarrationDetail) {
     return latestNarrationTasks(detail).filter((binding) => (!binding.applied && ["pending", "queued", "running"].includes(binding.task?.status || "")) || narrationAwaitingWriteback(binding));
 }
 
+export function narrationPromptOnly(original: NarrationShot, draft: NarrationShot) {
+    return original.videoPrompt !== draft.videoPrompt && JSON.stringify({ ...original, videoPrompt: draft.videoPrompt }) === JSON.stringify(draft);
+}
+
 export function narrationShotGenerationBlocked(detail: NarrationDetail, shot: NarrationShot): boolean {
     const assets = new Set([...narrationAutoReferenceIds(shot), ...(shot.referenceAssetIds || [])]);
     return narrationPendingWrites(detail).some((binding) => {

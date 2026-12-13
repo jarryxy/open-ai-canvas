@@ -123,9 +123,10 @@ func (r *Repository) ReleaseNarrationProjectLease(id, owner string) error {
 }
 
 type NarrationAdmissionSnapshot struct {
-	BatchItemID string
-	StateJSON   string
-	AssetJSON   string
+	PromptTargets map[string]bool
+	BatchItemID   string
+	StateJSON     string
+	AssetJSON     string
 	// A look also uses its parent reference. A concurrent update to that episode
 	// snapshot must invalidate the prepared image prompt before it is admitted.
 	EpisodeUpdatedAt *time.Time
@@ -196,11 +197,17 @@ func (r *Repository) ClaimNarrationTaskForProject(v *model.NarrationTask, user, 
 			}
 		}
 		if v.Kind == "video" || v.Kind == "prompts" {
-			// A writing result advances the whole episode revision. Two concurrent
-			// writing requests cannot both be adopted even for distinct segments.
-			q := tx.Table("narration_tasks AS n").Joins("LEFT JOIN tasks t ON t.id = n.task_id").Where("n.episode_id = ? AND n.revision = ? AND n.kind = ? AND n.applied = ? AND (n.task_id = ? OR t.status IN ? OR (t.status = ? AND COALESCE(n.apply_error,'') = ''))", v.EpisodeID, v.Revision, v.Kind, false, "", []string{"queued", "running"}, "succeeded")
+			q := tx.Table("narration_tasks AS n").Joins("LEFT JOIN tasks t ON t.id = n.task_id").Where("n.episode_id = ? AND n.revision = ? AND n.applied = ? AND (n.task_id = ? OR t.status IN ? OR (t.status = ? AND COALESCE(n.apply_error,'') = ''))", v.EpisodeID, v.Revision, false, "", []string{"queued", "running"}, "succeeded")
 			if v.Kind == "video" {
-				q = q.Where("n.target_id = ?", v.TargetID)
+				q = q.Where("(n.kind = 'video' AND n.target_id = ?) OR (n.kind = 'prompts' AND n.target_id IN ?)", v.TargetID, []string{"", v.TargetID})
+			} else {
+				targets := []string{v.TargetID}
+				if len(expected) > 0 {
+					for id := range expected[0].PromptTargets {
+						targets = append(targets, id)
+					}
+				}
+				q = q.Where("n.kind = 'prompts' OR (n.kind = 'video' AND n.target_id IN ?)", targets)
 			}
 			var count int64
 			if err := q.Count(&count).Error; err != nil {

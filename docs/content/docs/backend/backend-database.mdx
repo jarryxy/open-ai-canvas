@@ -49,7 +49,7 @@ description: 影策后端核心持久化表与状态边界
 | `narration_projects` | 用户归属、作品名称、画风、画幅、设置版本、运行状态、模型与并发设置 JSON、独立精修画布关联和调度租约 |
 | `narration_episodes` | 所属作品及用户、集名称、排序 `sort_order`、当前 SRT 原文与文件名、时长、版本、制作状态 JSON |
 | `narration_revisions` | 更新前的 SRT 和制作状态快照，按集与版本唯一 |
-| `narration_tasks` | 关联公共任务、所属集、输入版本、生成种类、目标素材或镜头及结果应用状态；`apply_error` 保存回写失败原因，成功回写时清空 |
+| `narration_tasks` | 关联公共任务、所属集、输入版本、生成种类、目标素材或镜头及结果应用状态；`apply_error` 保存回写失败原因，成功回写时清空。关联的 `tasks.input_json` 在任务完成和存储迁移时按生成种类保留内部回写快照，包括提示词目标范围与正文摘要、分镜规则、资产版本或视频续接依赖。公共任务接口不返回这些内部字段。 |
 | `narration_asset_batches` | 作品参考图批次、模式、并发、设置快照、状态和完成时间，按作品与请求标识唯一 |
 | `narration_jobs` | 手动重试作业和批次明细。`batch_id` 关联批次，`asset_version`、`asset_name`、`parent_id` 保存目标快照与依赖，`cancel_requested` 记录撤回意图 |
 

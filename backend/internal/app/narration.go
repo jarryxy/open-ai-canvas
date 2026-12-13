@@ -1288,6 +1288,41 @@ func (s *Service) narrationVideoSeconds(config map[string]any, minimum int64) (i
 	return selected, nil
 }
 
+// 旧任务完成时曾丢弃目标快照。只能从原请求恢复空稿范围，不能用模型返回的 ID 授权写入。
+func recoverNarrationPromptTargets(prompt string, project *model.NarrationProject, state NarrationState, cues []narration.Cue) (map[string]bool, error) {
+	const marker = "\n目标段："
+	failure := BadAuthRequest("无法核对原任务的目标段或分镜内容，请重新选择未撰写的片场")
+	_, raw, ok := strings.Cut(prompt, marker)
+	if !ok || strings.Contains(raw, marker) {
+		return nil, failure
+	}
+	var shots []struct {
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(strings.NewReader(raw)).Decode(&shots) != nil || len(shots) == 0 {
+		return nil, failure
+	}
+	targets := make(map[string]bool, len(shots))
+	for _, shot := range shots {
+		if shot.ID == "" || targets[shot.ID] {
+			return nil, failure
+		}
+		targets[shot.ID] = true
+	}
+	for _, shot := range state.Shots {
+		if targets[shot.ID] && (strings.TrimSpace(shot.VideoPrompt) != "" || shot.ResourceID != "") {
+			return nil, failure
+		}
+	}
+	// 比对系统生成的整段上下文，包括字幕、资产、段内切镜和相邻接戏信息。
+	scope := narrationWritingContext{targets: state.Shots, missing: targets}
+	expected := scope.videoWritingPrompt(project, state, cues, NarrationGenerationRequest{})
+	if !strings.Contains(prompt, expected+"\n") && !strings.HasSuffix(prompt, expected) {
+		return nil, failure
+	}
+	return targets, nil
+}
+
 func (s *Service) ApplyNarrationTask(user, id, taskID string, revision int64) (*NarrationDetail, error) {
 	return s.applyNarrationTask(user, id, taskID, revision, false)
 }
@@ -1359,6 +1394,9 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 			} `json:"shots"`
 		}
 		expectedCount := len(state.Shots)
+		if expectedCount == 0 {
+			return nil, BadAuthRequest("本集没有可回写的片场")
+		}
 		var snapshot struct {
 			Targets  map[string]bool   `json:"narrationPromptTargets"`
 			Selected bool              `json:"narrationSelectedPrompts"`
@@ -1375,13 +1413,22 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 			if raw.InputJSON != "" && json.Unmarshal([]byte(raw.InputJSON), &snapshot) != nil {
 				return nil, BadAuthRequest("无法核对提示词任务范围")
 			}
+			if binding.TargetID == "" && snapshot.Targets == nil && snapshot.Bases == nil && raw.InputJSON != "" {
+				snapshot.Targets, err = recoverNarrationPromptTargets(raw.Prompt, project, state, cues)
+				if err != nil {
+					return nil, err
+				}
+			}
 			if snapshot.Targets != nil {
 				fillingPrompts = !snapshot.Selected
 				expectedCount = len(snapshot.Targets)
 			}
 		}
-		if json.Unmarshal([]byte(text), &rewritten) != nil || len(rewritten.Shots) != expectedCount || len(state.Shots) == 0 {
-			return nil, BadAuthRequest("视频提示词结果不完整")
+		if json.Unmarshal([]byte(text), &rewritten) != nil || rewritten.Shots == nil {
+			return nil, BadAuthRequest("视频提示词结果格式错误，请检查 JSON 中的 shots 数组")
+		}
+		if len(rewritten.Shots) != expectedCount {
+			return nil, BadAuthRequest(fmt.Sprintf("视频提示词数量不匹配，预期 %d 段，实际返回 %d 段", expectedCount, len(rewritten.Shots)))
 		}
 		prompts := map[string]string{}
 		for _, shot := range rewritten.Shots {

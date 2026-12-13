@@ -351,6 +351,10 @@ func taskForOutput(task model.Task) *model.Task {
 }
 
 func publicTaskInputJSON(raw string) string {
+	return compactTaskInputJSON(raw, false)
+}
+
+func compactTaskInputJSON(raw string, keepApplySnapshot bool) string {
 	if strings.TrimSpace(raw) == "" {
 		return ""
 	}
@@ -370,6 +374,32 @@ func publicTaskInputJSON(raw string) string {
 	}
 	if workbench := publicWorkbenchInput(input); workbench != nil {
 		public["workbench"] = workbench
+	}
+	// 任务先完成再回写。内部快照需要跨过完成和迁移，不能进入任务 API。
+	if metadata, ok := input["metadata"].(map[string]any); keepApplySnapshot && ok && metadata["source"] == "narration" {
+		var keys []string
+		switch metadata["kind"] {
+		case "prompts":
+			keys = []string{"narrationPromptTargets", "narrationPromptBases", "narrationSelectedPrompts", "narrationIncludeProtected"}
+		case "image":
+			keys = []string{"narrationAssetVersion"}
+		case "video":
+			keys = []string{"narrationAssetVersions", "narrationVideoSourceHash", "narrationPredecessor"}
+		case "plan":
+			keys = []string{"narrationStoryboard", "narrationReferenceLimit"}
+			if video, ok := input["narrationVideoChoice"].(map[string]any); ok {
+				config, _ := video["config"].(map[string]any)
+				public["narrationVideoChoice"] = model.NarrationModelChoice{
+					LogicalModelID: stringValue(video["logicalModelId"]), Model: stringValue(video["model"]),
+					Config: map[string]any{"channelId": stringValue(config["channelId"])},
+				}
+			}
+		}
+		for _, key := range keys {
+			if value, ok := input[key]; ok {
+				public[key] = value
+			}
+		}
 	}
 	data, _ := json.Marshal(public)
 	return string(data)

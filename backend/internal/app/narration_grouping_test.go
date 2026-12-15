@@ -43,7 +43,10 @@ func TestNarrationPlanGroupingRespectsTaskStrategy(t *testing.T) {
  {"id":"a","action":"抬手","movement":"右手抬到肩高后停住","endState":{"cameraSide":"门外","characters":[{"name":"小雨","holding":"右手持钥匙"}]},"startMs":0,"endMs":900,"assetIds":["room","actor"],"sceneIds":["room"],"cueIds":["cue-1"],"groupId":"x"},
  {"id":"b","action":"碰到门","startMs":900,"endMs":1800,"assetIds":["actor","room"],"cueIds":["cue-1"],"groupId":"x","continuity":"restart","link":"reframe","startState":{"cameraSide":"门外"}},
  {"id":"c","action":"门打开","startMs":1800,"endMs":2700,"assetIds":["room","actor"],"cueIds":["cue-1"],"groupId":"x"}]}`
-			if err = db.Model(&model.Task{}).Where("id = ?", task.ID).Update("result_json", narrationJSON(map[string]string{"text": plan})).Error; err != nil {
+			if err = db.Model(&model.Task{}).Where("id = ?", task.ID).Updates(map[string]any{
+				"input_json":  compactTaskInputJSON(narrationJSON(requests[0].Input), true),
+				"result_json": narrationJSON(map[string]string{"text": plan}),
+			}).Error; err != nil {
 				t.Fatal(err)
 			}
 			rules.GenerationStrategy = "independent"

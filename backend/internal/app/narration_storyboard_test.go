@@ -10,34 +10,34 @@ import (
 
 func TestNarrationStoryboardDurationAndPrompt(t *testing.T) {
 	s, _ := narrationTestService(t)
-	config := map[string]any{"channelId": "test", "model": "video-test", "videoSeconds": 3}
+	choice := model.NarrationModelChoice{Model: "video-test", Config: map[string]any{"channelId": "test"}}
 	rules := narrationStoryboard(nil)
 	if rules.CameraMotion != 2 || rules.Transition != "cut" {
 		t.Fatalf("unexpected default camera: %+v", rules)
 	}
-	seconds, err := s.narrationRuleVideoSeconds("", config, 2700, &rules)
+	seconds, err := s.narrationRuleVideoSeconds(choice, 2700, &rules)
 	if err != nil || seconds != 5 {
 		t.Fatalf("auto: %d %v", seconds, err)
 	}
 	rules.SegmentMode = "fixed"
 	rules.SegmentSeconds = 10
-	seconds, err = s.narrationRuleVideoSeconds("", config, 2700, &rules)
+	seconds, err = s.narrationRuleVideoSeconds(choice, 2700, &rules)
 	if err != nil || seconds != 10 {
 		t.Fatalf("fixed: %d %v", seconds, err)
 	}
 	rules.SegmentSeconds = 6
-	if _, err = s.narrationRuleVideoSeconds("", config, 2700, &rules); err == nil {
+	if _, err = s.narrationRuleVideoSeconds(choice, 2700, &rules); err == nil {
 		t.Fatal("unsupported fixed duration accepted")
 	}
 	rules.SegmentMode = "range"
 	rules.SegmentMinSeconds = 6
 	rules.SegmentMaxSeconds = 9
-	if _, err = s.narrationRuleVideoSeconds("", config, 2700, &rules); err == nil {
+	if _, err = s.narrationRuleVideoSeconds(choice, 2700, &rules); err == nil {
 		t.Fatal("unsupported range accepted")
 	}
 	rules.SegmentMinSeconds = 4
 	rules.SegmentMaxSeconds = 5
-	if _, err = s.narrationRuleVideoSeconds("", config, 5100, &rules); err == nil {
+	if _, err = s.narrationRuleVideoSeconds(choice, 5100, &rules); err == nil {
 		t.Fatal("long shot accepted")
 	}
 	rules.Pacing = "rapid"

@@ -352,7 +352,7 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 	out.VideoPredecessors = map[string]string{}
 	video := project.Settings.Models["video"]
 	if len(out.Shots) > 0 && narrationChoicePresent(video) {
-		if selectSeconds, resolveErr := s.narrationDurationSelector(video.LogicalModelID, video.Config); resolveErr == nil {
+		if selectSeconds, resolveErr := s.narrationDurationSelector(video); resolveErr == nil {
 			out.VideoRequestSeconds = make(map[string]int64, len(out.Shots))
 			for _, shot := range out.Shots {
 				seconds, _ := selectSeconds.forShot(shot.EndMs-shot.StartMs, project.Settings.Storyboard)
@@ -938,7 +938,8 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			}
 			prompt = narrationVideoHeader(p, shot)
 			{
-				seconds, durationErr := s.narrationRuleVideoSeconds(req.LogicalModelID, config, shot.EndMs-shot.StartMs, p.Settings.Storyboard)
+				video := model.NarrationModelChoice{LogicalModelID: req.LogicalModelID, Model: req.Model, Config: config}
+				seconds, durationErr := s.narrationRuleVideoSeconds(video, shot.EndMs-shot.StartMs, p.Settings.Storyboard)
 				if durationErr != nil {
 					return nil, durationErr
 				}
@@ -1275,8 +1276,8 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 type narrationDurationSelector func(minimum int64) (int64, error)
 
 // 一次读取模型声明，整集卡片、单段预览和任务提交共用同一选档逻辑。
-func (s *Service) narrationDurationSelector(logicalID string, config map[string]any) (narrationDurationSelector, error) {
-	if logicalID != "" {
+func (s *Service) narrationDurationSelector(choice model.NarrationModelChoice) (narrationDurationSelector, error) {
+	if logicalID := choice.LogicalModelID; logicalID != "" {
 		m, err := s.repo.LogicalModel(logicalID)
 		if err != nil {
 			return nil, err
@@ -1295,9 +1296,9 @@ func (s *Service) narrationDurationSelector(logicalID string, config map[string]
 		}
 		return func(minimum int64) (int64, error) { return logicalNarrationSeconds(d, minimum) }, nil
 	}
-	channel, modelKey := stringValue(config["channelId"]), stringValue(config["model"])
+	channel, modelKey := stringValue(choice.Config["channelId"]), choice.Model
 	if channel == "" || modelKey == "" {
-		return nil, BadAuthRequest("请明确选择模型支持的视频生成时长")
+		return nil, InvalidModelSelection("缺少视频模型或渠道信息，请重新选择视频模型")
 	}
 	row, err := s.repo.ChannelModelByKey(channel, modelKey)
 	if err != nil {
@@ -1663,6 +1664,13 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 					grouping := narrationGroupingFor(narrationStoryboard(snapshot.Rules), profile, snapshot.ReferenceLimit)
 					plan.Shots = grouping.organize(plan.Shots, plan.Assets, groups)
 				}
+				var selectSeconds narrationDurationSelector
+				if narrationChoicePresent(snapshot.Video) {
+					selectSeconds, err = s.narrationDurationSelector(snapshot.Video)
+					if err != nil {
+						return nil, err
+					}
+				}
 				for _, shot := range plan.Shots {
 					maxSeconds := 60
 					if snapshot.Rules.SegmentMode == "fixed" {
@@ -1674,8 +1682,8 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 					if shot.EndMs-shot.StartMs > int64(maxSeconds)*1000 {
 						return nil, BadAuthRequest("分镜超过生成时长规则，请重新拆分")
 					}
-					if narrationChoicePresent(snapshot.Video) {
-						if _, err := s.narrationRuleVideoSeconds(snapshot.Video.LogicalModelID, snapshot.Video.Config, shot.EndMs-shot.StartMs, snapshot.Rules); err != nil {
+					if selectSeconds != nil {
+						if _, err := selectSeconds.forShot(shot.EndMs-shot.StartMs, snapshot.Rules); err != nil {
 							return nil, err
 						}
 					}

@@ -69,8 +69,8 @@ func narrationStoryboardPrompt(value *model.NarrationStoryboard, kind string) st
 	return direction + "\n生成时长：" + duration + "。每个 shots 条目是一个画面镜头。相邻镜头可按本次组合规则形成一次视频请求，不能按模型档位改变字幕时间。"
 }
 
-func (s *Service) narrationRuleVideoSeconds(logicalID string, config map[string]any, targetMs int64, value *model.NarrationStoryboard) (int64, error) {
-	selectSeconds, err := s.narrationDurationSelector(logicalID, config)
+func (s *Service) narrationRuleVideoSeconds(choice model.NarrationModelChoice, targetMs int64, value *model.NarrationStoryboard) (int64, error) {
+	selectSeconds, err := s.narrationDurationSelector(choice)
 	if err != nil {
 		return 0, err
 	}

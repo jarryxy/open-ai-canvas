@@ -307,7 +307,7 @@ func (s *Service) validateNarrationSettings(user string, settings *model.Narrati
 	}
 	models := DramaModels{}
 	if choice := settings.Models["video"]; narrationChoicePresent(choice) && settings.Storyboard != nil {
-		if _, err := s.narrationRuleVideoSeconds(choice.LogicalModelID, choice.Config, 1, settings.Storyboard); err != nil {
+		if _, err := s.narrationRuleVideoSeconds(choice, 1, settings.Storyboard); err != nil {
 			return err
 		}
 	}

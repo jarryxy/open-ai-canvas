@@ -129,6 +129,22 @@ type NarrationRevision struct {
 	CreatedAt time.Time
 }
 
+// NarrationPromptExport keeps the exact text and target selection outside the paid task queue.
+type NarrationPromptExport struct {
+	ID           string     `json:"id" gorm:"primaryKey;size:36"`
+	UserID       string     `json:"-" gorm:"size:36;not null"`
+	ProjectID    string     `json:"-" gorm:"size:36;not null;index"`
+	EpisodeID    string     `json:"episodeId" gorm:"size:36;not null;index:idx_narration_exports,priority:1"`
+	Kind         string     `json:"kind" gorm:"size:16;not null;index:idx_narration_exports,priority:2"`
+	Revision     int64      `json:"revision"`
+	Prompt       string     `json:"prompt,omitempty" gorm:"type:text;not null"`
+	SnapshotJSON string     `json:"-" gorm:"type:text;not null"`
+	InputHash    string     `json:"-" gorm:"size:64;not null"`
+	ResultHash   string     `json:"-" gorm:"size:64"`
+	CreatedAt    time.Time  `json:"createdAt" gorm:"index:idx_narration_exports,priority:3"`
+	AppliedAt    *time.Time `json:"appliedAt,omitempty"`
+}
+
 type NarrationTask struct {
 	ID          string    `json:"id" gorm:"primaryKey;size:36"`
 	EpisodeID   string    `json:"episodeId" gorm:"index;size:36;uniqueIndex:idx_narration_request,priority:1"`

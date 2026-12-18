@@ -110,6 +110,16 @@
     display: grid;
     gap: 6px;
 }
+.narration-exchange-item {
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-3);
+    background: var(--user-surface-muted);
+    border: 1px solid var(--border);
+    border-radius: var(--control-radius);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
 .narration-srt-field {
     display: grid;
     gap: 6px;

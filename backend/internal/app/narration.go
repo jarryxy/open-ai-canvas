@@ -1220,29 +1220,7 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 		}
 		input["narrationAssetVersions"] = versions
 	}
-	if req.Kind == "plan" {
-		input["narrationStoryboard"] = narrationStoryboard(p.Settings.Storyboard)
-		input["narrationVideoChoice"] = p.Settings.Models["video"]
-		input["narrationReferenceLimit"] = p.Settings.ReferenceLimit
-	}
-	if prepared.promptTargets != nil && !req.FillMissing {
-		input["narrationSelectedPrompts"] = true
-	}
-	if req.Kind == "prompts" {
-		input["narrationIncludeProtected"] = req.IncludeProtected
-		bases := map[string]string{}
-		cues, _, _ := narration.ParseSRT(e.SRT)
-		for i, s := range state.Shots {
-			if req.TargetID != "" && s.ID != req.TargetID || prepared.promptTargets != nil && !prepared.promptTargets[s.ID] {
-				continue
-			}
-			bases[s.ID] = narrationDigest(narrationPromptBasis(state, i, cues), s.VideoPrompt, s.PromptSource)
-		}
-		input["narrationPromptBases"] = bases
-	}
-	if prepared.promptTargets != nil {
-		input["narrationPromptTargets"] = prepared.promptTargets
-	}
+	buildNarrationTextSnapshot(p, e, state, req, prepared.promptTargets).attach(input, req.IncludeProtected)
 	if options, ok := config["textOptions"]; ok {
 		input["textOptions"] = options
 		delete(config, "textOptions")
@@ -1455,248 +1433,30 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 	}
 	narrationUpgradeFinal(project, e, &state)
 	cues, _, _ := narration.ParseSRT(e.SRT)
-	fillingPrompts := false
-	var writtenPrompts map[string]bool
-	if binding.Kind == "prompts" {
-		writtenPrompts = map[string]bool{}
-		state.Approved, state.MediaReleased, state.SampleApproved = false, false, false
-		if state.NeedsReview {
-			return nil, BadAuthRequest("请先确认本集分镜")
-		}
-		text := strings.TrimSpace(stringValue(result["text"]))
-		text = strings.TrimPrefix(strings.TrimPrefix(text, "```json"), "```")
-		text = strings.TrimSuffix(strings.TrimSpace(text), "```")
-		var rewritten struct {
-			Shots []struct {
-				ID          string `json:"id"`
-				VideoPrompt string `json:"videoPrompt"`
-			} `json:"shots"`
-		}
-		expectedCount := len(state.Shots)
-		if expectedCount == 0 {
-			return nil, BadAuthRequest("本集没有可回写的片场")
-		}
-		var snapshot struct {
-			Targets  map[string]bool   `json:"narrationPromptTargets"`
-			Selected bool              `json:"narrationSelectedPrompts"`
-			Bases    map[string]string `json:"narrationPromptBases"`
-		}
-		if binding.TargetID != "" {
-			expectedCount = 1
-		}
-		{
+	change := repository.NarrationResult{TaskID: taskID, RequireLatest: requireLatest}
+	if narrationExportKind(binding.Kind) {
+		var snapshot narrationTextSnapshot
+		if binding.Kind != "assets" {
 			raw, readErr := s.repo.TaskForUser(user, taskID)
 			if readErr != nil {
 				return nil, readErr
 			}
 			if raw.InputJSON != "" && json.Unmarshal([]byte(raw.InputJSON), &snapshot) != nil {
-				return nil, BadAuthRequest("无法核对提示词任务范围")
+				return nil, BadAuthRequest("无法核对任务范围")
 			}
-			if binding.TargetID == "" && snapshot.Targets == nil && snapshot.Bases == nil && raw.InputJSON != "" {
+			if binding.Kind == "prompts" && binding.TargetID == "" && snapshot.Targets == nil && snapshot.Bases == nil && raw.InputJSON != "" {
 				snapshot.Targets, err = s.recoverNarrationPromptTargets(raw.Prompt, project, state, cues)
 				if err != nil {
 					return nil, err
 				}
 			}
-			if snapshot.Targets != nil {
-				fillingPrompts = !snapshot.Selected
-				expectedCount = len(snapshot.Targets)
-			}
 		}
-		if json.Unmarshal([]byte(text), &rewritten) != nil || rewritten.Shots == nil {
-			return nil, BadAuthRequest("视频提示词结果格式错误，请检查 JSON 中的 shots 数组")
-		}
-		if len(rewritten.Shots) != expectedCount {
-			return nil, BadAuthRequest(fmt.Sprintf("视频提示词数量不匹配，预期 %d 段，实际返回 %d 段", expectedCount, len(rewritten.Shots)))
-		}
-		prompts := map[string]string{}
-		for _, shot := range rewritten.Shots {
-			if binding.TargetID != "" && shot.ID != binding.TargetID {
-				return nil, BadAuthRequest("提示词结果不是当前目标段")
-			}
-			if _, exists := prompts[shot.ID]; exists || strings.TrimSpace(shot.VideoPrompt) == "" {
-				return nil, BadAuthRequest("视频提示词为空或镜头重复")
-			}
-			prompts[shot.ID] = strings.TrimSpace(shot.VideoPrompt)
-		}
-		for i := range state.Shots {
-			if snapshot.Targets != nil && !snapshot.Targets[state.Shots[i].ID] {
-				continue
-			}
-			if binding.TargetID != "" && state.Shots[i].ID != binding.TargetID {
-				continue
-			}
-			prompt, exists := prompts[state.Shots[i].ID]
-			if !exists {
-				return nil, BadAuthRequest("视频提示词镜头不匹配")
-			}
-			delete(prompts, state.Shots[i].ID)
-			basis := narrationPromptBasis(state, i, cues)
-			if snapshot.Bases != nil && snapshot.Bases[state.Shots[i].ID] != narrationDigest(basis, state.Shots[i].VideoPrompt, state.Shots[i].PromptSource) {
-				return nil, BadAuthRequest("分镜或正文已变化，旧任务结果未覆盖新稿")
-			}
-			if fillingPrompts && (state.Shots[i].ResourceID != "" || strings.TrimSpace(state.Shots[i].VideoPrompt) != "") {
-				continue
-			}
-			if state.Shots[i].ResourceID != "" && state.Shots[i].VideoPrompt != prompt {
-				state.Shots[i].AssetsStale = true
-			}
-			old := state.Shots[i]
-			writtenPrompts[old.ID] = true
-			state.Shots[i].VideoPrompt = prompt
-			acceptNarrationBody(&state.Shots[i], old, "ai", basis)
-			bindNarrationMentions(&state.Shots[i], state.Assets)
-			state.Shots[i].PromptReferenceHash = narrationLogicalReferences(state.Shots[i], state.Assets)
-		}
-		if len(prompts) != 0 {
-			return nil, BadAuthRequest("视频提示词镜头不匹配")
-		}
-		state.SampleApproved = false
-	} else if binding.Kind == "plan" || binding.Kind == "assets" {
-		state.Approved, state.MediaReleased, state.SampleApproved = false, false, false
 		text := strings.TrimSpace(stringValue(result["text"]))
-		text = strings.TrimPrefix(text, "```json")
-		text = strings.TrimPrefix(text, "```")
+		text = strings.TrimPrefix(strings.TrimPrefix(text, "```json"), "```")
 		text = strings.TrimSuffix(strings.TrimSpace(text), "```")
-		var generated narrationPlanResult
-		if json.Unmarshal([]byte(text), &generated) != nil {
-			return nil, BadAuthRequest("分镜结果不是有效 JSON，请重试")
+		if err = s.prepareNarrationTextResult(user, project, e, state, binding.Kind, binding.TargetID, text, snapshot, &change); err != nil {
+			return nil, err
 		}
-		plan := NarrationState{Assets: generated.Assets}
-		groups := map[string]string{}
-		movements := map[string]string{}
-		blocking := map[string]narration.Blocking{}
-		for _, item := range generated.Shots {
-			if binding.Kind == "plan" && len(item.Frames) > 1 {
-				return nil, BadAuthRequest("请逐镜列出分镜，用 groupId 标记组合，不要嵌套多个镜头")
-			}
-			movements[item.ID] = item.Movement
-			blocking[item.ID] = item.Blocking
-			// Only the editor owns segment overrides. The director describes the cut on the frame.
-			item.Continuity = ""
-			plan.Shots = append(plan.Shots, item.Shot)
-			if group := strings.TrimSpace(item.GroupID); group != "" {
-				groups[item.ID] = group
-			}
-		}
-		if binding.Kind == "plan" && len(plan.Shots) == 0 {
-			return nil, BadAuthRequest("分镜结果为空")
-		}
-		for i := range plan.Assets {
-			plan.Assets[i].ResourceID = ""
-		}
-		for i := range plan.Shots {
-			plan.Shots[i] = narration.WithoutReview(plan.Shots[i])
-			plan.Shots[i].ResourceID = ""
-			plan.Shots[i].VideoPrompt = ""
-			for j := range plan.Shots[i].Frames {
-				plan.Shots[i].Frames[j].Movement = ""
-			}
-		}
-		if binding.Kind == "assets" {
-			plan.Assets, err = s.mergeNarrationExtractedAssets(user, e.ProjectID, state.Assets, plan.Assets)
-			if err != nil {
-				return nil, err
-			}
-			plan.Shots = state.Shots
-		} else {
-			known := map[string]narration.Asset{}
-			for _, a := range state.Assets {
-				known[a.ID] = a
-			}
-			extracted := []narration.Asset{}
-			for _, a := range plan.Assets {
-				if _, ok := known[a.ID]; ok {
-					continue
-				}
-				if a.ParentID == "" && known[a.ID].ID == "" {
-					return nil, BadAuthRequest("分镜不能新增角色本体、场景或道具，请先提取资产")
-				}
-				if a.ParentID != "" && (known[a.ParentID].ID == "" || known[a.ParentID].ParentID != "") {
-					return nil, BadAuthRequest("分镜造型必须属于本集已有角色")
-				}
-				extracted = append(extracted, a)
-			}
-			var remap map[string]string
-			plan.Assets, remap, err = s.resolveNarrationExtractedAssets(user, e.ProjectID, state.Assets, extracted)
-			if err != nil {
-				return nil, err
-			}
-			if err := narration.ResolveShotLooks(plan.Assets, plan.Shots, remap); err != nil {
-				return nil, BadAuthRequest(err.Error())
-			}
-			cues, _, parseErr := narration.ParseSRT(e.SRT)
-			if parseErr != nil {
-				return nil, BadAuthRequest(parseErr.Error())
-			}
-			plan.Shots, err = narration.AlignPlan(cues, plan.Assets, plan.Shots)
-			if err != nil {
-				return nil, BadAuthRequest(err.Error())
-			}
-			for i, shot := range plan.Shots {
-				if motion := movements[shot.ID]; motion != "" || blocking[shot.ID] != (narration.Blocking{}) {
-					if len(shot.Frames) == 0 {
-						plan.Shots[i].Frames = []narration.Frame{narration.FrameFromShot(shot)}
-					}
-					plan.Shots[i].Frames[0].Movement = motion
-					plan.Shots[i].Frames[0].Blocking = blocking[shot.ID]
-				}
-			}
-			raw, readErr := s.repo.TaskForUser(user, taskID)
-			if readErr != nil {
-				return nil, readErr
-			}
-			var snapshot struct {
-				Rules          *model.NarrationStoryboard `json:"narrationStoryboard"`
-				Video          model.NarrationModelChoice `json:"narrationVideoChoice"`
-				ReferenceLimit int                        `json:"narrationReferenceLimit"`
-			}
-			if err := json.Unmarshal([]byte(raw.InputJSON), &snapshot); err == nil && snapshot.Rules != nil {
-				if err := validateNarrationStoryboard(snapshot.Rules); err != nil {
-					return nil, err
-				}
-				if len(groups) > 0 && narrationChoicePresent(snapshot.Video) {
-					v := snapshot.Video
-					profile, profileErr := s.dramaVideoProfile(DramaModelChoice{LogicalModelID: v.LogicalModelID, ChannelID: stringValue(v.Config["channelId"]), ModelKey: v.Model})
-					if profileErr != nil {
-						return nil, profileErr
-					}
-					grouping := narrationGroupingFor(narrationStoryboard(snapshot.Rules), profile, snapshot.ReferenceLimit)
-					plan.Shots = grouping.organize(plan.Shots, plan.Assets, groups)
-				}
-				var selectSeconds narrationDurationSelector
-				if narrationChoicePresent(snapshot.Video) {
-					selectSeconds, err = s.narrationDurationSelector(snapshot.Video)
-					if err != nil {
-						return nil, err
-					}
-				}
-				for _, shot := range plan.Shots {
-					maxSeconds := 60
-					if snapshot.Rules.SegmentMode == "fixed" {
-						maxSeconds = snapshot.Rules.SegmentSeconds
-					}
-					if snapshot.Rules.SegmentMode == "range" {
-						maxSeconds = snapshot.Rules.SegmentMaxSeconds
-					}
-					if shot.EndMs-shot.StartMs > int64(maxSeconds)*1000 {
-						return nil, BadAuthRequest("分镜超过生成时长规则，请重新拆分")
-					}
-					if selectSeconds != nil {
-						if _, err := selectSeconds.forShot(shot.EndMs-shot.StartMs, snapshot.Rules); err != nil {
-							return nil, err
-						}
-					}
-				}
-			}
-
-		}
-		cues, _, _ := narration.ParseSRT(e.SRT)
-		if err = narration.ValidatePlan(cues, plan.Assets, plan.Shots); err != nil {
-			return nil, BadAuthRequest(err.Error())
-		}
-		state.Assets, state.Shots, state.NeedsReview = plan.Assets, plan.Shots, false
-		state.AssetsPrepared = true
 	} else {
 		resourceID := dramaTaskResource(task)
 		if resourceID == "" {
@@ -1773,42 +1533,11 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 		if !found {
 			return nil, BadAuthRequest("任务目标已不存在")
 		}
-	}
-	if err = s.validateNarrationResources(user, state); err != nil {
-		return nil, err
-	}
-	normalizeNarrationShots(&state, cues)
-	refreshNarrationReviews(&state, cues)
-	if binding.Kind == "prompts" {
-		s.bindNarrationEditedReferences(user, project, e, narrationState(e), &state)
-	}
-	oldState := e.StateJSON
-	if err = s.recordNarrationVideoTakes(user, narrationState(e), &state, "generated", taskID); err != nil {
-		return nil, err
-	}
-	// Filling empty, unfilmed segments does not replace an adopted take.
-	if !fillingPrompts {
-		if err = s.invalidateNarrationContinuations(user, narrationState(e), &state); err != nil {
+		if err = s.finishNarrationResult(user, project, e, state, binding.Kind, cues, false, &change); err != nil {
 			return nil, err
 		}
-		refreshNarrationReviews(&state, cues)
 	}
-	e.StateJSON = narrationJSON(state)
-	planSnapshotID := ""
-	if binding.Kind == "plan" || binding.Kind == "prompts" || binding.Kind == "assets" {
-		planSnapshotID = newID()
-	}
-	var plannedCharacters []string
-	// Automatic production may finish writing prompts before a concurrent
-	// portrait returns. Both text steps preserve the character definition.
-	if binding.Kind == "plan" || binding.Kind == "prompts" {
-		for _, asset := range state.Assets {
-			if asset.Kind == "character" {
-				plannedCharacters = append(plannedCharacters, asset.ID)
-			}
-		}
-	}
-	if err = s.repo.ApplyNarrationTaskState(e, oldState, binding.TaskID, planSnapshotID, requireLatest, plannedCharacters, writtenPrompts); err != nil {
+	if err = s.repo.ApplyNarrationResult(e, change); err != nil {
 		return nil, narrationError(err)
 	}
 	return afterApply()

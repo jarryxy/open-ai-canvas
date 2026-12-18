@@ -1432,6 +1432,89 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/prompt-exports:
+    parameters:
+      - { name: episodeId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 导出与在线生成相同的完整提示词，不提交模型任务
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, revision]
+              properties:
+                kind: { type: string, enum: [assets, plan, prompts] }
+                revision: { type: integer, format: int64 }
+                expectedStateHash: { type: string, description: 撰写视频提示词时必填 }
+                targetIds: { type: array, uniqueItems: true, items: { type: string }, description: 撰写视频提示词时必填 }
+                includeProtected: { type: boolean }
+                instruction: { type: string, maxLength: 4000 }
+      responses:
+        "200": { description: 返回导出记录及 prompt 正文 }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    get:
+      tags: [narration]
+      summary: 读取本集该步骤最近 20 条导出记录，不含正文
+      parameters:
+        - { name: kind, in: query, required: true, schema: { type: string, enum: [assets, plan, prompts] } }
+      responses:
+        "200": { description: 导出记录列表 }
+        "404": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/prompt-exports/{exportId}:
+    parameters:
+      - { name: episodeId, in: path, required: true, schema: { type: string } }
+      - { name: exportId, in: path, required: true, schema: { type: string } }
+    get:
+      tags: [narration]
+      summary: 查看原始导出提示词和目标范围
+      responses:
+        "200": { description: 导出记录及 prompt 正文 }
+        "404": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/prompt-exports/{exportId}/preview:
+    parameters:
+      - { name: episodeId, in: path, required: true, schema: { type: string } }
+      - { name: exportId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 校验外部模型返回内容，预览变更
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string, description: 包含唯一 JSON 对象的模型回复，最多 2 MiB }
+      responses:
+        "200": { description: 预览内容和 previewHash }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /narration/episodes/{episodeId}/prompt-exports/{exportId}/apply:
+    parameters:
+      - { name: episodeId, in: path, required: true, schema: { type: string } }
+      - { name: exportId, in: path, required: true, schema: { type: string } }
+    post:
+      tags: [narration]
+      summary: 重新校验并采用外部模型结果
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text, previewHash]
+              properties:
+                text: { type: string }
+                previewHash: { type: string }
+      responses:
+        "200": { description: 已采用，返回对应的 previewHash }
+        "400": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
   /narration/episodes/{episodeId}/tasks:
     parameters:
       - { name: episodeId, in: path, required: true, schema: { type: string } }

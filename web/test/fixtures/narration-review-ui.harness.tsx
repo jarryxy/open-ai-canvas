@@ -103,6 +103,53 @@ test("片场批量重写仅提交勾选段，默认保护手改稿并传递修�
     }
 });
 
+test("未配置文本模型可导出指定段，导出原文不追加内容，预览后才保存", async () => {
+    const record = { id: "export1", kind: "prompts", episodeId: "ep", revision: 3, targetIds: ["empty"], prompt: "完整提示词\n  保留空格", createdAt: "2026-12-15T00:00:00Z" };
+    const post = spyOn(http, "post")
+        .mockResolvedValueOnce(record)
+        .mockResolvedValueOnce({ previewHash: "preview", shots: [{ ...empty, videoPrompt: "开门" }], previous: { empty: "" } })
+        .mockResolvedValueOnce({ previewHash: "preview" });
+    const get = spyOn(http, "get").mockResolvedValue([record]);
+    const ui = setup();
+    let closed = false;
+    try {
+        await ui.render(
+            <NarrationPromptBatchModal
+                exporting
+                detail={detail}
+                disabled={false}
+                onClose={() => {
+                    closed = true;
+                }}
+            />,
+        );
+        await act(async () => findButton("导出提示词")!.click());
+        expect(post.mock.calls[0]).toEqual(["/narration/episodes/ep/prompt-exports", { kind: "prompts", revision: 3, expectedStateHash: "current", targetIds: ["empty"], includeProtected: false }]);
+        expect(document.querySelector<HTMLTextAreaElement>('[aria-label="完整提示词"]')?.value).toBe(record.prompt);
+        await act(async () => findButton("导入结果")!.click());
+        await act(async () => {
+            await Bun.sleep(20);
+        });
+        const input = document.querySelector<HTMLTextAreaElement>('[aria-label="模型返回结果"]')!;
+        const text = '{"shots":[{"id":"empty","videoPrompt":"开门"}]}';
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(dom.HTMLTextAreaElement.prototype, "value")!.set!.call(input, text);
+            input.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+        await act(async () => findButton("解析并预览")!.click());
+        expect(post.mock.calls[1]).toEqual(["/narration/episodes/ep/prompt-exports/export1/preview", { text }]);
+        expect(document.body.textContent).toContain("新稿 · 开门");
+        expect(closed).toBe(false);
+        await act(async () => findButton("确认导入")!.click());
+        expect(post.mock.calls[2]).toEqual(["/narration/episodes/ep/prompt-exports/export1/apply", { text, previewHash: "preview" }]);
+        expect(closed).toBe(true);
+    } finally {
+        await ui.close();
+        post.mockRestore();
+        get.mockRestore();
+    }
+});
+
 test("保留视频只走视频确认接口，保留待核对正文和上一版对比", async () => {
     const post = spyOn(http, "post").mockResolvedValue(detail);
     const ui = setup();

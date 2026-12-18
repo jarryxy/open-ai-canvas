@@ -116,7 +116,7 @@ func (r *Repository) UpdateNarrationEpisode(v *model.NarrationEpisode, expected 
 }
 
 // 与任务准入串行检查。其他段视频仍需按当前版本回写，正文的上一版由 PreviousPrompt 保留。
-func narrationPromptGate(tx *gorm.DB, v *model.NarrationEpisode, previous string, targets map[string]bool, applyingTask bool) (bool, error) {
+func narrationPromptGate(tx *gorm.DB, v *model.NarrationEpisode, previous string, targets map[string]bool, applyingTask bool, concurrentPortraits ...string) (bool, error) {
 	gate := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND revision = ? AND state_json = ?", v.ID, v.UserID, v.Revision, previous).
 		UpdateColumn("updated_at", gorm.Expr("updated_at"))
 	if gate.Error != nil {
@@ -131,6 +131,9 @@ func narrationPromptGate(tx *gorm.DB, v *model.NarrationEpisode, previous string
 		Where("n.task_id = '' OR t.status IN ? OR (t.status = 'succeeded' AND COALESCE(n.apply_error,'') = '' AND "+latestNarrationBinding+")", []string{"pending", "queued", "running"})
 	if applyingTask {
 		query = query.Where("n.kind = 'video'")
+	}
+	if len(concurrentPortraits) > 0 {
+		query = query.Where("n.kind <> 'image' OR n.target_id NOT IN ?", concurrentPortraits)
 	}
 	if err := query.Scan(&pending).Error; err != nil {
 		return false, err
@@ -186,6 +189,9 @@ func (r *Repository) DeleteNarrationEpisode(user, id string) error {
 		if err := tx.Where("episode_id = ?", id).Delete(&model.NarrationTask{}).Error; err != nil {
 			return err
 		}
+		if err := tx.Where("episode_id = ? AND user_id = ?", id, user).Delete(&model.NarrationPromptExport{}).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("episode_id = ?", id).Delete(&model.NarrationRevision{}).Error; err != nil {
 			return err
 		}
@@ -204,6 +210,9 @@ func (r *Repository) DeleteNarrationProject(user, id string) error {
 			return err
 		}
 		if err := tx.Where("project_id=?", id).Delete(&model.NarrationAssetBatch{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("project_id=? AND user_id=?", id, user).Delete(&model.NarrationPromptExport{}).Error; err != nil {
 			return err
 		}
 		return tx.Where("user_id = ? AND id = ?", user, id).Delete(&model.NarrationProject{}).Error
@@ -368,10 +377,30 @@ func (r *Repository) BindNarrationTask(id, taskID string) error {
 
 const latestNarrationBinding = "n.id = (SELECT latest.id FROM narration_tasks latest WHERE latest.episode_id = n.episode_id AND latest.revision = n.revision AND latest.kind = n.kind AND latest.target_id = n.target_id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)"
 
-func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous, taskID, planSnapshotID string, requireLatest bool, plannedCharacters []string, promptTargets map[string]bool) error {
+type NarrationResult struct {
+	Previous, TaskID, SnapshotID string
+	RequireLatest                bool
+	PlannedCharacters            []string
+	PromptTargets                map[string]bool
+	Import                       *NarrationImport
+}
+
+func (r *Repository) ApplyNarrationResult(v *model.NarrationEpisode, change NarrationResult) error {
+	previous, taskID, planSnapshotID := change.Previous, change.TaskID, change.SnapshotID
+	plannedCharacters, promptTargets := change.PlannedCharacters, change.PromptTargets
 	nextRevision := v.Revision
 	err := r.db.Transaction(func(tx *gorm.DB) error {
-		if promptTargets != nil {
+		source := "生成"
+		if change.Import != nil {
+			source = "外部导入"
+			active, err := change.Import.claim(tx, v, change)
+			if err != nil {
+				return err
+			}
+			if active {
+				planSnapshotID = ""
+			}
+		} else if promptTargets != nil {
 			active, err := narrationPromptGate(tx, v, previous, promptTargets, true)
 			if err != nil {
 				return err
@@ -383,7 +412,7 @@ func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous
 		if planSnapshotID != "" {
 			nextRevision++
 		}
-		if err := syncNarrationAssets(tx, v.UserID, v.ProjectID, v.ID, &v.StateJSON, previous, "生成", taskID); err != nil {
+		if err := syncNarrationAssets(tx, v.UserID, v.ProjectID, v.ID, &v.StateJSON, previous, source, taskID); err != nil {
 			return err
 		}
 		res := tx.Model(&model.NarrationEpisode{}).Where("id = ? AND user_id = ? AND revision = ? AND state_json = ?", v.ID, v.UserID, v.Revision, previous).Updates(map[string]any{"state_json": v.StateJSON, "revision": nextRevision, "updated_at": time.Now()})
@@ -393,7 +422,7 @@ func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous
 		if res.RowsAffected != 1 {
 			return ErrNarrationRevision
 		}
-		if requireLatest {
+		if change.RequireLatest {
 			var binding, latest model.NarrationTask
 			if err := tx.Where("episode_id = ? AND task_id = ?", v.ID, taskID).First(&binding).Error; err != nil {
 				return err
@@ -420,6 +449,9 @@ func (r *Repository) ApplyNarrationTaskState(v *model.NarrationEpisode, previous
 			if err := tx.Create(&model.NarrationRevision{ID: planSnapshotID, EpisodeID: v.ID, Revision: v.Revision, SRT: v.SRT, StateJSON: previous, CreatedAt: time.Now()}).Error; err != nil {
 				return err
 			}
+		}
+		if change.Import != nil {
+			return nil
 		}
 		applied := tx.Model(&model.NarrationTask{}).Where("episode_id = ? AND task_id = ? AND applied = ?", v.ID, taskID, false).Updates(map[string]any{"applied": true, "apply_error": ""})
 		if applied.Error != nil {

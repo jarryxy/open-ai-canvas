@@ -233,6 +233,31 @@ func RegisterNarrationRoutes(api *gin.RouterGroup, svc *service.Service) {
 		}
 		return svc.CancelNarrationVideos(u, c.Param("episodeId"), c.Param("batchId"), req.JobID, req.All)
 	}))
+	exports := r.Group("/episodes/:episodeId/prompt-exports", func(c *gin.Context) { c.Header("Cache-Control", "private, no-store") })
+	exports.POST("", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		var req service.NarrationExportRequest
+		if err := narrationBind(c, &req); err != nil {
+			return nil, err
+		}
+		return svc.ExportNarrationPrompt(u, c.Param("episodeId"), req)
+	}))
+	exports.GET("", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		return svc.NarrationPromptExports(u, c.Param("episodeId"), c.Query("kind"))
+	}))
+	exports.GET("/:exportId", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+		return svc.NarrationPromptExport(u, c.Param("episodeId"), c.Param("exportId"))
+	}))
+	importResult := func(apply bool) gin.HandlerFunc {
+		return narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
+			var req service.NarrationImportRequest
+			if err := narrationBind(c, &req); err != nil {
+				return nil, err
+			}
+			return svc.ImportNarrationResult(u, c.Param("episodeId"), c.Param("exportId"), req, apply)
+		})
+	}
+	exports.POST("/:exportId/preview", importResult(false))
+	exports.POST("/:exportId/apply", importResult(true))
 	r.POST("/episodes/:episodeId/tasks", narrationRoute(svc, func(c *gin.Context, u string) (any, error) {
 		var req service.NarrationGenerationRequest
 		if err := narrationBind(c, &req); err != nil {

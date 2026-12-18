@@ -112,6 +112,38 @@ export type NarrationDetail = {
 };
 const projectPath = (id: string) => `/narration/projects/${encodeURIComponent(id)}`;
 const episodePath = (id: string) => `/narration/episodes/${encodeURIComponent(id)}`;
+export type NarrationTextKind = "assets" | "plan" | "prompts";
+export type NarrationExportInput = {
+    kind: NarrationTextKind;
+    revision: number;
+    expectedStateHash?: string;
+    targetIds?: string[];
+    instruction?: string;
+    includeProtected?: boolean;
+};
+export type NarrationExportRecord = Omit<NarrationExportInput, "expectedStateHash"> & {
+    id: string;
+    episodeId: string;
+    createdAt: string;
+    appliedAt?: string;
+    stale: boolean;
+};
+export type NarrationPromptExport = NarrationExportRecord & { prompt: string };
+export type NarrationImportPreview = {
+    previewHash: string;
+    assets?: NarrationAsset[];
+    reusedIds?: string[];
+    shots?: NarrationShot[];
+    previous?: Record<string, string>;
+    replaced?: number;
+};
+const exportsPath = (id: string) => `${episodePath(id)}/prompt-exports`;
+const exportPath = (id: string, exportId: string) => `${exportsPath(id)}/${encodeURIComponent(exportId)}`;
+export const exportNarrationPrompt = (id: string, input: NarrationExportInput) => http.post<NarrationPromptExport>(exportsPath(id), input);
+export const listNarrationExports = (id: string, kind: NarrationTextKind, signal?: AbortSignal) => http.get<NarrationExportRecord[]>(exportsPath(id), { params: { kind }, signal });
+export const getNarrationExport = (id: string, exportId: string, signal?: AbortSignal) => http.get<NarrationPromptExport>(exportPath(id, exportId), { signal });
+export const previewNarrationImport = (id: string, exportId: string, text: string) => http.post<NarrationImportPreview>(`${exportPath(id, exportId)}/preview`, { text });
+export const applyNarrationImport = (id: string, exportId: string, text: string, previewHash: string) => http.post<{ previewHash: string }>(`${exportPath(id, exportId)}/apply`, { text, previewHash });
 export const getNarrationAssets = (id: string, signal?: AbortSignal) => http.get<NarrationAssetView[]>(`${projectPath(id)}/assets`, { signal });
 export const getNarrationAssetStates = (id: string, ids: string[], signal?: AbortSignal) => http.post<NarrationAssetView[]>(`${projectPath(id)}/assets/status`, { ids }, { signal });
 export const getNarrationQueuePage = (id: string, history: boolean, before: string, signal?: AbortSignal) =>

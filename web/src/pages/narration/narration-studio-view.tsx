@@ -317,7 +317,7 @@ export default function NarrationStudioView({
                 !narrationShotGenerationBlocked(detail, shot),
         )
         .map((row) => row.shot);
-    const batchPrompts = <NarrationPromptBatchButton studio detail={detail} model={promptModel} disabled={operationBusy || dirty || !!batchWaiting || writes.some((task) => task.kind !== "video" || !task.targetId)} />;
+    const batchPrompts = <NarrationPromptBatchButton key={detail.episode.id} studio detail={detail} model={promptModel} disabled={operationBusy || dirty || !!batchWaiting || writes.some((task) => task.kind !== "video" || !task.targetId)} />;
     const batchContinuity = (
         <NarrationContinuityBatch
             followsSmart={workflowContinuity === "smart"}

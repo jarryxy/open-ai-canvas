@@ -10,6 +10,7 @@ import { applyNarrationShotEdit, selectNarrationShotCues } from "@/lib/narration
 import { NarrationReviewActions } from "./narration-review-actions";
 import { NarrationSegmentShots } from "./narration-segment-shots";
 import { NarrationPromptBatchButton } from "./narration-prompt-batch";
+import { NarrationGenerationAction } from "./narration-prompt-exchange";
 import { NarrationPromptRewrite } from "./narration-prompt-rewrite";
 import { narrationPromptStatus } from "@/lib/narration/review";
 import { NarrationCueEditor } from "./narration-cue-editor";
@@ -33,6 +34,7 @@ import { NarrationQueue } from "./narration-queue";
 import NarrationCopyView from "./narration-copy-view";
 import NarrationAssets from "./narration-project-assets";
 import NarrationStudioView from "./narration-studio-view";
+import { downloadNarrationFile } from "./narration-download";
 import { readNarrationVideo } from "./narration-upload";
 import { openNarrationCanvasPath } from "@/services/narration-canvas";
 import { NarrationTopbar } from "./narration-topbar";
@@ -46,15 +48,6 @@ import "./narration.css";
 import "./narration-workbench.css";
 
 const NarrationFinalView = lazy(() => import("./narration-final-view"));
-
-function download(blob: Blob, name: string) {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 function validateSrt(file: File) {
     if (!file.name.toLowerCase().endsWith(".srt")) throw new Error("请选择 SRT 字幕文件");
@@ -662,9 +655,11 @@ function Episode({
                 planningControls={
                     <>
                         {modelSelect("text")}
-                        <Popconfirm title="从本集 SRT 提取资产？" description="按模型计费，优先匹配已有名称和别名，保留已有设定和参考图。" onConfirm={() => run(() => generate("assets"))}>
-                            <Button disabled={busy || hasPending || !(modelIds.bibleText || modelIds.text)}>提取资产</Button>
-                        </Popconfirm>
+                        <NarrationGenerationAction key={episode.id} episode={episode} kind="assets" disabled={busy || hasPending}>
+                            <Popconfirm title="从本集 SRT 提取资产？" description="按模型计费，优先匹配已有名称和别名，保留已有设定和参考图。" onConfirm={() => run(() => generate("assets"))}>
+                                <Button disabled={busy || hasPending || !(modelIds.bibleText || modelIds.text)}>提取资产</Button>
+                            </Popconfirm>
+                        </NarrationGenerationAction>
                     </>
                 }
             />
@@ -690,11 +685,13 @@ function Episode({
                     { kind: "plan", key: "scriptText", label: "拆分分镜" },
                 ] as const
             ).map(({ kind, key, label }) => (
-                <Popconfirm key={kind} title={`${label}？`} description="使用该步骤的模型、技能和思考等级，按渠道规则计费。生成成功并通过校验后自动采用。" onConfirm={() => run(() => generate(kind))}>
-                    <Button disabled={busy || !(modelIds[key] || modelIds.text) || (kind === "plan" ? !data.assetsPrepared || narrationPlanGenerationBlocked(data) : active)}>{label}</Button>
-                </Popconfirm>
+                <NarrationGenerationAction key={id + kind} episode={data.episode} kind={kind} stateHash={data.stateHash} disabled={busy || copyDirty || (kind === "plan" ? !data.assetsPrepared || narrationPlanGenerationBlocked(data) : !!active)}>
+                    <Popconfirm title={`${label}？`} description="使用该步骤的模型、技能和思考等级，按渠道规则计费。生成成功并通过校验后自动采用。" onConfirm={() => run(() => generate(kind))}>
+                        <Button disabled={busy || !(modelIds[key] || modelIds.text) || (kind === "plan" ? !data.assetsPrepared || narrationPlanGenerationBlocked(data) : active)}>{label}</Button>
+                    </Popconfirm>
+                </NarrationGenerationAction>
             ))}
-            <NarrationPromptBatchButton detail={data} model={modelIds.promptText || modelIds.text} disabled={!!locked} />
+            <NarrationPromptBatchButton key={id} detail={data} model={modelIds.promptText || modelIds.text} disabled={!!locked || copyDirty} />
         </>
     );
     const staleEdit = !!shotEdit && (editorRevision !== data.episode.revision || editorHash !== data.stateHash);
@@ -866,7 +863,7 @@ function Episode({
                         return true;
                     }}
                     onReplace={(event) => void replace(event)}
-                    onDownload={() => void run(async () => download(await api.downloadNarrationSrt(id), data.episode.fileName))}
+                    onDownload={() => void run(async () => downloadNarrationFile(await api.downloadNarrationSrt(id), data.episode.fileName))}
                     planningControls={planningControls}
                     editingShotId={shotEdit?.id}
                     shotEditor={shotEditor}

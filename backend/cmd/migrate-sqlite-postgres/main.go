@@ -403,6 +403,7 @@ func migrations() []tableMigration {
 		migrateTable[model.NarrationAssetBatch]("narration_asset_batches"),
 		migrateTable[model.NarrationRevision]("narration_revisions"),
 		migrateTable[model.NarrationTask]("narration_tasks"),
+		migrateTable[model.NarrationPromptExport]("narration_prompt_exports"),
 		migrateTable[model.AuthSession]("auth_sessions"),
 		migrateTable[model.LoginLog]("login_logs"),
 		migrateTable[model.UserIdentity]("user_identities"),

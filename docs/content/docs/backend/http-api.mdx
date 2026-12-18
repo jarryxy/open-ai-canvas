@@ -7,6 +7,13 @@ description: 信封、错误码与 OpenAPI
 
 ## 文案解说
 
+分集下的 `/api/narration/episodes/:episodeId/prompt-exports` 仅对所属用户开放。响应禁止缓存。
+
+- `POST` 传 `kind`（`assets`、`plan`、`prompts`）、`revision`，返回记录 ID 和完整 `prompt`。视频提示词必须携带 `expectedStateHash`、非空 `targetIds`，可传 `includeProtected`、`instruction`。不发送渠道凭据或模型运行参数。
+- `GET ?kind=...` 按时间倒序返回最近 20 条摘要，`GET /:exportId` 返回含正文的记录。
+- `POST /:exportId/preview` 传 `text`，解析单个 JSON 对象并校验，返回 `previewHash` 和预览数据。回复正文最多 2 MiB，整个请求体最多 4 MiB。
+- `POST /:exportId/apply` 传同一份 `text` 和 `previewHash`，重新核对输入和预览后原子写入。重复采用、输入变化和任务冲突返回 409。刷新分集和资产列表获取正式结果。
+
 - 分集详情的 `videoRequestSeconds` 按段 ID 返回作品默认视频模型的请求秒数，和视频预览、任务提交共用选档规则。0 表示当前规则下无可用档位。未设置模型或无法读取能力时省略。详情临时换模型后以该次预览为准。
 - `PATCH /api/narration/episodes/:episodeId` 单独修改提示词时传入 `revision`、`expectedStateHash` 和 `promptEdit: { targetId, videoPrompt }`，不能混入分镜结构等其他编辑。存在其他段未完成的视频时保留分集版本并更新内容摘要。同段冲突、整集写入冲突或过期快照返回 409。
 - 片场批量重写复用提示词任务，`instruction` 可填写最多 4000 字的统一修改要求。目标段不得包含正在生成或等待回写的视频。其他段视频仍在处理时，重写结果保留分集版本。

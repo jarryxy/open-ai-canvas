@@ -7,6 +7,8 @@ description: 从产品功能快速定位主要代码入口
 
 ## 文案解说
 
+`pages/narration/narration-prompt-exchange.tsx` 处理提示词导出、导入和预览。`app/narration_prompt_export.go` 复用正式生成准备逻辑并校验导出上下文。`app/narration_text_result.go` 供在线任务与外部结果共用，负责解析、校验和构建待保存状态。`repository/narration_prompt_exports.go` 管理历史和采用记录，分集与资产写入统一经过 `ApplyNarrationResult`。
+
 分集镜头规范化和分镜依据计算位于 `backend/internal/narration/`。服务端由 `backend/internal/app/narration_review.go` 判定正文与视频状态、校验确认及恢复操作。前端 `web/src/lib/narration/segments.ts` 计算镜头编辑后的即时摘要，`web/src/lib/narration/review.ts` 选择批量提示词目标。分集详情返回的状态用于文案、片场与制作进度。
 
 剧情解说的表演、道具可见面和接戏规则在 `app/narration_director.go`。采用新分镜时，`narrationPlanCuts` 在撰写正文前识别景别变化、反打和特写切换。`narrationWritingTiming` 按原 SRT 与目标段的交集计算相对秒数，区分前镜续接、字幕区间和段内切点。整集撰写、单段重写、片场候选和小影单镜读取共用这些信息。

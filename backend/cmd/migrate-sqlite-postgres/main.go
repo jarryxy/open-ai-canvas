@@ -17,6 +17,7 @@ import (
 	"yingce/backend/internal/model"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 	"gorm.io/gorm/schema"
 )
@@ -55,16 +56,15 @@ func main() {
 
 	// PostgreSQL 的 DDL 参与事务；任一表复制或核对失败都会回滚整个新库结构。
 	if err := target.Transaction(func(tx *gorm.DB) error {
-		tableNames, err := publicTableNames(tx)
+		if err := database.LockSchemaMigration(tx); err != nil {
+			return err
+		}
+		tableNames, err := tx.Migrator().GetTables()
 		if err != nil {
 			return err
 		}
-		copyRows := len(tableNames) == 0
-		if copyRows {
-			if err := database.MigrateSchema(tx); err != nil {
-				return fmt.Errorf("创建目标表结构：%w", err)
-			}
-		} else if err := validateTargetTableNames(tableNames); err != nil {
+		copyRows, err := prepareTarget(tx, tableNames)
+		if err != nil {
 			return err
 		}
 
@@ -78,12 +78,12 @@ func main() {
 			log.Printf("已迁移并核对 %s：%d 行", migration.name, count)
 		}
 		if copyRows {
+			if err := database.ReconcilePrefixedIDSequences(tx); err != nil {
+				return fmt.Errorf("校准可读 ID 序列：%w", err)
+			}
 			log.Printf("全量迁移核对完成：%d 张表，%d 行", len(migrations()), total)
 		} else {
 			log.Printf("目标库已有完整迁移结果，未重复写入：%d 张表，%d 行", len(migrations()), total)
-		}
-		if err := database.ReconcilePrefixedIDSequences(tx); err != nil {
-			return fmt.Errorf("校准可读 ID 序列：%w", err)
 		}
 		return nil
 	}); err != nil {
@@ -102,21 +102,34 @@ func verifySQLite(db *gorm.DB) error {
 	return nil
 }
 
-func publicTableNames(db *gorm.DB) ([]string, error) {
-	var names []string
-	err := db.Raw(`
-		SELECT table_name
-		FROM information_schema.tables
-		WHERE table_schema = 'public' AND table_type = 'BASE TABLE'
-		ORDER BY table_name
-	`).Scan(&names).Error
-	return names, err
+// The schema lock is held from the table inventory through the entire copy.
+// A nonempty target is verification-only, including its existing defaults.
+func prepareTarget(tx *gorm.DB, tables []string) (bool, error) {
+	if len(tables) != 0 {
+		return false, validateTargetTableNames(tables)
+	}
+	if err := database.MigrateSchema(tx); err != nil {
+		return false, fmt.Errorf("创建目标表结构：%w", err)
+	}
+	// Only remove placeholders just seeded in this transaction. Even deleted
+	// or renamed default categories must be restored exactly as in the source.
+	if err := tx.Where("name LIKE ? AND value = 0", "id:%").Delete(&model.IDSequence{}).Error; err != nil {
+		return false, err
+	}
+	if err := tx.Where("id LIKE ?", "builtin-%").Delete(&model.MCPServerTemplate{}).Error; err != nil {
+		return false, err
+	}
+	if err := tx.Delete(&model.SkillCurationSetting{}, 1).Error; err != nil {
+		return false, err
+	}
+	roots := model.DefaultSkillCurationRoots()
+	if err := tx.Delete(&roots).Error; err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
-// validateTargetTableNames compares the existing PostgreSQL schema against the
-// same business-table list used by Models() and migrations().
-// schema_migrations is created by database.MigrateSchema and is intentionally
-// not part of the row-copy list, so it is allowed as the only system table.
+// Both migration ledgers belong to the target, not the row-copy list.
 func validateTargetTableNames(actual []string) error {
 	expected := make(map[string]struct{}, len(migrations()))
 	for _, migration := range migrations() {
@@ -135,7 +148,7 @@ func validateTargetTableNames(actual []string) error {
 	}
 	extra := make([]string, 0)
 	for name := range actualSet {
-		if name == "schema_migrations" {
+		if name == "schema_migrations" || name == "yingce_schema_migrations" {
 			continue
 		}
 		if _, ok := expected[name]; !ok {
@@ -145,7 +158,7 @@ func validateTargetTableNames(actual []string) error {
 	sort.Strings(missing)
 	sort.Strings(extra)
 	if len(missing) > 0 || len(extra) > 0 {
-		return fmt.Errorf("PostgreSQL public schema 与当前模型清单不一致，缺少表：%s，额外表：%s；拒绝覆盖或补写", strings.Join(missing, ", "), strings.Join(extra, ", "))
+		return fmt.Errorf("PostgreSQL 当前 schema 与模型清单不一致，缺少表：%s，额外表：%s；拒绝覆盖或补写", strings.Join(missing, ", "), strings.Join(extra, ", "))
 	}
 	return nil
 }
@@ -154,7 +167,7 @@ func migrateTable[T any](name string) tableMigration {
 	return tableMigration{
 		name: name,
 		run: func(source *gorm.DB, target *gorm.DB, copyRows bool) (int, error) {
-			primaryKey, err := primaryKeyColumn[T](source)
+			primaryKey, err := primaryKeyOrder[T](source)
 			if err != nil {
 				return 0, err
 			}
@@ -279,19 +292,20 @@ func primaryKeyValue(fields []*schema.Field, rowValue reflect.Value) string {
 	return strings.Join(parts, ",")
 }
 
-func primaryKeyColumn[T any](db *gorm.DB) (string, error) {
+func primaryKeyOrder[T any](db *gorm.DB) (clause.OrderBy, error) {
 	statement := &gorm.Statement{DB: db}
 	if err := statement.Parse(new(T)); err != nil {
-		return "", err
+		return clause.OrderBy{}, err
 	}
 	if len(statement.Schema.PrimaryFields) == 0 {
-		return "", fmt.Errorf("表 %s 必须有主键", statement.Schema.Table)
+		return clause.OrderBy{}, fmt.Errorf("表 %s 必须有主键", statement.Schema.Table)
 	}
-	columns := make([]string, 0, len(statement.Schema.PrimaryFields))
+	// Let each dialect quote reserved primary-key names such as "index".
+	columns := make([]clause.OrderByColumn, 0, len(statement.Schema.PrimaryFields))
 	for _, field := range statement.Schema.PrimaryFields {
-		columns = append(columns, field.DBName)
+		columns = append(columns, clause.OrderByColumn{Column: clause.Column{Name: field.DBName}})
 	}
-	return strings.Join(columns, ", "), nil
+	return clause.OrderBy{Columns: columns}, nil
 }
 
 var timeType = reflect.TypeOf(time.Time{})
@@ -470,7 +484,15 @@ func migrations() []tableMigration {
 		migrateTable[model.SkillFile]("skill_files"),
 		migrateTable[model.UserSkillState]("user_skill_states"),
 		migrateTable[model.BuiltinSkillTombstone]("builtin_skill_tombstones"),
+		migrateTable[model.SkillCurationSetting]("skill_curation_settings"),
+		migrateTable[model.SkillCurationRoot]("skill_curation_roots"),
+		migrateTable[model.SkillCurationCategory]("skill_curation_categories"),
+		migrateTable[model.SkillCurationRootAssignment]("skill_curation_root_assignments"),
+		migrateTable[model.SkillCurationAssignment]("skill_curation_assignments"),
 		migrateTable[model.Resource]("resources"),
+		migrateTable[model.OfficialAsset]("official_assets"),
+		migrateTable[model.OfficialAssetImport]("official_asset_imports"),
+		migrateTable[model.OfficialAssetRecommendation]("official_asset_recommendations"),
 		migrateTable[model.TeamAssetPublication]("team_asset_publications"),
 		migrateTable[model.ResourceDeletionJob]("resource_deletion_jobs"),
 		migrateTable[model.ResourceOffloadJob]("resource_offload_jobs"),

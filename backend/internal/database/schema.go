@@ -15,6 +15,16 @@ import (
 
 // Models 是应用持久化表的唯一清单，服务启动和跨数据库迁移必须共用它。
 func Models() []any {
+	return append(schemaV1Models(),
+		&model.SkillCurationSetting{}, &model.SkillCurationCategory{}, &model.SkillCurationAssignment{},
+		&model.SkillCurationRoot{}, &model.SkillCurationRootAssignment{},
+		&model.OfficialAsset{}, &model.OfficialAssetImport{}, &model.OfficialAssetRecommendation{},
+		&model.NarrationPromptExport{},
+	)
+}
+
+// Keep tables introduced by dedicated migrations out of the original baseline.
+func schemaV1Models() []any {
 	return append(teamModels(), []any{
 		&model.ExternalAuthChallenge{}, &model.ExternalClientGrant{}, &model.ExternalClientToken{}, &model.ExternalAuthExchange{},
 		&model.AuthoringOperation{}, &model.CanvasObjectKey{}, &model.ExternalUploadSession{}, &model.ExternalUploadChunk{}, &model.AuthoringGeneration{},
@@ -126,7 +136,6 @@ func Models() []any {
 		&model.NarrationEpisode{},
 		&model.NarrationRevision{},
 		&model.NarrationTask{},
-		&model.NarrationPromptExport{},
 		&model.NarrationJob{},
 		&model.NarrationAssetBatch{},
 		&model.EcommerceKnowledgeSource{},
@@ -202,7 +211,7 @@ func migrateSchemaV1(db *gorm.DB) error {
 	if err := migrateLogicalRoutesToChannelModels(db); err != nil {
 		return err
 	}
-	if err := db.AutoMigrate(Models()...); err != nil {
+	if err := db.AutoMigrate(schemaV1Models()...); err != nil {
 		return err
 	}
 	if err := backfillProjectUnitWordCounts(db); err != nil {

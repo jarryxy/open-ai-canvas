@@ -640,6 +640,10 @@ Schema 45 新增 `upload_reservations`：`id`、`user_id`、`size`、`day`、`ex
 
 后端通过 GORM 管理 SQLite 与 PostgreSQL 表结构。结构变化由 `migrate-schema` 按版本顺序执行并写入 `schema_migrations`；受管生产部署在 Backend 启动前运行独立迁移服务，Backend 只校验当前 Schema 是否与二进制兼容。业务写路径必须通过 service 和 repository 的状态约束，不能直接依赖前端状态。
 
+### SQLite 转 PostgreSQL
+
+`migrate-sqlite-postgres` 在同一事务内取得结构迁移锁并检查目标 schema。仅空库会建表和复制数据。建表时生成的初始编号、内置 MCP 模板和技能分类默认值会由源库记录替代。复制范围包含文案解说提示词导出记录、技能分类及官方素材，按完整主键排序逐字段核对。再次执行时只核对已有目标表，忽略目标库自身的两张迁移记录表。业务表缺失、多出未知表或数据不一致都会报错并回滚。
+
 ## 素材资源引用边界
 
 资源引用快照同时读取素材表现的 `resource_id` 和 `metadata_json`（包括嵌套资源字段）；不能先按 `resource_id` 过滤表现记录，否则仅在 metadata 中引用的共享资源会漏检。素材批量删除保留其他素材仍引用的资源；管理员删除也复用这一引用边界。

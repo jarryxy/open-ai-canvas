@@ -64,6 +64,65 @@ func TestCanvasHistoryCompositeKeyMigration(t *testing.T) {
 	}
 }
 
+func TestNarrationExportMigrationWithSeededTables(t *testing.T) {
+	open := func() *gorm.DB {
+		t.Helper()
+		db, err := database.Open(database.Config{Driver: "sqlite", DSN: ":memory:"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn, err := db.DB()
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.SetMaxOpenConns(1)
+		t.Cleanup(func() { _ = conn.Close() })
+		return db
+	}
+	source, target := open(), open()
+	if err := database.MigrateSchema(source); err != nil {
+		t.Fatal(err)
+	}
+	chunks := []model.ExternalUploadChunk{{UploadID: "a", Index: 2}, {UploadID: "a", Index: 1}}
+	if err := source.Create(&chunks).Error; err != nil {
+		t.Fatal(err)
+	}
+	record := model.NarrationPromptExport{ID: "export", UserID: "u", ProjectID: "p", EpisodeID: "e", Kind: "plan", Prompt: "一盏灯\n两扇门", SnapshotJSON: "{}"}
+	if err := source.Create(&record).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Where("id = ?", "creative").Delete(&model.SkillCurationRoot{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := source.Model(&model.MCPServerTemplate{}).Where("id = ?", "builtin-github").Update("published", false).Error; err != nil {
+		t.Fatal(err)
+	}
+	var tables []string
+	for _, first := range []bool{true, false} {
+		copyRows, err := prepareTarget(target, tables)
+		if err != nil || copyRows != first {
+			t.Fatalf("prepare target: copy=%t, %v", copyRows, err)
+		}
+		for _, migration := range migrations() {
+			if _, err := migration.run(source, target, copyRows); err != nil {
+				t.Fatalf("%s copy=%t: %v", migration.name, copyRows, err)
+			}
+		}
+		if err := target.Raw("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").Scan(&tables).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := prepareTarget(target, append(tables, "unknown_table")); err == nil {
+		t.Fatal("unexpected table accepted")
+	}
+	if err := target.Model(&model.NarrationPromptExport{}).Where("id = ?", record.ID).Update("prompt", "已修改").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrateTable[model.NarrationPromptExport]("narration_prompt_exports").run(source, target, false); err == nil {
+		t.Fatal("existing prompt overwritten or mismatch ignored")
+	}
+}
+
 func TestDramaSettingsPresetMigration(t *testing.T) {
 	open := func() *gorm.DB {
 		t.Helper()

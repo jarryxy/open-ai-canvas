@@ -1435,12 +1435,21 @@ func migrateSchemaV56(tx *gorm.DB) error {
 	return nil
 }
 
+// LockSchemaMigration serializes empty-target detection with schema creation.
+// The caller must keep the transaction open until the copy has been verified.
+func LockSchemaMigration(tx *gorm.DB) error {
+	if tx.Dialector.Name() == "postgres" {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", postgresSchemaMigrationLockID).Error; err != nil {
+			return fmt.Errorf("获取数据库迁移锁：%w", err)
+		}
+	}
+	return nil
+}
+
 func MigrateSchema(db *gorm.DB) error {
 	return db.Transaction(func(tx *gorm.DB) error {
-		if tx.Dialector.Name() == "postgres" {
-			if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", postgresSchemaMigrationLockID).Error; err != nil {
-				return fmt.Errorf("获取数据库迁移锁：%w", err)
-			}
+		if err := LockSchemaMigration(tx); err != nil {
+			return err
 		}
 		if err := tx.AutoMigrate(&schemaMigration{}); err != nil {
 			return fmt.Errorf("初始化数据库迁移记录：%w", err)

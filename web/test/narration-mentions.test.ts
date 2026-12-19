@@ -13,6 +13,14 @@ test("引用编辑器保留中文原文、别名和手动令牌，不插入多�
     expect(parts.map((p) => (p.type === "mention" ? p.token : p.text)).join("")).toBe(body);
 });
 
+test("有声预览只给画面中的引用标图号，保留台词中的人名和场景名", () => {
+    const body = '林晚说：“我叫林晚。”指着@[客厅]说：「去@[客厅]。」又说："晚晚。"';
+    const { rendered, matches } = narrationMentions(body, names, refs, true);
+    expect(rendered).toBe('林晚（参考图3）说：“我叫林晚。”指着客厅（参考图2）说：「去客厅。」又说："晚晚。"');
+    expect(matches.map((m) => m.slot)).toEqual([3, 2]);
+    expect(narrationMentions(body, names, refs).matches.map((m) => m.slot)).toEqual([3, 3, 2, 2, 3]);
+});
+
 test("场景、角色与造型按实发顺序引用，保留缺图的长名称", () => {
     const body = "林晚进入客厅，晚晚看向客厅挂钟。@[林晚 · 婚服]回头。";
     const result = narrationMentions(body, names, refs);

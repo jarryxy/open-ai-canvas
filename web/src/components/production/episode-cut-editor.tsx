@@ -1,4 +1,5 @@
 import { CutTransport, CutPanelTabs } from "@/components/production/cut-controls";
+import type { CutClip } from "@/lib/drama/episode-cut";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { App, Button, Input, InputNumber } from "antd";
 import { createStore, useStore } from "zustand";
@@ -47,7 +48,7 @@ export function EpisodeCutEditor({
     sampleReview?: ReactNode;
     onOpenSegment: (index: number) => void;
     onPublish?: PublishCut;
-    renderDraft: (onClose: () => void) => ReactNode;
+    renderDraft: (onClose: () => void, clips: CutClip[]) => ReactNode;
     railCollapsed?: boolean;
     onToggleRail?: () => void;
 }) {
@@ -872,7 +873,7 @@ export function EpisodeCutEditor({
                             : undefined
                     }
                     onExport={() => exportCut("storyboard")}
-                    renderDraft={renderDraft}
+                    renderDraft={(close) => renderDraft(close, cut.clips)}
                 />
             )}
         </section>

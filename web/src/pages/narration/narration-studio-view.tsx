@@ -45,6 +45,7 @@ export type NarrationStudioViewProps = {
     onStopBatch?: () => void;
     onBatchGenerate?: (shots: NarrationShot[], revision: number) => Promise<void>;
     workflowContinuity?: NarrationSettings["videoContinuity"];
+    soundMode?: NarrationSettings["soundMode"];
     defaultVideoModel?: NarrationModelChoice;
     promptModel?: NarrationModelChoice;
     storyboard?: NarrationSettings["storyboard"];
@@ -117,6 +118,7 @@ export default function NarrationStudioView({
     onStopBatch,
     onBatchGenerate,
     workflowContinuity,
+    soundMode = "silent",
     defaultVideoModel,
     referenceLimit,
     promptModel,
@@ -317,6 +319,9 @@ export default function NarrationStudioView({
                 !narrationShotGenerationBlocked(detail, shot),
         )
         .map((row) => row.shot);
+    const audioLabel = soundMode === "audible" ? "有声" : "静音";
+    const batchSeconds = available.every((shot) => detail.videoRequestSeconds?.[shot.id]) ? available.reduce((sum, shot) => sum + (detail.videoRequestSeconds?.[shot.id] ?? 0), 0) : 0;
+    const shortDialogues = available.filter((shot) => detail.videoDialogueWarnings?.[shot.id]).length;
     const batchPrompts = <NarrationPromptBatchButton key={detail.episode.id} studio detail={detail} model={promptModel} disabled={operationBusy || dirty || !!batchWaiting || writes.some((task) => task.kind !== "video" || !task.targetId)} />;
     const batchContinuity = (
         <NarrationContinuityBatch
@@ -339,7 +344,7 @@ export default function NarrationStudioView({
                 </Checkbox>
                 <Popconfirm
                     title={`批量生成 ${available.length} 段视频？`}
-                    description={`将生成 ${available.filter((s) => !s.resourceId).length} 段缺失视频，重拍 ${available.filter((s) => s.resourceId).length} 段已有视频。按作品同时生成数在后台排队，等待前镜采用后再生成关联段。提交时使用已保存的提示词，按实际模型用量计费。关闭页面后仍会继续。`}
+                    description={`${audioLabel}模式${batchSeconds ? `，预计请求 ${batchSeconds} 秒` : ""}。将生成 ${available.filter((s) => !s.resourceId).length} 段缺失视频，重拍 ${available.filter((s) => s.resourceId).length} 段已有视频。${shortDialogues ? `其中 ${shortDialogues} 段对白可能超出时长，建议先核对。` : ""}按作品并发数后台排队，关联段等待前镜采用。使用已保存的提示词，按实际模型用量计费。关闭页面后仍会继续。`}
                     onConfirm={() => perform(() => onBatchGenerate(available, detail.episode.revision))}
                 >
                     <Button type="primary" size="small" icon={<Play size={13} />} disabled={operationBusy || !canGenerate || detail.needsReview || !available.length}>
@@ -358,7 +363,11 @@ export default function NarrationStudioView({
                 </Button>
             );
         return (
-            <Popconfirm title={`生成第 ${detail.shots.findIndex((item) => item.id === shot.id) + 1} 段视频？`} description="将调用所选视频模型并按渠道规则计费，生成素材按镜头时长裁切使用。" onConfirm={() => perform(() => onGenerate(shot, revision))}>
+            <Popconfirm
+                title={`生成第 ${detail.shots.findIndex((item) => item.id === shot.id) + 1} 段视频？`}
+                description={`${audioLabel}模式${detail.videoRequestSeconds?.[shot.id] ? `，预计请求 ${detail.videoRequestSeconds[shot.id]} 秒` : ""}，按渠道规则计费。原分镜时间不变，可在成片页调整取用区间。${detail.videoDialogueWarnings?.[shot.id] || ""}`}
+                onConfirm={() => perform(() => onGenerate(shot, revision))}
+            >
                 <Button
                     size="small"
                     type={shot.resourceId ? "default" : "primary"}
@@ -378,7 +387,7 @@ export default function NarrationStudioView({
     const referenceWarning = referenceLimit && mergedRefCount > referenceLimit ? `两段共关联 ${mergedRefCount} 个参考资产，作品设置上限为 ${referenceLimit}，请核对合并后的参考顺序。` : "";
     function promptPreview(shot: NarrationShot) {
         const body = shot.videoPrompt;
-        const { matches } = narrationMentions(body, detail.mentionNames?.[shot.id] ?? {});
+        const { matches } = narrationMentions(body, detail.mentionNames?.[shot.id] ?? {}, [], soundMode === "audible");
         const selected = new Set(narrationReferenceIds(shot));
         const parts = [];
         let start = 0;
@@ -752,6 +761,7 @@ export default function NarrationStudioView({
                                     key={`controls:${editor.draft.id}`}
                                     detail={detail}
                                     shot={editor.draft}
+                                    audible={soundMode === "audible"}
                                     defaultModel={defaultVideoModel}
                                     promptModel={promptModel}
                                     aspectRatio={aspectRatio}
@@ -864,7 +874,7 @@ export default function NarrationStudioView({
                                             ref={reviewVideo}
                                             key={previewTake?.resourceId || current?.resourceId}
                                             controls
-                                            muted
+                                            muted={soundMode !== "audible"}
                                             playsInline
                                             preload="metadata"
                                             src={resourceFileUrl((previewTake?.resourceId || current?.resourceId)!)}
@@ -875,7 +885,9 @@ export default function NarrationStudioView({
                                         <div className={`drama-sg-video-empty ${current && shotState(detail, current).id === "busy" ? "is-busy" : ""}`}>
                                             <Film className="size-5" />
                                             <span>{mediaError ? "视频暂时无法播放" : current ? shotState(detail, current).label : "待生成视频"}</span>
-                                            <small>{(editor.draft.endMs - editor.draft.startMs) / 1000}s · 静音画面，配音在成片中导入</small>
+                                            <small>
+                                                {(editor.draft.endMs - editor.draft.startMs) / 1000}s · {soundMode === "audible" ? "有声画面" : "静音画面"}，解说配音在成片中导入
+                                            </small>
                                             {mediaError && (
                                                 <Button size="small" onClick={() => setMediaError(false)}>
                                                     重试播放

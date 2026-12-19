@@ -85,11 +85,11 @@ const download = spyOn(cutMedia, "downloadCutFile").mockImplementation(() => {})
 spyOn(cutMedia, "cutAssetUrl").mockResolvedValue({ url: "/preview.mp4", release: () => {} });
 spyOn(cutMedia, "cutLocalThumbnails").mockResolvedValue([]);
 spyOn(resources, "getResourceAccess").mockResolvedValue({ url: "/saved.mp4" } as never);
-async function showFinal(key: string, data: NarrationDetail = detail) {
+async function showFinal(key: string, data: NarrationDetail = detail, soundMode?: "silent" | "audible") {
     await act(async () =>
         root.render(
             <App>
-                <NarrationFinalView key={key} project={project} detail={data} episodeNumber={1} onOpenStudio={() => {}} onOpenShot={openShot} onPublish={save} />
+                <NarrationFinalView key={key} project={{ ...project, settings: { ...project.settings, soundMode } }} detail={data} episodeNumber={1} onOpenStudio={() => {}} onOpenShot={openShot} onPublish={save} />
             </App>,
         ),
     );
@@ -98,7 +98,7 @@ const duration = () => host.querySelector('[aria-label="时间线播放头"]')?.
 const textButton = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label);
 
 test("成片仅使用短剧时间线，保留原声和取用起点，本机草稿可恢复", async () => {
-    await showFinal("shared");
+    await showFinal("shared", detail, "audible");
     expect(read).toHaveBeenCalledWith(draftKey);
     expect(duration()).toBe("3000");
     expect(host.querySelector('[aria-label="剪辑时间线"]')).not.toBeNull();
@@ -125,6 +125,7 @@ test("成片仅使用短剧时间线，保留原声和取用起点，本机草�
     expect(duration()).toBe("4000");
     expect(host.textContent).toContain("已恢复本机草稿");
     await clickText("本机导出 MP4");
+    expect(renderTimeline.mock.calls.at(-1)?.[0].clips.map((c) => c.volume)).toEqual([1, 1, 1, 1]);
     expect(upload).not.toHaveBeenCalled();
     await clickText("上传并保存为本集成片");
     expect(save.mock.calls.at(-1)?.[0]).toEqual({ resourceId: "uploaded", renderHash: "render-1", expectedStateHash: "state-1", source: "timeline", durationMs: 4000 });
@@ -144,6 +145,7 @@ test("原片与分镜入口独立，按分镜合成不带自由剪辑，变更�
     await click("复制片段");
     await clickText("按分镜在本机合成 MP4");
     expect(renderTimeline.mock.calls.at(-1)?.[0].clips.map((c) => c.asset.segmentId)).toEqual(["a", "b", "c"]);
+    expect(renderTimeline.mock.calls.at(-1)?.[0].clips.map((c) => c.volume)).toEqual([0, 0, 0]);
     await clickText("上传并保存为本集成片");
     expect(save.mock.calls.at(-1)?.[0]).toMatchObject({ source: "storyboard", durationMs: 3000 });
     await showFinal("version");

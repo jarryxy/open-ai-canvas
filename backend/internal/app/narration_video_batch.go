@@ -39,6 +39,12 @@ func (s *Service) QueueNarrationVideos(user, id string, req NarrationVideoBatchR
 	if !narrationChoicePresent(p.Settings.Models["video"]) {
 		return nil, BadAuthRequest("请先选择视频模型")
 	}
+	if p.Settings.SoundMode == narrationAudible {
+		profile := s.narrationProjectProfile(p)
+		if profile == nil || !profile.GenerateAudio {
+			return nil, BadAuthRequest(narrationUnsupportedSound)
+		}
+	}
 	targets := map[string]bool{}
 	for _, target := range req.TargetIDs {
 		if target == "" || targets[target] {
@@ -55,6 +61,9 @@ func (s *Service) QueueNarrationVideos(user, id string, req NarrationVideoBatchR
 		}
 		if strings.TrimSpace(shot.VideoPrompt) == "" || shot.PromptStatus == "review" || shot.PromptStatus == "missing" {
 			return nil, BadAuthRequest(fmt.Sprintf("第 %d 段提示词未就绪", i+1))
+		}
+		if conflict := narrationSoundConflict(p.Settings.SoundMode, shot.VideoPrompt); conflict != "" {
+			return nil, BadAuthRequest(fmt.Sprintf("第 %d 段%s", i+1, conflict))
 		}
 		job := newNarrationJob(p, d, "video", shot.ID)
 		job.Regenerate = true

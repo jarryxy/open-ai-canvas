@@ -13,6 +13,7 @@ export function downloadNarrationJianying(episodeId: string, options: NarrationJ
             ["mode", options.mode ?? "formal"],
             ["captions", options.captions ? "1" : "0"],
             ["revision", options.revision],
+            ["sourceVolumes", JSON.stringify(options.sourceVolumes ?? {})],
             ["allowIncomplete", options.allowIncomplete ? "1" : "0"],
             ["allowStale", options.allowStale ? "1" : "0"],
         ],

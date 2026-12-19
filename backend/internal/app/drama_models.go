@@ -1233,6 +1233,11 @@ func zenModelWritingGuide(profile *dramaVideoProfile) string {
 
 func dramaWritingGuides(skillID, path, step string, profile *dramaVideoProfile) (guides []string, curated bool) {
 	switch skillID {
+	case narrationAudioSkill:
+		guides = []string{"references/voice-and-sound.md"}
+		if step == DramaStepPrompt || step == DramaStepScript {
+			guides = append(guides, "references/timeline-and-delivery.md")
+		}
 	case "laoli-script-adaptation":
 		if path == "SKILL.md" {
 			switch step {

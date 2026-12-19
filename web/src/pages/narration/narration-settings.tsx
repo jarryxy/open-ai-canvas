@@ -66,7 +66,13 @@ function ModelFields({ settings, onChange, aspectRatio, group }: { group: "defau
                         resolutionHint="对之后提交的镜头视频生效"
                         resolution={<VideoResolutionField option={videoOption} value={settings.videoResolution} onChange={(videoResolution) => onChange({ ...settings, videoResolution })} />}
                     />
-                    <p className="drama-cfg-note">镜头视频按静音生成。可在成片页导入配音、调整素材原声。</p>
+                    {settings.soundMode === "audible" && videoOption?.generateAudio === false ? (
+                        <p role="alert" className="narration-settings-warning">
+                            当前视频模型不支持有声生成，请更换支持音频生成的视频模型，或切换为静音模式。
+                        </p>
+                    ) : (
+                        <p className="drama-cfg-note">{settings.soundMode === "audible" ? "镜头保留角色对白与现场声音。" : "镜头视频按静音生成。"}可在成片页导入配音、调整素材原声。</p>
+                    )}
                 </>
             )}
             {group === "text" && (
@@ -239,7 +245,9 @@ export function NarrationSettingsPanel({ project, busy, onChanged }: { project: 
             await updateNarrationSettings(project.id, { expectedRevision: draft.revision, settings: draft.settings, name: draft.name, style: draft.style, aspectRatio: draft.aspectRatio });
             await onChanged();
             setDraft(null);
-            void message.success("设置已保存，新任务会使用新配置");
+            if ((draft.settings.soundMode || "silent") !== (project.settings.soundMode || "silent")) {
+                void message.success(`已切换为${draft.settings.soundMode === "audible" ? "有声" : "静音"}模式。已有分镜、提示词和视频已保留，可按需重写提示词。`);
+            } else void message.success("设置已保存，新任务会使用新配置");
         } catch (error) {
             setError(error instanceof Error ? error.message : "保存失败");
             await onChanged();
@@ -298,6 +306,7 @@ export function NarrationSettingsPanel({ project, busy, onChanged }: { project: 
                                 { label: "画幅", value: value.aspectRatio },
                                 { label: "视觉风格", value: value.style },
                                 { label: "文案来源", value: "分集 SRT" },
+                                { label: "声音模式", value: value.settings.soundMode === "audible" ? "有声模式" : "静音模式" },
                             ]}
                             panels={{
                                 workflow: <NarrationWorkflowSettings settings={value.settings} onChange={(settings) => set({ settings })} />,
@@ -332,7 +341,10 @@ export function NarrationSettingsPanel({ project, busy, onChanged }: { project: 
                                         </section>
                                         <section className="drama-cfg-card">
                                             <SettingsTitle title="文案、声音与世界观" />
-                                            <p className="drama-cfg-note">分镜以每集 SRT 文案和时间码为准。镜头视频按静音生成，人物可按剧情做说话动作。可在成片页导入配音、调整素材原声。</p>
+                                            <p className="drama-cfg-note">
+                                                分镜以每集 SRT 文案和时间码为准。{value.settings.soundMode === "audible" ? "对白按自然语速表演，生成素材可长于原字幕，后期可调整取用范围。" : "镜头视频按静音生成，人物可按剧情做说话动作。"}
+                                                可在成片页导入配音、调整素材原声。
+                                            </p>
                                             <label className="drama-field">
                                                 <span>作品世界锚卡</span>
                                                 <Input.TextArea

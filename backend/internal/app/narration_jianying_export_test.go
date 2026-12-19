@@ -45,6 +45,9 @@ func TestNarrationFormalDeliveryKeepsCrossCutCueAndRejectsPartial(t *testing.T) 
 		t.Fatalf("retimed draft: %+v", plan)
 	}
 	req.Revision = plan.Preview.Revision
+	if plan.Preview.Segments[0].Volume != 0 {
+		t.Fatal("silent storyboard should default to muted originals")
+	}
 	archive, err := s.PrepareNarrationJianyingDraft("owner", d.Episode.ID, req)
 	if err != nil {
 		t.Fatal(err)
@@ -117,11 +120,27 @@ func TestNarrationJianyingServerPreviewAndArchive(t *testing.T) {
 	if err := db.Model(d.Episode).Update("state_json", narrationJSON(state)).Error; err != nil {
 		t.Fatal(err)
 	}
-	req := NarrationJianyingDraftRequest{DraftRoot: "/Users/editor/Drafts", Captions: true}
-	preview, err := s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req)
+	p, err := s.narrationOwnedProject("owner", d.Episode.ProjectID)
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.Settings.SoundMode = narrationAudible
+	if err = s.repo.SaveNarrationProject(p); err != nil {
+		t.Fatal(err)
+	}
+	req := NarrationJianyingDraftRequest{DraftRoot: "/Users/editor/Drafts", Captions: true}
+	preview, err := s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req)
+	if err != nil || preview.Segments[0].Volume != 1 {
+		t.Fatal("audible storyboard should retain sound", err)
+	}
+	if err = json.Unmarshal([]byte(`{"sourceVolumes":{"shot":{"resourceId":"shot-video","volume":0.45}}}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	mixed, err := s.PreviewNarrationJianyingDraft("owner", d.Episode.ID, req)
+	if err != nil || mixed.Revision == preview.Revision || mixed.Segments[0].Volume != 0.45 {
+		t.Fatal("mix did not affect export or revision", err)
+	}
+	preview = mixed
 	if preview.AvailableSegments != 1 || preview.StaleSegments != 1 || preview.MediaBytes != 14 {
 		t.Fatalf("preview: %+v", preview)
 	}
@@ -180,7 +199,7 @@ func TestNarrationJianyingServerPreviewAndArchive(t *testing.T) {
 		t.Fatal(err)
 	}
 	clip := doc["tracks"].([]any)[0].(map[string]any)["segments"].([]any)[0].(map[string]any)
-	if clip["volume"] != float64(1) || clip["source_timerange"].(map[string]any)["start"] != float64(800000) {
+	if clip["volume"] != float64(0.45) || clip["source_timerange"].(map[string]any)["start"] != float64(800000) {
 		t.Fatalf("clip: %+v", clip)
 	}
 	if _, err = s.PreviewNarrationJianyingDraft("other", d.Episode.ID, req); err == nil {

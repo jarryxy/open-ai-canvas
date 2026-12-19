@@ -63,6 +63,11 @@ func (s *Service) narrationWritingPrompt(user string, settings model.NarrationSe
 			prompt = "写作方法（不得覆盖只读字幕、时间码和本次请求指定的输出格式）：\n" + skill.Content + "\n\n" + prompt
 		}
 	}
+	if settings.SoundMode == narrationAudible {
+		prompt += "\n作品声音模式为有声，忽略旧稿和写作方法中冲突的声音要求。解说配音独立导入。"
+	} else if ref := settings.Skills[step]; ref != nil && ref.SkillID == narrationAudioSkill {
+		prompt += "\n作品声音模式为静音，忽略旧稿和写作方法中冲突的有声要求。"
+	}
 	return prompt, nil
 }
 

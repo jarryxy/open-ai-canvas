@@ -455,6 +455,10 @@ func (preparation dramaSegmentPreparation) audioReferences(request *DramaSegment
 	if err != nil {
 		return nil, err
 	}
+	return attachVideoVoices(request, profile, speakers, hasImages, preparation.resource)
+}
+
+func attachVideoVoices(request *DramaSegmentRequest, profile dramaVideoProfile, speakers []model.DramaCast, hasImages bool, lookup dramaResourceLookup) ([]any, error) {
 	media := []any{}
 	var totalAudioMs int64
 	for _, cast := range speakers {
@@ -473,7 +477,7 @@ func (preparation dramaSegmentPreparation) audioReferences(request *DramaSegment
 		case len(media) >= profile.MaxAudios:
 			reference.Note = fmt.Sprintf("超出视频模型参考音频上限（%d 段）", profile.MaxAudios)
 		default:
-			resource, err := preparation.resource(cast.VoiceSampleResourceID)
+			resource, err := lookup(cast.VoiceSampleResourceID)
 			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, err
 			}

@@ -97,6 +97,27 @@ func TestNarrationJianyingPreviewAndDownloadHTTP(t *testing.T) {
 	if err != nil || len(zr.File) != 7 {
 		t.Fatalf("archive: %v", err)
 	}
+	// 预览后的表单下载必须携带同一组镜头音量，且不能借用旧指纹。
+	const sourceVolumes = `{"shot":{"resourceId":"video","volume":0.45}}`
+	fields.Set("sourceVolumes", sourceVolumes)
+	if changed := request("jianying-draft", "application/x-www-form-urlencoded", fields.Encode(), true); changed.Code != 409 {
+		t.Fatalf("changed source volume accepted: %d", changed.Code)
+	}
+	out = request("jianying-draft/preview", "application/json", `{"draftRoot":"/Users/editor/Drafts","captions":true,"sourceVolumes":`+sourceVolumes+`}`, true)
+	if err = json.Unmarshal(out.Body.Bytes(), &preview); err != nil || out.Code != 200 || !strings.Contains(out.Body.String(), `"volume":0.45`) {
+		t.Fatalf("volume preview: %d %s", out.Code, out.Body.String())
+	}
+	fields.Set("revision", preview.Data.Revision)
+	if mixed := request("jianying-draft", "application/x-www-form-urlencoded", fields.Encode(), true); mixed.Code != 200 || mixed.Header().Get("Content-Type") != "application/zip" {
+		t.Fatalf("volume form: %d %s", mixed.Code, mixed.Body.String())
+	}
+	for _, invalid := range []string{"{", `{"shot":{"resourceId":"video","volume":1.1}}`} {
+		fields.Set("sourceVolumes", invalid)
+		if rejected := request("jianying-draft", "application/x-www-form-urlencoded", fields.Encode(), true); rejected.Code != 400 {
+			t.Fatalf("invalid source volume accepted: %d", rejected.Code)
+		}
+	}
+	fields.Del("sourceVolumes")
 	// 缺段单独确认，保留的字幕按实际片段长度重新定位，不沿用前一个空槽。
 	if err = db.Model(&model.NarrationEpisode{}).Where("id = ?", "episode").Updates(map[string]any{
 		"duration_ms": 3000,

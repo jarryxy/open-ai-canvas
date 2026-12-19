@@ -25,6 +25,7 @@ import { narrationPromptStatus } from "@/lib/narration/review";
 
 export function NarrationVideoControls({
     detail,
+    audible,
     shot,
     defaultModel,
     promptModel,
@@ -41,6 +42,7 @@ export function NarrationVideoControls({
     onOpenAssets,
 }: {
     detail: NarrationDetail;
+    audible: boolean;
     shot: NarrationShot;
     defaultModel?: NarrationModelChoice;
     promptModel?: NarrationModelChoice;
@@ -70,7 +72,17 @@ export function NarrationVideoControls({
     const promptState = narrationPromptState(detail, shot);
     const reviewPrompt = narrationPromptStatus(shot) === "review";
     const choice = override || defaultModel;
-    const input = { revision: detail.episode.revision, expectedStateHash: detail.stateHash, kind: "video" as const, targetId: shot.id, logicalModelId: choice?.logicalModelId, provider: choice?.provider, model: choice?.model, config: choice?.config };
+    const input = {
+        revision: detail.episode.revision,
+        expectedStateHash: detail.stateHash,
+        expectedSoundMode: audible ? ("audible" as const) : ("silent" as const),
+        kind: "video" as const,
+        targetId: shot.id,
+        logicalModelId: choice?.logicalModelId,
+        provider: choice?.provider,
+        model: choice?.model,
+        config: choice?.config,
+    };
     const preview = useQuery({
         queryKey: ["narration", userId, "video-prepare", detail.episode.id, detail.videoPredecessors?.[shot.id], detail.continuityPlan?.[shot.id], input],
         queryFn: ({ signal }) => prepareNarrationVideo(detail.episode.id, input, signal),
@@ -81,7 +93,7 @@ export function NarrationVideoControls({
     const prepared = preview.data;
     const actual = prepared?.config.narrationContinuity as keyof typeof continuityLabels | undefined;
     const names = detail.mentionNames?.[shot.id] ?? {};
-    const { matches, rendered } = narrationMentions(shot.videoPrompt, names, prepared?.references);
+    const { matches, rendered } = narrationMentions(shot.videoPrompt, names, prepared?.references, audible);
     const sent = narrationSentPrompt(prepared, rendered);
     const sentChars = Array.from(sent).length;
     const maxChars = Number(prepared?.config.narrationPromptMaxChars) || 0;
@@ -137,8 +149,8 @@ export function NarrationVideoControls({
                       capability: "video",
                       videoOperation: String(prepared.config.narrationOperation || ""),
                       videoSeconds: String(prepared.config.videoSeconds || ""),
-                      input: { textCount: 1, imageCount: prepared.references.length, videoCount: 0, audioCount: 0, characterCount: 0 },
-                      options: { size: prepared.config.size || aspectRatio, vquality: prepared.config.videoResolution || prepared.config.vquality, videoGenerateAudio: false },
+                      input: { textCount: 1, imageCount: prepared.references.length, videoCount: 0, audioCount: prepared.referenceAudios?.length ?? 0, characterCount: 0 },
+                      options: { size: prepared.config.size || aspectRatio, vquality: prepared.config.videoResolution || prepared.config.vquality, videoGenerateAudio: String(prepared.config.videoGenerateAudio) === "true" },
                   }
                 : undefined,
         [prepared, aspectRatio],
@@ -169,7 +181,7 @@ export function NarrationVideoControls({
         { label: "生成方式", value: ({ reference_to_video: "参考图生视频", image_to_video: "图生视频（上一段尾帧作首帧）", text_to_video: "文生视频" } as Record<string, string>)[String(prepared?.config.narrationOperation)] || "待计算", tone: "info" },
         { label: "时长", value: prepared ? `${prepared.config.videoSeconds} 秒${maxSeconds ? `（模型单次最长 ${maxSeconds} 秒）` : ""}` : "待计算", tone: "info" },
         { label: "画面", value: `${aspectRatio}${prepared?.config.videoResolution || prepared?.config.vquality ? `（按 ${prepared.config.videoResolution || prepared.config.vquality} 出片）` : ""}`, tone: "info" },
-        { label: "声音", value: "静音画面，解说配音在成片中导入", tone: "info" },
+        { label: "声音", value: audible ? `角色对白与现场声，解说单独导入${prepared?.referenceAudios?.length ? `（参考音频 ${prepared.referenceAudios.length} 段）` : ""}` : "静音画面，解说配音在成片中导入", tone: "info" },
         { label: "视频模型", value: choice?.label || choice?.model || "作品默认", tone: "info" },
         { label: "提示词", value: dirty ? "修改未保存" : promptState.label, tone: dirty || promptState.busy || promptState.error || detail.needsReview || narrationPromptStatus(shot) !== "ready" ? "warn" : "ok" },
     ];
@@ -217,7 +229,8 @@ export function NarrationVideoControls({
                         }}
                     />
                     <NarrationModelPicker capability="video" size="sm" className="drama-sdx-model" disabled={disabled || pending} value={choice} onChange={setOverride} aspectRatio={aspectRatio} requirements={requirements} />
-                    <Tooltip title={maxSeconds ? `按本段镜头时长生成；模型单次最长 ${maxSeconds} 秒` : "按本段镜头时长生成"}>
+                    <span className="drama-sdx-chip">{audible ? "有声" : "静音"}</span>
+                    <Tooltip title={`${audible ? "按画面和明确对白估算素材时长" : "按本段镜头时长生成"}${maxSeconds ? `，模型单次最长 ${maxSeconds} 秒` : ""}`}>
                         <span className="drama-sdx-chip">{prepared ? `${prepared.config.videoSeconds}s` : "—"}</span>
                     </Tooltip>
                     <Tooltip title="画幅随作品设置">
@@ -273,6 +286,7 @@ export function NarrationVideoControls({
                                 preview.isFetching ||
                                 preview.isError ||
                                 noQuote ||
+                                !!prepared.config.narrationSoundConflict ||
                                 overLimit ||
                                 usage.unknown.length > 0 ||
                                 promptState.busy ||
@@ -293,6 +307,16 @@ export function NarrationVideoControls({
                         </Button>
                     </div>
                 )}
+                {!dirty && !!prepared?.config.narrationSoundConflict && (
+                    <p role="alert" className="narration-studio-error">
+                        {String(prepared.config.narrationSoundConflict)}
+                    </p>
+                )}
+                {!dirty && !!prepared?.config.narrationDialogueWarning && (
+                    <p role="alert" className="narration-studio-error">
+                        {String(prepared.config.narrationDialogueWarning)}
+                    </p>
+                )}
                 {noQuote && (
                     <p role="alert" className="narration-studio-error">
                         当前规格无报价，请调整分段或更换模型。
@@ -312,7 +336,7 @@ export function NarrationVideoControls({
                             {label}
                         </span>
                     ))}
-                    <small>同场换景别可选“参考前镜起幅”。不等前镜时选“重新起幅”，仅按文字衔接。连续动作需要跟拍时请在正文中写明。仅画内发言者需要无声嘴型。</small>
+                    <small>同场换景别可选“参考前镜起幅”。不等前镜时选“重新起幅”，仅按文字衔接。连续动作需要跟拍时请在正文中写明。{audible ? "有对白时请写成「角色说：“台词”」，方便估算素材时长。解说单独导入。" : "仅画内发言者需要无声嘴型。"}</small>
                 </div>
                 <NarrationPromptRewrite detail={detail} shot={shot} prepared={prepared} model={promptModel} applyDisabled={editingDisabled || pending || saving || promptState.busy} onApply={(candidate) => onSave(candidate.shot, candidate.patch)} />
                 {(promptState.busy || promptState.error) && (

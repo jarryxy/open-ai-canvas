@@ -11,15 +11,25 @@ export function narrationMentionToken(names: Names, id: string, title: string) {
 
 // The server supplies the shot's unambiguous names, including the selected look's parent.
 // Match longer names even if their picture was omitted, so a shorter name cannot take over.
-export function narrationMentions(body: string, names: Names, refs: NarrationVideoPreparation["references"] = []) {
+export function narrationMentions(body: string, names: Names, refs: NarrationVideoPreparation["references"] = [], audible = false) {
     const keys = Object.keys(names)
         .filter((name) => !name.startsWith("@[") && Array.from(name).length >= 2 && body.includes(name))
         .sort((a, b) => b.length - a.length);
     const slots = new Map(refs.map((ref, i) => [ref.id, i + 1]));
     const special = /@\[([^\]\r\n]+)\]|@?(?:参考图|图)\s*([0-9]+)/y;
+    const quote = /“[^”\n]*”|"[^"\n]*"|「[^」\n]*」/y;
     const matches: Mention[] = [];
     let rendered = "";
     for (let offset = 0; offset < body.length;) {
+        if (audible) {
+            quote.lastIndex = offset;
+            const quoted = quote.exec(body)?.[0];
+            if (quoted) {
+                rendered += quoted.replace(/@\[([^\]\r\n]+)\]/g, "$1");
+                offset += quoted.length;
+                continue;
+            }
+        }
         special.lastIndex = offset;
         const match = special.exec(body);
         const text = match?.[0] ?? keys.find((key) => body.startsWith(key, offset));

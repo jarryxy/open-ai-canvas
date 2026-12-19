@@ -153,6 +153,9 @@ func narrationProgressSummary(d *NarrationDetail, latest map[string]NarrationTas
 }
 
 func normalizeNarrationProject(p *model.NarrationProject) {
+	if p.Settings.SoundMode == "" {
+		p.Settings.SoundMode = narrationSilent
+	}
 	p.Settings.Assets = p.Settings.Assets.Normalized()
 	if p.Settings.Models == nil {
 		p.Settings.Models = map[string]model.NarrationModelChoice{}
@@ -379,6 +382,7 @@ func (s *Service) SaveNarrationSettings(user, id string, req NarrationSettingsRe
 	if p.AspectRatio != "16:9" && p.AspectRatio != "9:16" && p.AspectRatio != "1:1" {
 		return nil, BadAuthRequest("画幅无效")
 	}
+	applyNarrationSound(&req.Settings, p.Settings.SoundMode)
 	if err = s.validateNarrationSettings(user, &req.Settings, p.AspectRatio); err != nil {
 		return nil, err
 	}
@@ -685,9 +689,15 @@ func (s *Service) NarrationWorkbench(user, id string) (*NarrationWorkbench, erro
 	return out, nil
 }
 
+// The queue owns this snapshot. An HTTP generation request cannot override it.
+type narrationQueuedRequest struct {
+	NarrationGenerationRequest
+	SoundMode string `json:"soundMode,omitempty"`
+}
+
 func newNarrationJob(p *model.NarrationProject, d *NarrationDetail, kind, target string) model.NarrationJob {
 	choice := narrationChoiceFor(p, d, kind, target)
-	req := NarrationGenerationRequest{Revision: d.Episode.Revision, Kind: kind, TargetID: target, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config}
+	req := narrationQueuedRequest{NarrationGenerationRequest: NarrationGenerationRequest{Revision: d.Episode.Revision, Kind: kind, TargetID: target, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config}, SoundMode: firstNonEmpty(p.Settings.SoundMode, narrationSilent)}
 	job := model.NarrationJob{ID: newID(), ProjectID: p.ID, EpisodeID: d.Episode.ID, SlotKey: narrationJobSlot(d.Episode.ID, d.Episode.Revision, kind, target), Revision: d.Episode.Revision, Kind: kind, TargetID: target, Status: "queued", Attempt: 1, RequestJSON: narrationJSON(req), CreatedAt: time.Now(), UpdatedAt: time.Now()}
 	if kind == "video" {
 		job.ParentID = d.VideoPredecessors[target]
@@ -743,9 +753,7 @@ func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest)
 				if narrationTargetExists(d, job.Kind, job.TargetID) {
 					next := newNarrationJob(p, d, job.Kind, job.TargetID)
 					next.Regenerate = true
-					if job.Kind != "video" || !narrationChoicePresent(p.Settings.Models["video"]) {
-						next.RequestJSON = job.RequestJSON
-					}
+					next.RequestJSON = job.RequestJSON
 					retry = append(retry, next)
 					seen[key] = true
 				}
@@ -760,56 +768,47 @@ func (s *Service) RetryFailedNarration(user, id string, req NarrationRunRequest)
 			}
 			job := newNarrationJob(p, d, row.Kind, row.TargetID)
 			job.Regenerate = true
-			// The latest project selection wins. Without one, retain the original
-			// public task's sanitized model configuration for a faithful retry.
-			if !narrationChoicePresent(narrationChoiceFor(p, d, row.Kind, row.TargetID)) {
-				rawTask, readErr := s.repo.TaskForUser(user, row.TaskID)
-				if readErr != nil {
-					return nil, readErr
-				}
-				var input struct {
-					Config map[string]any `json:"config"`
-				}
-				if json.Unmarshal([]byte(rawTask.InputJSON), &input) != nil {
-					return nil, BadAuthRequest("原任务参数无法读取，请先设置模型")
-				}
+			rawTask, readErr := s.repo.TaskForUser(user, row.TaskID)
+			if readErr != nil {
+				return nil, readErr
+			}
+			var input struct {
+				Config    map[string]any    `json:"config"`
+				SoundMode string            `json:"narrationSoundMode"`
+				Protected bool              `json:"narrationIncludeProtected"`
+				Bases     map[string]string `json:"narrationPromptBases"`
+			}
+			if strings.TrimSpace(rawTask.InputJSON) != "" && json.Unmarshal([]byte(rawTask.InputJSON), &input) != nil {
+				return nil, BadAuthRequest("原任务参数无法读取，请先设置模型")
+			}
+			var request narrationQueuedRequest
+			if err = json.Unmarshal([]byte(job.RequestJSON), &request); err != nil {
+				return nil, err
+			}
+			request.SoundMode = firstNonEmpty(input.SoundMode, narrationSilent)
+			if !narrationChoicePresent(narrationChoiceFor(p, d, row.Kind, row.TargetID)) || (row.Kind == "video" && (row.Task.LogicalModelID != "" || (row.Task.Model != "" && stringValue(input.Config["channelId"]) != ""))) {
 				choice := model.NarrationModelChoice{LogicalModelID: row.Task.LogicalModelID, Provider: row.Task.Provider, Model: row.Task.Model, Config: narrationSafeRetryConfig(input.Config)}
 				if choice.LogicalModelID != "" {
 					choice.Provider, choice.Model = "", ""
 					delete(choice.Config, "channelId")
 					delete(choice.Config, "model")
 				}
-				job.RequestJSON = narrationJSON(NarrationGenerationRequest{Revision: e.Revision, Kind: row.Kind, TargetID: row.TargetID, LogicalModelID: choice.LogicalModelID, Provider: choice.Provider, Model: choice.Model, Config: choice.Config})
+				request.LogicalModelID, request.Provider, request.Model, request.Config = choice.LogicalModelID, choice.Provider, choice.Model, choice.Config
 			}
 			if row.Kind == "prompts" && row.TargetID == "" && len(row.TargetIDs) > 0 {
-				raw, err := s.repo.TaskForUser(user, row.TaskID)
-				if err != nil {
-					return nil, err
-				}
-				var original struct {
-					Protected bool              `json:"narrationIncludeProtected"`
-					Bases     map[string]string `json:"narrationPromptBases"`
-				}
-				if err = json.Unmarshal([]byte(raw.InputJSON), &original); err != nil {
-					return nil, err
-				}
-				var request NarrationGenerationRequest
-				if err = json.Unmarshal([]byte(job.RequestJSON), &request); err != nil {
-					return nil, err
-				}
-				request.IncludeProtected = original.Protected
+				request.IncludeProtected = input.Protected
 				request.ExpectedStateHash = d.StateHash
 				request.TargetIDs = []string{}
 				for i, shot := range d.Shots {
-					if base, ok := original.Bases[shot.ID]; ok && base == narrationDigest(narrationPromptBasis(d.NarrationState, i, d.Cues), shot.VideoPrompt, shot.PromptSource) && (shot.VideoPrompt == "" || shot.PromptSource == "ai" || original.Protected) {
+					if base, ok := input.Bases[shot.ID]; ok && base == narrationDigest(narrationPromptBasis(d.NarrationState, i, d.Cues), shot.VideoPrompt, shot.PromptSource) && (shot.VideoPrompt == "" || shot.PromptSource == "ai" || input.Protected) {
 						request.TargetIDs = append(request.TargetIDs, shot.ID)
 					}
 				}
 				if len(request.TargetIDs) == 0 {
 					continue
 				}
-				job.RequestJSON = narrationJSON(request)
 			}
+			job.RequestJSON = narrationJSON(request)
 			retry = append(retry, job)
 		}
 	}

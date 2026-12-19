@@ -7,6 +7,8 @@ description: 从产品功能快速定位主要代码入口
 
 ## 文案解说
 
+`web/src/pages/narration/narration-workflow-settings.tsx` 和 `web/src/lib/narration/sound.ts` 负责声音模式选择与默认技能联动。`backend/internal/app/narration_sound.go` 处理设置、声音要求冲突、角色台词、声线和生成时长。`narration.go` 统一片场、画布和任务请求，`narration_controls.go` 与 `narration_scheduler.go` 保存并恢复任务声音模式。剪辑台按素材设置初始音量，`narration_jianying_export.go` 校验剪映交付使用的镜头原声。
+
 `pages/narration/narration-prompt-exchange.tsx` 处理提示词导出、导入和预览。`app/narration_prompt_export.go` 复用正式生成准备逻辑并校验导出上下文。`app/narration_text_result.go` 供在线任务与外部结果共用，负责解析、校验和构建待保存状态。`repository/narration_prompt_exports.go` 管理历史和采用记录，分集与资产写入统一经过 `ApplyNarrationResult`。
 
 分集镜头规范化和分镜依据计算位于 `backend/internal/narration/`。服务端由 `backend/internal/app/narration_review.go` 判定正文与视频状态、校验确认及恢复操作。前端 `web/src/lib/narration/segments.ts` 计算镜头编辑后的即时摘要，`web/src/lib/narration/review.ts` 选择批量提示词目标。分集详情返回的状态用于文案、片场与制作进度。

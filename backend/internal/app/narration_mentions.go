@@ -66,6 +66,8 @@ func narrationMentionNames(shot narration.Shot, assets map[string]narration.Asse
 var narrationMentionPattern = regexp.MustCompile(`^(?:@\[([^\]\r\n]+)\]|@?(?:参考图|图)\s*[0-9]+)`)
 var narrationExplicitMention = regexp.MustCompile(`@\[([^\]\r\n]+)\]`)
 
+var narrationQuotedText = regexp.MustCompile(`^(?:“[^”\n]*”|"[^"\n]*"|「[^」\n]*」)`)
+
 // Only bind tokens present in the accepted body. The server owns the mapping.
 func bindNarrationMentions(shot *narration.Shot, assets []narration.Asset) {
 	matches := narrationExplicitMention.FindAllStringSubmatch(shot.VideoPrompt, -1)
@@ -86,7 +88,7 @@ func bindNarrationMentions(shot *narration.Shot, assets []narration.Asset) {
 	}
 }
 
-func narrationRenderMentions(shot narration.Shot, assets map[string]narration.Asset, refs []any) string {
+func narrationRenderMentions(shot narration.Shot, assets map[string]narration.Asset, refs []any, soundMode string) string {
 	names := narrationMentionNames(shot, assets)
 	slots := map[string]int{}
 	for i, id := range narrationReferenceIDs(refs) {
@@ -102,6 +104,14 @@ func narrationRenderMentions(shot narration.Shot, assets map[string]narration.As
 	var out strings.Builder
 	text := strings.TrimSpace(shot.VideoPrompt)
 	for len(text) > 0 {
+		// 图号只用于画面指引，避免模型把自动追加的图号读成台词。
+		if soundMode == narrationAudible {
+			if quote := narrationQuotedText.FindString(text); quote != "" {
+				out.WriteString(narrationExplicitMention.ReplaceAllString(quote, "$1"))
+				text = text[len(quote):]
+				continue
+			}
+		}
 		var name, id string
 		if match := narrationMentionPattern.FindStringSubmatch(text); match != nil {
 			text = text[len(match[0]):]

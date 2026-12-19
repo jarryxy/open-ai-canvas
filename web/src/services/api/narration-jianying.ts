@@ -1,7 +1,7 @@
 import { http } from "./request";
 
 export type NarrationDraftMode = "formal" | "rough";
-export type NarrationJianyingOptions = { draftRoot: string; captions: boolean; mode?: NarrationDraftMode };
+export type NarrationJianyingOptions = { draftRoot: string; captions: boolean; mode?: NarrationDraftMode; sourceVolumes?: Record<string, { resourceId: string; volume: number }> };
 export type NarrationJianyingPreview = {
     draftRoot: string;
     revision: string;
@@ -12,7 +12,7 @@ export type NarrationJianyingPreview = {
     durationMs: number;
     mediaBytes: number;
     captionCount: number;
-    segments: { index: number; title: string; included: boolean; stale: boolean; reason?: string; durationMs: number; sourceDurationMs: number; durationEstimated: boolean }[];
+    segments: { index: number; title: string; included: boolean; stale: boolean; volume?: number; reason?: string; durationMs: number; sourceDurationMs: number; durationEstimated: boolean }[];
     warnings: string[];
 };
 export function previewNarrationJianying(episodeId: string, options: NarrationJianyingOptions, signal?: AbortSignal) {

@@ -45,17 +45,25 @@ func TestNarrationMentionSlots(t *testing.T) {
 	}
 	shot := narration.Shot{AssetIDs: []string{"look", "prop"}, SceneIDs: []string{"room"}, VideoPrompt: "林晚进入客厅，晚晚看向客厅挂钟。@[林晚 · 婚服]回头。"}
 	refs := []any{map[string]any{"id": "continuation"}, map[string]any{"id": "room"}, map[string]any{"id": "look"}}
-	if got := narrationRenderMentions(shot, pool, refs); got != "林晚（参考图3）进入客厅（参考图2），晚晚（参考图3）看向客厅挂钟。林晚 · 婚服（参考图3）回头。" {
+	if got := narrationRenderMentions(shot, pool, refs, narrationSilent); got != "林晚（参考图3）进入客厅（参考图2），晚晚（参考图3）看向客厅挂钟。林晚 · 婚服（参考图3）回头。" {
+		t.Fatal(got)
+	}
+	speech := shot
+	speech.VideoPrompt = `林晚说：“我叫林晚。”指着@[客厅]说：「去@[客厅]。」又说："晚晚。"`
+	if got := narrationRenderMentions(speech, pool, refs, narrationAudible); got != `林晚（参考图3）说：“我叫林晚。”指着客厅（参考图2）说：「去客厅。」又说："晚晚。"` {
+		t.Fatal(got)
+	}
+	if got := narrationRenderMentions(speech, pool, refs, narrationSilent); got != `林晚（参考图3）说：“我叫林晚（参考图3）。”指着客厅（参考图2）说：「去客厅（参考图2）。」又说："晚晚（参考图3）。"` {
 		t.Fatal(got)
 	}
 	bindNarrationMentions(&shot, []narration.Asset{pool["actor"], pool["look"]})
 	shot.AssetIDs = append(shot.AssetIDs, "other")
 	shot.VideoPrompt = "林晚，@[林晚 · 婚服]，参考图1"
 	pool["look"] = narration.Asset{ID: "look", Name: "红衣", ParentID: "actor"}
-	if got := narrationRenderMentions(shot, pool, refs[1:]); got != "林晚，林晚 · 婚服（参考图2），参考图1" {
+	if got := narrationRenderMentions(shot, pool, refs[1:], narrationSilent); got != "林晚，林晚 · 婚服（参考图2），参考图1" {
 		t.Fatal(got)
 	}
-	if got := narrationRenderMentions(shot, pool, nil); got != "林晚，林晚 · 婚服，参考图1" {
+	if got := narrationRenderMentions(shot, pool, nil, narrationSilent); got != "林晚，林晚 · 婚服，参考图1" {
 		t.Fatal(got)
 	}
 }

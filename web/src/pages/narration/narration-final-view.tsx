@@ -49,11 +49,12 @@ export default function NarrationFinalView({
                               durationMs: take?.durationMs || 0,
                               sourceInMs: shot.sourceInMs,
                               contentDurationMs: take?.contentDurationMs,
+                              defaultVolume: project.settings?.soundMode === "audible" ? 1 : 0,
                           }
                         : undefined,
                 };
             }),
-        [detail.shots, detail.assets, detail.videoTakes],
+        [detail.shots, detail.assets, detail.videoTakes, project.settings?.soundMode],
     );
     const ready = !needsReview && segments.length > 0 && segments.every((segment) => segment.asset);
     return (
@@ -77,7 +78,7 @@ export default function NarrationFinalView({
                 onOpenStudio={onOpenStudio}
                 onOpenSegment={(index) => (segments[index] ? onOpenShot(segments[index].id) : onOpenStudio())}
                 onPublish={ready ? (resourceId, source, durationMs, signal) => onPublish({ resourceId, source, durationMs, renderHash, expectedStateHash: stateHash }, signal) : undefined}
-                renderDraft={(onClose) => <NarrationJianyingPanel title={episode.title} input={{ episodeId: episode.id, renderHash }} onClose={onClose} />}
+                renderDraft={(onClose, clips) => <NarrationJianyingPanel title={episode.title} input={{ episodeId: episode.id, renderHash }} clips={clips} onClose={onClose} />}
             />
         </div>
     );

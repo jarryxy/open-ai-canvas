@@ -4,6 +4,7 @@ import { SettingsTitle } from "@/components/production/settings-layout";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
 import { SettingsRow } from "@/components/ui/product/settings-row";
 import type { NarrationSettings } from "@/services/api/narration";
+import { narrationSoundOptions, withNarrationSound } from "@/lib/narration/sound";
 
 type WorkflowOption<T extends string> = { value: T; label: string; title: string };
 export const NARRATION_CONTINUITY_OPTIONS: WorkflowOption<NonNullable<NarrationSettings["videoContinuity"]>>[] = [
@@ -20,8 +21,9 @@ export function NarrationWorkflowSettings({ settings, onChange }: { settings: Na
     return (
         <>
             <section className="drama-cfg-card">
-                <SettingsTitle title="制作流程" detail="逐步手动制作，设置镜头衔接和并发数" icon={<Film className="size-4" />} />
+                <SettingsTitle title="制作流程" detail="设置适用于作品的所有分集，切换声音模式会同步调整默认写作技能" icon={<Film className="size-4" />} />
                 <div className="drama-cfg-rows">
+                    <WorkflowChoice label="声音模式" value={settings.soundMode || "silent"} options={narrationSoundOptions} onChange={(mode) => onChange(withNarrationSound(settings, mode))} />
                     <WorkflowChoice label="镜头衔接" value={settings.videoContinuity || "parallel"} options={NARRATION_CONTINUITY_OPTIONS} onChange={(videoContinuity) => onChange({ ...settings, videoContinuity })} />
                 </div>
             </section>

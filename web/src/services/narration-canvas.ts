@@ -1,5 +1,5 @@
 import { http } from "@/services/api/request";
-import type { NarrationDetail, NarrationModelChoice } from "@/services/api/narration";
+import type { NarrationDetail, NarrationModelChoice, NarrationVideoPreparation } from "@/services/api/narration";
 import { createCanvasProjectWithRemoteSync, loadAssetsForUse } from "@/services/user-data-sync";
 
 const path = (id: string) => `/narration/projects/${encodeURIComponent(id)}`;
@@ -9,6 +9,7 @@ export type NarrationCanvasPreparation = {
     mode: "image" | "video";
     config: Record<string, unknown>;
     choice: NarrationModelChoice;
+    referenceAudios?: NarrationVideoPreparation["referenceAudios"];
     references: { id: string; name?: string; storageKey: string; role?: string; width?: number; height?: number }[];
 };
 export const prepareNarrationCanvas = (episodeId: string, revision: number, kind: "image" | "video", targetId: string) =>

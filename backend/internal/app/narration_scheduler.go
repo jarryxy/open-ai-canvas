@@ -342,8 +342,8 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 		hasPending = true
 		if job.Status == "queued" {
 			choice := narrationChoiceFor(latestProject, d, job.Kind, job.TargetID)
-			if !batchVideo && narrationChoicePresent(choice) {
-				var retry NarrationGenerationRequest
+			if job.Kind != "video" && narrationChoicePresent(choice) {
+				var retry narrationQueuedRequest
 				if err := json.Unmarshal([]byte(job.RequestJSON), &retry); err != nil {
 					return err
 				}
@@ -359,10 +359,12 @@ func (s *Service) advanceNarrationProject(ctx context.Context, user, id string) 
 				continue
 			}
 		}
-		var req NarrationGenerationRequest
-		if err = json.Unmarshal([]byte(job.RequestJSON), &req); err != nil {
+		var queued narrationQueuedRequest
+		if err = json.Unmarshal([]byte(job.RequestJSON), &queued); err != nil {
 			return err
 		}
+		req := queued.NarrationGenerationRequest
+		req.queuedSoundMode = firstNonEmpty(queued.SoundMode, narrationSilent)
 		req.IdempotencyKey = fmt.Sprintf("%s:%d", job.ID, job.Attempt)
 		if job.Kind == "video" {
 			req.videoJobID = job.ID

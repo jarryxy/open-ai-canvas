@@ -19,6 +19,18 @@ const prepared: NarrationCanvasPreparation = {
 };
 
 describe("narration canvas projection", () => {
+    it("有声精修把角色样本连接为音频，切回静音只撤下对应连线", () => {
+        const input = { project, data, target: { kind: "shot" as const, id: "s" }, assets: new Map<string, string>(), nodes: [], connections: [] };
+        const audible = { ...prepared, prompt: "角色对白", config: { ...prepared.config, videoGenerateAudio: "true" }, referenceAudios: [{ id: "参考音频1", name: "参考音频1", storageKey: "resource:voice", mimeType: "audio/wav", durationMs: 3000 }] };
+        const first = projectNarrationTarget({ ...input, prepared: audible });
+        const audio = first.nodes.find((n) => n.type === "audio")!;
+        expect(audio.metadata?.storageKey).toBe("resource:voice");
+        expect(first.nodes.find((n) => n.type === "video")?.metadata?.generationSpec?.options.generateAudio).toBe(true);
+        expect(first.connections.map((c) => c.fromNodeId)).toContain(audio.id);
+        const next = projectNarrationTarget({ ...input, ...first, prepared, refreshReferences: true });
+        expect(next.connections).toHaveLength(1);
+        expect(next.connections[0].fromNodeId).not.toBe(audio.id);
+    });
     it("syncs an existing tail-only shot to asset references and readable prompt", () => {
         const input = { project, data, target: { kind: "shot" as const, id: "s" }, assets: new Map<string, string>(), nodes: [], connections: [] };
         const first = projectNarrationTarget({ ...input, prepared: { ...prepared, prompt: "old JSON", references: [{ id: "continuation", storageKey: "resource:tail", role: "first_frame" }] } });

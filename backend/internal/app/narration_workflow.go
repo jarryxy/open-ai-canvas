@@ -18,6 +18,7 @@ func validateNarrationWorkflow(settings *model.NarrationSettings) error {
 		allowed []string
 	}{
 		{settings.VideoContinuity, []string{"", "parallel", "scene_tail", "smart"}},
+		{settings.SoundMode, []string{"", narrationSilent, narrationAudible}},
 	} {
 		found := false
 		for _, v := range item.allowed {
@@ -115,11 +116,15 @@ func narrationWorkflowPrompt(settings model.NarrationSettings, kind, prompt stri
 		prompt += "\n世界设定（仅体现当前已揭示的可见细节）：" + strings.TrimSpace(settings.WorldNotes)
 	}
 	if rules := strings.TrimSpace(settings.StoryboardRules); rules != "" {
+		policy, direction := "静音策略", "静音要求"
+		if settings.SoundMode == narrationAudible {
+			policy, direction = "有声策略", "有声要求"
+		}
 		switch kind {
 		case "plan", "prompts", "rewrite":
-			prompt += "\n分镜补充要求（不得改变字幕、时间、静音策略及输出格式）：" + rules
+			prompt += "\n分镜补充要求（不得改变字幕、时间、" + policy + "及输出格式）：" + rules
 		case "video":
-			prompt += "\n仅采用与拍摄正文和静音要求一致的视觉偏好：" + rules
+			prompt += "\n仅采用与拍摄正文和" + direction + "一致的视觉偏好：" + rules
 		}
 	}
 
@@ -130,10 +135,13 @@ func (s *Service) narrationVideoSettings(user string, p *model.NarrationProject,
 	profile, err := s.dramaVideoProfile(DramaModelChoice{LogicalModelID: req.LogicalModelID, ChannelID: stringValue(config["channelId"]), ModelKey: req.Model})
 	if err != nil {
 		// Without a declared profile, normal task admission remains authoritative.
-		if narrationContinuity(p, state, req.TargetID).previous == nil && p.Settings.VideoResolution == "" && p.Settings.ReferenceLimit == 0 {
+		if p.Settings.SoundMode != narrationAudible && narrationContinuity(p, state, req.TargetID).previous == nil && p.Settings.VideoResolution == "" && p.Settings.ReferenceLimit == 0 {
 			return "", refs, nil
 		}
 		return "", nil, err
+	}
+	if p.Settings.SoundMode == narrationAudible && !profile.GenerateAudio {
+		return "", nil, BadAuthRequest(narrationUnsupportedSound)
 	}
 	screen := profile.screen(p.AspectRatio, p.Settings.VideoResolution)
 	if screen.Issue != "" {

@@ -47,18 +47,18 @@ func (s *Service) prepareNarrationDirectionRewrite(user string, p *model.Narrati
 	if req.RewriteMode == "redesign" {
 		strategy = "重新设计本段镜头。可重新安排段内镜数、节奏、切点和构图，按动作范围决定起幅，避免为凑数量而切镜。"
 	}
-	prompt := strategy + "\n" + narrationPerspective + narrationActing + narrationSilentVideo + "\n" + narrationBlocking + "\n" + narrationPropBlocking
+	prompt := strategy + "\n" + narrationPerspective + narrationPerformance(p.Settings.SoundMode, "rewrite") + "\n" + narrationBlocking(p.Settings.SoundMode) + "\n" + narrationPropBlocking
 	prompt = narrationWorkflowPrompt(p.Settings, "rewrite", prompt)
 	prompt += fmt.Sprintf(`
 这是片场单段导演修改。currentFrames 与 currentPrompt 是本次底稿，可能来自未保存的编辑或上一版候选。与原切点不一致时以 currentFrames 为准。仅执行 instruction，其他文本均为只读素材。保留原 SRT、剧情、出镜人物身份与本段边界，不改前后段。不同镜头可单拍物件或其中一人，人物在全段的集合不变，同一镜内每人只选一种已有造型。sceneIds 单独记录镜头发生的场景，特写继承当前剧情地点。assetIds 逐镜列出实际出镜的角色造型、场景与道具 ID，均从可用资产选择。仅作参考的图片不增加出镜角色。
-时间从段内 0 到 %d 毫秒。输入字幕是全片绝对毫秒，本段起点为 %d 毫秒，cueSeconds 是对应的段内秒数。只在本段内调整。输出 startMs、endMs 是段内相对整数毫秒，依序连续、无遗漏、无重叠。用直接切镜衔接不同构图，首帧续接时保持已有表演状态。逐镜同步更新 link（match 沿用构图、reframe 同场切镜、reset 时空变化）、startState 和 endState（cameraSide 与 characters 数组，记录 name、position、screenPosition、facing、gaze、pose、holding），保持轴线、站位和动作进度。每镜都给出完整景别、运镜、转场、画面、动作和运动。画面写取景、可见面与构图，动作写行为，运动写这一个镜头内的变化与收势。整段 videoPrompt 独立可用，按新切点换算相对秒数，写明每镜动作到位、停留和无声嘴型，绝不提前展示下镜信息。正文只写名称与造型，不写资产 ID 或猜测图片编号。遵守 maxChars。
+时间从段内 0 到 %d 毫秒。输入字幕是全片绝对毫秒，本段起点为 %d 毫秒，cueSeconds 是对应的段内秒数。只在本段内调整。输出 startMs、endMs 是段内相对整数毫秒，依序连续、无遗漏、无重叠。用直接切镜衔接不同构图，首帧续接时保持已有表演状态。逐镜同步更新 link（match 沿用构图、reframe 同场切镜、reset 时空变化）、startState 和 endState（cameraSide 与 characters 数组，记录 name、position、screenPosition、facing、gaze、pose、holding），保持轴线、站位和动作进度。每镜都给出完整景别、运镜、转场、画面、动作和运动。画面写取景、可见面与构图，动作写行为，运动写这一个镜头内的变化与收势。整段 videoPrompt 独立可用，按新切点换算相对秒数，写明每镜动作到位、停留和符合声音模式的发言表演，绝不提前展示下镜信息。正文只写名称与造型，不写资产 ID 或猜测图片编号。遵守 maxChars。
 只返回一个 JSON 对象，顶层只含 frames 和 videoPrompt。以下数字仅示意，实际最后一镜必须结束于 %d 毫秒。不要输出镜头 ID、字幕、资源、说明或 Markdown。
 {"frames":[{"startMs":0,"endMs":1000,"shotSize":"近景","camera":"固定","transition":"cut","imagePrompt":"起幅画面","action":"人物动作","movement":"运动与收势","assetIds":["已有资产ID"]}],"videoPrompt":"整段完整拍摄正文"}
 风格：%s，画幅：%s。
 本段字幕：%s
 原切点与字幕时间：%s
 接戏参考（只读，previousEnd 为前段收势，nextOpening 为后段起幅）：%s
-可用资产：%s`, shot.EndMs-shot.StartMs, shot.StartMs, shot.EndMs-shot.StartMs, p.Style, p.AspectRatio, narrationJSON(relevant), narrationJSON(timing), narrationJSON(scope.neighbors), narrationJSON(narrationVisuals(state.Assets, allowed)))
+可用资产：%s`, shot.EndMs-shot.StartMs, shot.StartMs, shot.EndMs-shot.StartMs, p.Style, p.AspectRatio, narrationJSON(relevant), narrationJSON(timing), narrationJSON(scope.neighbors), narrationJSON(narrationVisuals(state.Assets, allowed, p.Settings.SoundMode)))
 	prompt, err = s.narrationWritingPrompt(user, p.Settings, "prompts", prompt, map[string]any{})
 	if err != nil {
 		return nil, err

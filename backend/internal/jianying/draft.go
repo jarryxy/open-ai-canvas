@@ -24,6 +24,7 @@ const CoverFile = "draft_cover.jpg"
 
 // Clip 是主视频轨上按顺序首尾相接的一段视频。
 type Clip struct {
+	Volume *float64
 	// FileName 是 materials 目录内的文件名。
 	FileName         string
 	Name             string
@@ -289,6 +290,15 @@ func Build(d Draft) ([]byte, []byte, error) {
 		speed := speedMaterial()
 		speeds = append(speeds, speed)
 		segment := baseSegment(materialID, cursor, clip.DurationUs, 0, []string{speed["id"].(string)}, clipSettings(0))
+		if clip.Volume != nil {
+			if *clip.Volume < 0 || *clip.Volume > 1 || math.IsNaN(*clip.Volume) {
+				return nil, nil, fmt.Errorf("视频片段 %q 的原声音量无效", clip.Name)
+			}
+			segment["volume"] = *clip.Volume
+			if *clip.Volume > 0 {
+				segment["last_nonzero_volume"] = *clip.Volume
+			}
+		}
 		segment["source_timerange"] = timerange(clip.SourceInUs, clip.DurationUs)
 		segment["hdr_settings"] = map[string]any{"intensity": 1.0, "mode": 1, "nits": 1000}
 		videoSegments = append(videoSegments, segment)

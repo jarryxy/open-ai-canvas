@@ -1,6 +1,6 @@
 import { afterAll, expect, spyOn, test } from "bun:test";
 import { Window } from "happy-dom";
-import type { NarrationDetail, NarrationShot } from "../../src/services/api/narration";
+import type { NarrationDetail, NarrationSettings, NarrationShot } from "../../src/services/api/narration";
 
 const dom = new Window({ url: "http://localhost/narration/p" });
 for (const [key, value] of Object.entries({
@@ -69,6 +69,43 @@ const host = dom.document.createElement("div");
 dom.document.body.append(host);
 const root = createRoot(host as unknown as HTMLElement);
 let restored = "";
+
+test("旧作品默认静音，切换声音只联动默认技能，保留自定义和已清空的步骤", async () => {
+    const { NarrationWorkflowSettings } = await import("../../src/pages/narration/narration-workflow-settings");
+    const builtIn = { skillId: "yingce-narration-workflow", skillName: "影策文案解说制作工作流", path: "references/studio-assets.md" };
+    const original: NarrationSettings = {
+        concurrency: 2,
+        videoContinuity: "smart",
+        models: { video: { logicalModelId: "movie" } },
+        skills: { bible: builtIn, script: { ...builtIn, path: "references/other.md" }, prompt: { skillId: "my-own", skillName: "我的技能", path: "references/studio-video-prompt.md" } },
+    };
+    let current = original;
+    function Workflow() {
+        const [settings, set] = useState(original);
+        current = settings;
+        return <NarrationWorkflowSettings settings={settings} onChange={set} />;
+    }
+    await act(async () =>
+        root.render(
+            <App>
+                <Workflow />
+            </App>,
+        ),
+    );
+    const options = () => [...host.querySelectorAll<HTMLButtonElement>('[aria-label="声音模式"] [role="radio"]')];
+    expect(options().map((option) => option.textContent)).toEqual(["静音模式", "有声模式"]);
+    expect(options()[0].getAttribute("aria-checked")).toBe("true");
+    await act(async () => options()[1].click());
+    expect(options()[1].getAttribute("aria-checked")).toBe("true");
+    expect(host.textContent).toContain("解说配音在成片页单独导入");
+    expect(current).toEqual({ ...original, soundMode: "audible", skills: { ...original.skills, bible: { ...builtIn, skillId: "yingce-narration-audio-dialogue", skillName: "影策文案解说制作工作流（带音效、对话）" } } });
+    expect(original.skills?.bible?.skillId).toBe("yingce-narration-workflow");
+    await act(async () => options()[0].click());
+    expect(current).toEqual({ ...original, soundMode: "silent" });
+    const { withNarrationSound } = await import("../../src/lib/narration/sound");
+    expect(withNarrationSound({ ...original, skills: {} }, "audible").skills).toEqual({});
+    await act(async () => root.render(null));
+});
 
 test("片场批量分析默认保留已有选择和视频，仅调整跟随作品的段落", async () => {
     const { NarrationContinuityBatch } = await import("../../src/pages/narration/narration-continuity");
@@ -728,7 +765,8 @@ test("批量默认只填缺视频，明确勾选后可重拍，待核对的旧�
                     <App>
                         <Studio
                             key="bulk"
-                            detail={{ ...detail, shots }}
+                            soundMode="audible"
+                            detail={{ ...detail, shots, videoRequestSeconds: { "no-video": 5, "obsolete-video": 10 }, videoDialogueWarnings: { "no-video": "对白可能超时" } }}
                             busy={false}
                             aspectRatio="9:16"
                             videoModelControl={null}
@@ -756,6 +794,8 @@ test("批量默认只填缺视频，明确勾选后可重拍，待核对的旧�
     await act(async () => checkbox.click());
     expect(batch().textContent).toContain("2");
     await act(async () => batch().click());
+    expect(dom.document.body.textContent).toContain("有声模式，预计请求 15 秒");
+    expect(dom.document.body.textContent).toContain("其中 1 段对白可能超出时长");
     const confirm = dom.document.querySelector<HTMLButtonElement>(".ant-popover:not(.ant-popover-hidden) .ant-popconfirm-buttons .ant-btn-primary")!;
     await act(async () => confirm.click());
     expect(received).toEqual(["no-video", "obsolete-video"]);

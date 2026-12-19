@@ -20,6 +20,7 @@ type NarrationModelChoice struct {
 }
 
 type NarrationSettings struct {
+	SoundMode       string                          `json:"soundMode,omitempty"`
 	Storyboard      *NarrationStoryboard            `json:"storyboard,omitempty"`
 	WorldNotes      string                          `json:"worldNotes,omitempty"`
 	StoryboardRules string                          `json:"storyboardRules,omitempty"`

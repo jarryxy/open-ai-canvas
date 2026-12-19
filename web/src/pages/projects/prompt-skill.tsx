@@ -64,7 +64,7 @@ function AuthorizedPromptSkillField({ value, onChange, step = "prompt", compact 
                 <div className="drama-pskill-current">
                     <BookMarked className="size-4 shrink-0 text-[var(--workspace-accent)]" aria-hidden />
                     <div className="min-w-0">
-                        <strong>{value.skillName || value.skillId}</strong>
+                        <strong title={value.skillName || value.skillId}>{value.skillName || value.skillId}</strong>
                         <span title={value.path}>{value.path}</span>
                     </div>
                     {canManage ? (

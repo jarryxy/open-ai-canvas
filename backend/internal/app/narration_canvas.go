@@ -116,8 +116,8 @@ func (s *Service) NarrationCanvasAssets(user, id string, inputs []NarrationCanva
 		if err != nil {
 			return nil, narrationError(err)
 		}
-		if r.Status != model.ResourceStatusReady || (r.Kind != "image" && r.Kind != "video") {
-			return nil, BadAuthRequest("画布素材必须是已就绪的图片或视频")
+		if r.Status != model.ResourceStatusReady || (r.Kind != "image" && r.Kind != "video" && r.Kind != "audio") {
+			return nil, BadAuthRequest("画布素材必须是已就绪的图片、视频或音频")
 		}
 		assetID := "narration-" + r.ID
 		now := time.Now()

@@ -20,6 +20,10 @@ import (
 )
 
 type NarrationJianyingDraftRequest struct {
+	SourceVolumes map[string]struct {
+		ResourceID string   `json:"resourceId"`
+		Volume     *float64 `json:"volume"`
+	} `json:"sourceVolumes,omitempty"`
 	Mode            string `json:"mode,omitempty"`
 	DraftRoot       string `json:"draftRoot"`
 	Captions        bool   `json:"captions"`
@@ -28,14 +32,15 @@ type NarrationJianyingDraftRequest struct {
 	AllowStale      bool   `json:"allowStale,omitempty"`
 }
 type NarrationJianyingSegment struct {
-	Index             int    `json:"index"`
-	Title             string `json:"title"`
-	Included          bool   `json:"included"`
-	Stale             bool   `json:"stale"`
-	Reason            string `json:"reason,omitempty"`
-	DurationMs        int64  `json:"durationMs"`
-	SourceDurationMs  int64  `json:"sourceDurationMs"`
-	DurationEstimated bool   `json:"durationEstimated"`
+	Volume            float64 `json:"volume"`
+	Index             int     `json:"index"`
+	Title             string  `json:"title"`
+	Included          bool    `json:"included"`
+	Stale             bool    `json:"stale"`
+	Reason            string  `json:"reason,omitempty"`
+	DurationMs        int64   `json:"durationMs"`
+	SourceDurationMs  int64   `json:"sourceDurationMs"`
+	DurationEstimated bool    `json:"durationEstimated"`
 }
 type NarrationJianyingPreview struct {
 	Mode              string                     `json:"mode"`
@@ -195,7 +200,16 @@ func (s *Service) planNarrationJianyingDraft(user, id string, req NarrationJiany
 					ext = ".mp4"
 				}
 			}
-			plan.Media = append(plan.Media, narrationJianyingMedia{Resource: resource, Clip: jianying.Clip{SourceInUs: shot.SourceInMs * 1000, FileName: fmt.Sprintf("%03d%s", i+1, ext), Name: item.Title, SourceDurationUs: item.SourceDurationMs * 1000, DurationUs: item.DurationMs * 1000, Width: resource.Width, Height: resource.Height}})
+			if p.Settings.SoundMode == narrationAudible {
+				item.Volume = 1
+			}
+			if mix, ok := req.SourceVolumes[shot.ID]; ok && mix.ResourceID == resource.ID {
+				if mix.Volume == nil || *mix.Volume < 0 || *mix.Volume > 1 {
+					return nil, BadAuthRequest("素材原声音量须在 0 到 1 之间")
+				}
+				item.Volume = *mix.Volume
+			}
+			plan.Media = append(plan.Media, narrationJianyingMedia{Resource: resource, Clip: jianying.Clip{Volume: &item.Volume, SourceInUs: shot.SourceInMs * 1000, FileName: fmt.Sprintf("%03d%s", i+1, ext), Name: item.Title, SourceDurationUs: item.SourceDurationMs * 1000, DurationUs: item.DurationMs * 1000, Width: resource.Width, Height: resource.Height}})
 			fmt.Fprintf(&plan.EditList, "\n第 %d 段  %03d%s  原时间 %d–%d  草稿 %d–%d  素材取用 %d–%d", i+1, i+1, ext, shot.StartMs, shot.EndMs, plan.Preview.DurationMs-item.DurationMs, plan.Preview.DurationMs, shot.SourceInMs, shot.SourceInMs+item.DurationMs)
 			if item.Stale {
 				plan.EditList.WriteString("  旧版本")

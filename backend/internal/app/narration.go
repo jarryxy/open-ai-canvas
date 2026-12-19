@@ -68,21 +68,23 @@ type NarrationTaskView struct {
 	Billing *TaskBillingSummary `json:"billing"`
 }
 type NarrationDetail struct {
-	VideoRequestSeconds map[string]int64             `json:"videoRequestSeconds,omitempty"`
-	MentionNames        map[string]map[string]string `json:"mentionNames,omitempty"`
-	AssetOperation      *NarrationAssetBatchResult   `json:"assetOperation,omitempty"`
-	RenderHash          string                       `json:"renderHash"`
-	FinalStale          bool                         `json:"finalStale"`
-	Episode             *model.NarrationEpisode      `json:"episode"`
-	StateHash           string                       `json:"stateHash"`
-	Cues                []narration.Cue              `json:"cues"`
-	Warnings            []string                     `json:"warnings"`
+	VideoRequestSeconds   map[string]int64             `json:"videoRequestSeconds,omitempty"`
+	VideoDialogueWarnings map[string]string            `json:"videoDialogueWarnings,omitempty"`
+	MentionNames          map[string]map[string]string `json:"mentionNames,omitempty"`
+	AssetOperation        *NarrationAssetBatchResult   `json:"assetOperation,omitempty"`
+	RenderHash            string                       `json:"renderHash"`
+	FinalStale            bool                         `json:"finalStale"`
+	Episode               *model.NarrationEpisode      `json:"episode"`
+	StateHash             string                       `json:"stateHash"`
+	Cues                  []narration.Cue              `json:"cues"`
+	Warnings              []string                     `json:"warnings"`
 	NarrationState
 	VideoPredecessors map[string]string            `json:"videoPredecessors,omitempty"`
 	ContinuityPlan    map[string]narrationDecision `json:"continuityPlan,omitempty"`
 	Tasks             []NarrationTaskView          `json:"tasks"`
 }
 type NarrationGenerationRequest struct {
+	queuedSoundMode     string
 	videoJobID          string
 	videoParentID       *string
 	batchItemID         string
@@ -95,6 +97,7 @@ type NarrationGenerationRequest struct {
 	FillMissing         bool           `json:"fillMissing,omitempty"`
 	Instruction         string         `json:"instruction,omitempty"`
 	ExpectedStateHash   string         `json:"expectedStateHash,omitempty"`
+	ExpectedSoundMode   string         `json:"expectedSoundMode,omitempty"`
 	Revision            int64          `json:"revision"`
 	Kind                string         `json:"kind"`
 	TargetID            string         `json:"targetId"`
@@ -237,11 +240,11 @@ func (s *Service) SaveNarrationProject(user, id string, req NarrationProjectRequ
 	v := &model.NarrationProject{
 		ID: newID(), UserID: user, Revision: 1, Status: "idle", CreatedAt: time.Now(),
 		Settings: model.NarrationSettings{
-			Models: map[string]model.NarrationModelChoice{}, Concurrency: 2, VideoContinuity: "smart",
+			Models: map[string]model.NarrationModelChoice{}, Concurrency: 2, VideoContinuity: "smart", SoundMode: narrationSilent,
 			Skills: map[string]*model.NarrationSkillRef{
-				"bible":  {SkillID: "yingce-narration-workflow", SkillName: "影策文案解说制作工作流", Path: "references/studio-assets.md"},
-				"script": {SkillID: "yingce-narration-workflow", SkillName: "影策文案解说制作工作流", Path: "references/studio-storyboard.md"},
-				"prompt": {SkillID: "yingce-narration-workflow", SkillName: "影策文案解说制作工作流", Path: "references/studio-video-prompt.md"},
+				"bible":  narrationDefaultSkill(narrationSilent, "bible"),
+				"script": narrationDefaultSkill(narrationSilent, "script"),
+				"prompt": narrationDefaultSkill(narrationSilent, "prompt"),
 			},
 		},
 	}
@@ -355,8 +358,14 @@ func (s *Service) NarrationEpisode(user, id string) (*NarrationDetail, error) {
 		if selectSeconds, resolveErr := s.narrationDurationSelector(video); resolveErr == nil {
 			out.VideoRequestSeconds = make(map[string]int64, len(out.Shots))
 			for _, shot := range out.Shots {
-				seconds, _ := selectSeconds.forShot(shot.EndMs-shot.StartMs, project.Settings.Storyboard)
+				seconds, _ := selectSeconds.forVideo(shot, project.Settings)
 				out.VideoRequestSeconds[shot.ID] = seconds
+				if warning := narrationDialogueWarning(project.Settings.SoundMode, shot, seconds); warning != "" {
+					if out.VideoDialogueWarnings == nil {
+						out.VideoDialogueWarnings = make(map[string]string)
+					}
+					out.VideoDialogueWarnings[shot.ID] = warning
+				}
 			}
 		}
 	}
@@ -770,16 +779,20 @@ func (s *Service) DeleteNarrationEpisode(user, id string) error {
 }
 
 type narrationPreparedGeneration struct {
-	promptTargets map[string]bool
-	Header        string                     `json:"header,omitempty"`
-	Prompt        string                     `json:"prompt"`
-	Mode          string                     `json:"mode"`
-	Config        map[string]any             `json:"config"`
-	References    []any                      `json:"references"`
-	Choice        model.NarrationModelChoice `json:"choice"`
+	promptTargets   map[string]bool
+	Header          string                     `json:"header,omitempty"`
+	Prompt          string                     `json:"prompt"`
+	Mode            string                     `json:"mode"`
+	Config          map[string]any             `json:"config"`
+	References      []any                      `json:"references"`
+	ReferenceAudios []any                      `json:"referenceAudios,omitempty"`
+	Choice          model.NarrationModelChoice `json:"choice"`
 }
 
 func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProject, e *model.NarrationEpisode, state NarrationState, req NarrationGenerationRequest) (*narrationPreparedGeneration, error) {
+	if req.Kind == "video" && req.ExpectedSoundMode != "" && req.ExpectedSoundMode != firstNonEmpty(p.Settings.SoundMode, narrationSilent) {
+		return nil, &AppError{Status: 409, Code: 409, Reason: "narration_settings_revision_conflict", Message: "作品声音模式已改变，请刷新后重新核对请求和费用"}
+	}
 	var cues []narration.Cue
 	if req.Kind != "image" {
 		cues, _, _ = narration.ParseSRT(e.SRT)
@@ -794,6 +807,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 	refs := []any{}
 	var promptTargets map[string]bool
 	var videoAssets []narrationVideoAsset
+	var audios []any
 	switch req.Kind {
 	case "assets":
 		mode = "text"
@@ -802,7 +816,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 		if err != nil {
 			return nil, err
 		}
-		prompt += "。已有项目资产：" + narrationJSON(narrationVisuals(catalogue, nil))
+		prompt += "。已有项目资产：" + narrationJSON(narrationVisuals(catalogue, nil, p.Settings.SoundMode))
 	case "prompts":
 		if utf8.RuneCountInString(req.Instruction) > 4000 {
 			return nil, BadAuthRequest("修改要求不能超过 4000 字")
@@ -879,7 +893,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 		}
 	case "plan":
 		mode = "text"
-		prompt = narrationPlanDirection + "\n风格：" + p.Style + "，画幅：" + p.AspectRatio + "。目标总时长（毫秒）：" + fmt.Sprint(e.DurationMs) + "。字幕：\n" + narrationJSON(cues)
+		prompt = narrationPlanDirection(p.Settings.SoundMode) + "\n风格：" + p.Style + "，画幅：" + p.AspectRatio + "。目标总时长（毫秒）：" + fmt.Sprint(e.DurationMs) + "。字幕：\n" + narrationJSON(cues)
 	case "image":
 		mode = "image"
 		episodeAssets := state.Assets
@@ -936,14 +950,29 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			if !req.Preview && shot.PromptStatus == "review" && !req.UseCurrentPrompt {
 				return nil, BadAuthRequest("本段视频提示词待核对，请确认或更新正文")
 			}
+			if conflict := narrationSoundConflict(p.Settings.SoundMode, shot.VideoPrompt); conflict != "" {
+				if !req.Preview {
+					return nil, BadAuthRequest(conflict)
+				}
+				config["narrationSoundConflict"] = conflict
+			}
 			prompt = narrationVideoHeader(p, shot)
 			{
 				video := model.NarrationModelChoice{LogicalModelID: req.LogicalModelID, Model: req.Model, Config: config}
-				seconds, durationErr := s.narrationRuleVideoSeconds(video, shot.EndMs-shot.StartMs, p.Settings.Storyboard)
+				selector, durationErr := s.narrationDurationSelector(video)
+				if durationErr != nil {
+					return nil, durationErr
+				}
+				seconds, durationErr := selector.forVideo(shot, p.Settings)
 				if durationErr != nil {
 					return nil, durationErr
 				}
 				config["videoSeconds"] = fmt.Sprint(seconds)
+				if req.Preview {
+					if warning := narrationDialogueWarning(p.Settings.SoundMode, shot, seconds); warning != "" {
+						config["narrationDialogueWarning"] = warning
+					}
+				}
 			}
 			seconds, parseErr := strconv.ParseFloat(fmt.Sprint(config["videoSeconds"]), 64)
 			if parseErr != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds*1000 < float64(shot.EndMs-shot.StartMs) {
@@ -974,7 +1003,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 				}
 				videoAssets = append(videoAssets, narrationVideoAsset{id: a.ID, label: fmt.Sprintf("\n%s（%s）", name, a.ID), description: strings.TrimSpace(a.Description)})
 			}
-			if hasCharacter {
+			if hasCharacter && p.Settings.SoundMode != narrationAudible {
 				prompt += "\n仅正文明确发言的人物在对应时段做无声嘴型，其余人物保持沉默，不对镜口播。"
 			}
 			if hasProp {
@@ -995,7 +1024,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			}
 			break
 		}
-		config["videoGenerateAudio"] = "false"
+		config["videoGenerateAudio"] = strconv.FormatBool(p.Settings.SoundMode == narrationAudible)
 		operation, nextRefs, videoErr := s.narrationVideoSettings(user, p, state, req, config, refs)
 		if videoErr != nil {
 			return nil, videoErr
@@ -1009,7 +1038,15 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 				if err := narration.ValidateReferenceNumbers(shot.VideoPrompt, len(refs)); err != nil && !req.Preview {
 					return nil, BadAuthRequest(err.Error())
 				}
-				body = narrationRenderMentions(shot, assets, refs)
+				body = narrationRenderMentions(shot, assets, refs, p.Settings.SoundMode)
+				if p.Settings.SoundMode == narrationAudible {
+					voices, samples, err := s.narrationVideoVoices(user, req, shot, assets, operation, len(refs) > 0)
+					if err != nil {
+						return nil, err
+					}
+					prompt += voices
+					audios = samples
+				}
 			}
 		}
 		for i, raw := range refs {
@@ -1033,7 +1070,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 	}
 	if req.Kind == "plan" {
 		prompt += "\n时间合同：严格以 SRT 的 startMs/endMs 为准，不按动作长度自行累加时间，不按模型生成档位延长时间轴。cueIds 必须原样引用输入字幕且与镜头时间有交集；分组切点使用下一组首条字幕开始时间，同一字幕可在其实际区间内拆镜；首镜从 0 开始，末镜结束必须等于目标总时长。"
-		prompt += "\n" + narrationPlanAssets + "\n已确认资产：" + narrationJSON(narrationVisuals(state.Assets, nil))
+		prompt += "\n" + narrationPlanAssets + "\n已确认资产：" + narrationJSON(narrationVisuals(state.Assets, nil, p.Settings.SoundMode))
 		var grouping narrationGrouping
 		if choice := p.Settings.Models["video"]; narrationChoicePresent(choice) {
 			profile, profileErr := s.dramaVideoProfile(DramaModelChoice{LogicalModelID: choice.LogicalModelID, ChannelID: stringValue(choice.Config["channelId"]), ModelKey: choice.Model})
@@ -1071,7 +1108,7 @@ func (s *Service) prepareNarrationGeneration(user string, p *model.NarrationProj
 			return nil, BadAuthRequest(fmt.Sprintf("本段完整视频提示词超过模型上限 %d 字，请精简正文或减少参考素材", limit))
 		}
 	}
-	return &narrationPreparedGeneration{promptTargets: promptTargets, Header: header, Prompt: prompt, Mode: mode, Config: config, References: refs, Choice: model.NarrationModelChoice{LogicalModelID: req.LogicalModelID, Provider: req.Provider, Model: req.Model, Config: map[string]any{"channelId": config["channelId"]}}}, nil
+	return &narrationPreparedGeneration{promptTargets: promptTargets, Header: header, Prompt: prompt, Mode: mode, Config: config, References: refs, ReferenceAudios: audios, Choice: model.NarrationModelChoice{LogicalModelID: req.LogicalModelID, Provider: req.Provider, Model: req.Model, Config: map[string]any{"channelId": config["channelId"]}}}, nil
 }
 
 func (s *Service) CreateNarrationTask(user, id string, req NarrationGenerationRequest) (*model.Task, error) {
@@ -1086,6 +1123,11 @@ func (s *Service) createNarrationTask(user, id string, req NarrationGenerationRe
 	p, err := s.narrationOwnedProject(user, e.ProjectID)
 	if err != nil {
 		return nil, err
+	}
+	if req.queuedSoundMode != "" {
+		previous := p.Settings.SoundMode
+		p.Settings.SoundMode = req.queuedSoundMode
+		applyNarrationSound(&p.Settings, previous)
 	}
 	return s.createNarrationEpisodeTask(user, p, e, req, runWhilePaused)
 }
@@ -1198,6 +1240,7 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 		return nil, &AppError{Status: 409, Code: 409, Message: "生成请求已提交，请刷新任务状态"}
 	}
 	input := map[string]any{"mode": mode, "prompt": prompt, "config": config, "metadata": map[string]any{"source": "narration", "narrationEpisodeId": id, "narrationRevision": e.Revision, "narrationRequestKey": req.IdempotencyKey, "kind": req.Kind, "targetId": req.TargetID}, "referenceImages": refs}
+	input["narrationSoundMode"] = firstNonEmpty(p.Settings.SoundMode, narrationSilent)
 	if req.Kind == "image" {
 		for _, a := range state.Assets {
 			if a.ID == req.TargetID {
@@ -1206,6 +1249,9 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 		}
 	}
 	if req.Kind == "video" {
+		if len(prepared.ReferenceAudios) > 0 {
+			input["referenceAudios"] = prepared.ReferenceAudios
+		}
 		versions := map[string]int64{}
 		for _, shot := range state.Shots {
 			if shot.ID == req.TargetID {
@@ -1239,6 +1285,9 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 	}
 	if req.Kind == "video" {
 		input["narrationVideoSourceHash"] = narrationDigest(prompt, operation, refs, req.LogicalModelID, req.Provider, req.Model, config, input["narrationPredecessor"])
+		if len(prepared.ReferenceAudios) > 0 {
+			input["narrationVideoSourceHash"] = narrationDigest(input["narrationVideoSourceHash"], prepared.ReferenceAudios)
+		}
 	}
 	task, err := create(user, CreateTaskRequest{Type: "canvas_" + mode, Operation: operation, Prompt: prompt, Provider: req.Provider, Model: req.Model, LogicalModelID: req.LogicalModelID, Input: input})
 	if err != nil {

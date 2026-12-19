@@ -266,7 +266,7 @@ export function NarrationSegmentAssets({
             </div>
             <details className="drama-reference-settings">
                 <summary>参考顺序与角色音色</summary>
-                <p className="drama-sdx-hint">解说画面静音，配音在成片中导入。</p>
+                <p className="drama-sdx-hint">{String(prepared?.config.videoGenerateAudio) === "true" ? "角色对白与现场声随视频生成。" : ""}解说配音在成片中导入。</p>
                 {groupOrder.map((key) => {
                     const label = labels[key];
                     const groupIndex = activeKinds.indexOf(key);

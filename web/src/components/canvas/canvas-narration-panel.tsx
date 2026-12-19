@@ -98,6 +98,7 @@ export function CanvasNarrationPanel({ projectId, canvasId, episodeId, loaded, n
                     const assets = await ensureNarrationCanvasAssets(projectId, [
                         { resourceId: item.resourceId || "", title: target.id },
                         ...prepared.references.map((r) => ({ resourceId: r.storageKey.replace(/^resource:/, ""), title: r.name || "续接首帧" })),
+                        ...(prepared.referenceAudios ?? []).map((r) => ({ resourceId: r.storageKey.replace(/^resource:/, ""), title: r.name })),
                     ]);
                     if (!isCurrent()) return false;
                     if (sync === "media" && !item.resourceId) throw new Error("制作台尚无可同步的素材");

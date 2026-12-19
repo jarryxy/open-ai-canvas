@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"log/slog"
 	"mime"
 	"net/http"
@@ -11,7 +12,7 @@ import (
 
 func registerNarrationExportRoutes(r *gin.RouterGroup, svc *service.Service) {
 	r.POST("/episodes/:episodeId/jianying-draft/preview", narrationRoute(svc, func(c *gin.Context, user string) (any, error) {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 512<<10)
 		var req service.NarrationJianyingDraftRequest
 		if err := narrationBind(c, &req); err != nil {
 			return nil, err
@@ -25,15 +26,20 @@ func registerNarrationExportRoutes(r *gin.RouterGroup, svc *service.Service) {
 			failService(c, err)
 			return
 		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16<<10)
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 512<<10)
 		if err = c.Request.ParseForm(); err != nil {
 			failService(c, service.BadAuthRequest("导出请求格式错误或超出限制"))
 			return
 		}
-		archive, err := svc.PrepareNarrationJianyingDraft(user.ID, c.Param("episodeId"), service.NarrationJianyingDraftRequest{
+		req := service.NarrationJianyingDraftRequest{
 			Mode: c.PostForm("mode"), DraftRoot: c.PostForm("draftRoot"), Captions: c.PostForm("captions") == "1",
 			Revision: c.PostForm("revision"), AllowIncomplete: c.PostForm("allowIncomplete") == "1", AllowStale: c.PostForm("allowStale") == "1",
-		})
+		}
+		if raw := c.PostForm("sourceVolumes"); raw != "" && json.Unmarshal([]byte(raw), &req.SourceVolumes) != nil {
+			failService(c, service.BadAuthRequest("原声音量格式无效"))
+			return
+		}
+		archive, err := svc.PrepareNarrationJianyingDraft(user.ID, c.Param("episodeId"), req)
 		if err != nil {
 			failService(c, err)
 			return

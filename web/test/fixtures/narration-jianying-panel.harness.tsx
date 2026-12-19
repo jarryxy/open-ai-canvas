@@ -31,7 +31,7 @@ const preview = {
     mediaBytes: 1024,
     captionCount: 0,
     warnings: ["部分视频缺少实测时长，已按对应生成记录估算"],
-    segments: [{ index: 0, title: "镜头 1", durationMs: 2000, sourceDurationMs: 6000, durationEstimated: true, included: true, stale: true, reason: "" }],
+    segments: [{ index: 0, title: "镜头 1", durationMs: 2000, sourceDurationMs: 6000, durationEstimated: true, included: true, stale: true, volume: 0.45, reason: "" }],
 };
 const inspect = mock(async (_episodeId: string, _options: unknown, _signal?: AbortSignal) => preview);
 const stopObserving = mock(() => {});
@@ -59,7 +59,16 @@ test("真实面板要求旧版确认，下载复检，并在源版本变化时�
     const root = createRoot(host);
     const input = { episodeId: "episode", renderHash: "v1", clips: [{ id: "shot", title: "镜头 1", resourceId: "video", url: "video", startMs: 0, endMs: 2000, stale: true }], cues: [], durationMs: 2000, aspectRatio: "9:16", storageKey: "test" };
     const mount = async (renderHash: string) => {
-        await act(async () => root.render(<NarrationJianyingPanel input={{ ...input, renderHash }} title="第一集" onClose={() => {}} />));
+        await act(async () =>
+            root.render(
+                <NarrationJianyingPanel
+                    input={{ ...input, renderHash }}
+                    clips={[{ id: "clip", asset: { origin: "episode", id: "video", name: "镜头", segmentId: "shot", durationMs: 2000 }, volume: 0.45, inMs: 0, outMs: 2000, caption: "" }]}
+                    title="第一集"
+                    onClose={() => {}}
+                />,
+            ),
+        );
     };
     const button = (text: string) => [...host.querySelectorAll("button")].find((item) => item.textContent?.includes(text))!;
     try {
@@ -67,13 +76,16 @@ test("真实面板要求旧版确认，下载复检，并在源版本变化时�
         await act(async () => button("检查导出内容").click());
         expect(inspect).toHaveBeenCalledTimes(1);
         expect(host.textContent).toContain("素材时长估算 6.0 秒");
+        expect(host.textContent).toContain("原声 45%");
         expect(host.textContent).toContain("部分视频缺少实测时长");
         expect(button("确认并请求下载").disabled).toBe(true);
         await act(async () => (host.querySelectorAll('input[type="checkbox"]')[1] as HTMLInputElement).click());
         expect(button("确认并请求下载").disabled).toBe(false);
         await act(async () => button("确认并请求下载").click());
         expect(inspect).toHaveBeenCalledTimes(1);
-        expect(download.mock.calls[0][1]).toEqual({ draftRoot: "/Users/editor/Drafts", mode: "formal", captions: true, revision: "checked-v1", allowIncomplete: false, allowStale: true });
+        const sourceVolumes = { shot: { resourceId: "video", volume: 0.45 } };
+        expect(inspect.mock.calls[0][1]).toMatchObject({ sourceVolumes });
+        expect(download.mock.calls[0][1]).toEqual({ draftRoot: "/Users/editor/Drafts", mode: "formal", captions: true, revision: "checked-v1", allowIncomplete: false, allowStale: true, sourceVolumes });
         expect(download).toHaveBeenCalledTimes(1);
         expect(host.textContent).toContain("关闭此面板不会中断下载");
         expect(button("确认并请求下载").disabled).toBe(true);

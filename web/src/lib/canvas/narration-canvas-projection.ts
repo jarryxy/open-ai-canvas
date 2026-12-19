@@ -128,40 +128,41 @@ export function projectNarrationTarget(input: {
         const at = nodes.findIndex((n) => n.id === video.id);
         nodes[at] = { ...nodes[at], metadata: { ...nodes[at].metadata, videoStartFrameNodeId: undefined } };
     }
-    prepared.references.forEach((reference, i) => {
+    const references = [...prepared.references, ...(prepared.referenceAudios ?? []).map((audio) => ({ ...audio, role: "reference_audio", id: `audio:${audio.id}` }))];
+    references.forEach((reference, i) => {
         const id = `${shot.id}:${reference.id}`;
         const resource = reference.storageKey.replace(/^resource:/, "");
-        const ratio = reference.width && reference.height ? `${reference.width}:${reference.height}` : "1:1";
-        const [w, h] = dimensions(ratio, 180);
-        const title = `${reference.role === "first_frame" ? "续接首帧" : `参考图 ${i + 1}`} · ${reference.name || "上一镜头"}`;
-        const image =
-            find("reference", id) ||
-            add(CanvasNodeType.Image, title, frame.position.x + 400 + (i % 2) * 210, frame.position.y + 64 + Math.floor(i / 2) * 220, w, h, { ...media(resource), manualSize: true, narrationRef: ref("reference", id, resource) }, frame.id);
+        const audio = "durationMs" in reference;
+        const ratio = !audio && reference.width && reference.height ? `${reference.width}:${reference.height}` : "1:1";
+        const [w, h] = audio ? [180, 96] : dimensions(ratio, 180);
+        const title = audio ? reference.name : `${reference.role === "first_frame" ? "续接首帧" : `参考图 ${i + 1}`} · ${reference.name || "上一镜头"}`;
+        const metadata = { ...media(resource), ...(audio ? { durationMs: reference.durationMs, mimeType: reference.mimeType } : {}), narrationRef: ref("reference", id, resource) };
+        const node = find("reference", id) || add(audio ? CanvasNodeType.Audio : CanvasNodeType.Image, title, frame.position.x + 400 + (i % 2) * 210, frame.position.y + 64 + Math.floor(i / 2) * 220, w, h, { ...metadata, manualSize: true }, frame.id);
         if (input.refreshReferences) {
-            const at = nodes.findIndex((n) => n.id === image.id);
+            const at = nodes.findIndex((n) => n.id === node.id);
             nodes[at] = recordReplacedMediaVersion(
-                image,
+                node,
                 {
-                    ...image,
-                    ...(reference.id === "continuation" && (image.title?.startsWith("续接首帧 · ") || image.title?.startsWith("参考图 1 · ")) ? { title } : {}),
-                    metadata: { ...image.metadata, ...media(resource), narrationRef: ref("reference", id, resource) },
+                    ...node,
+                    ...(reference.id === "continuation" && (node.title?.startsWith("续接首帧 · ") || node.title?.startsWith("参考图 1 · ")) ? { title } : {}),
+                    metadata: { ...node.metadata, ...metadata },
                 },
                 "upload",
             );
         }
-        if (!connections.some((c) => c.fromNodeId === image.id && c.toNodeId === video.id)) connections.push({ id: crypto.randomUUID(), fromNodeId: image.id, toNodeId: video.id });
+        if (!connections.some((c) => c.fromNodeId === node.id && c.toNodeId === video.id)) connections.push({ id: crypto.randomUUID(), fromNodeId: node.id, toNodeId: video.id });
         if (reference.role === "first_frame" && (input.refreshReferences || !video.metadata?.videoStartFrameNodeId)) {
             const at = nodes.findIndex((n) => n.id === video.id);
-            nodes[at] = { ...nodes[at], metadata: { ...nodes[at].metadata, videoStartFrameNodeId: image.id } };
+            nodes[at] = { ...nodes[at], metadata: { ...nodes[at].metadata, videoStartFrameNodeId: node.id } };
         }
     });
-    const ranks = new Map(prepared.references.map((reference, i) => [find("reference", `${shot.id}:${reference.id}`)?.id, i]));
+    const ranks = new Map(references.map((reference, i) => [find("reference", `${shot.id}:${reference.id}`)?.id, i]));
     const indexes = connections.flatMap((edge, i) => (edge.toNodeId === video.id && ranks.has(edge.fromNodeId) ? [i] : []));
     const ordered = indexes.map((i) => connections[i]).sort((a, b) => ranks.get(a.fromNodeId)! - ranks.get(b.fromNodeId)!);
     indexes.forEach((index, i) => {
         connections[index] = ordered[i];
     });
-    const height = Math.max(frame.height, 100 + Math.ceil(prepared.references.length / 2) * 220);
+    const height = Math.max(frame.height, 100 + Math.ceil(references.length / 2) * 220);
     if (height > frame.height && !frame.metadata?.frame?.collapsed)
         nodes[nodes.findIndex((n) => n.id === frame.id)] = { ...frame, height, metadata: { ...frame.metadata, frame: { ...frame.metadata?.frame, collapsed: false, expandedWidth: frame.width, expandedHeight: height } } };
     return { nodes, connections, focusIds: [frame.id] };

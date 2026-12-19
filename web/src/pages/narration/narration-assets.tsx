@@ -616,7 +616,7 @@ export default function NarrationAssets({
                         />
                         {draft.asset.kind === "character" && !draft.asset.parentId && renderVoice && (
                             <>
-                                <Field label="声线" hint="留空时按角色设定生成试听样本，分镜保持静音">
+                                <Field label="声线" hint={project?.settings.soundMode === "audible" ? "有对白时参考角色声线。支持图音参考的模型可同时使用已绑定的声音样本。" : "留空时按角色设定生成试听样本，分镜保持静音"}>
                                     <Input aria-label="声线" maxLength={1000} disabled={locked} value={draft.asset.voiceInstructions || ""} onChange={(e) => setDraft({ ...draft, asset: { ...draft.asset, voiceInstructions: e.target.value } })} />
                                 </Field>
                                 <Field label="声音样本">{renderVoice(active, locked || stale || dirty)}</Field>

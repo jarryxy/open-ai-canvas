@@ -377,6 +377,9 @@ func compactTaskInputJSON(raw string, keepApplySnapshot bool) string {
 	}
 	// 任务先完成再回写。内部快照需要跨过完成和迁移，不能进入任务 API。
 	if metadata, ok := input["metadata"].(map[string]any); keepApplySnapshot && ok && metadata["source"] == "narration" {
+		if mode := stringValue(input["narrationSoundMode"]); mode == narrationSilent || mode == narrationAudible {
+			public["narrationSoundMode"] = mode
+		}
 		var keys []string
 		switch metadata["kind"] {
 		case "prompts":
@@ -385,6 +388,13 @@ func compactTaskInputJSON(raw string, keepApplySnapshot bool) string {
 			keys = []string{"narrationAssetVersion"}
 		case "video":
 			keys = []string{"narrationAssetVersions", "narrationVideoSourceHash", "narrationPredecessor"}
+			// Keep only the channel identity required to retry a non-logical model.
+			// Do not persist provider parameters or expose the channel in public input.
+			if config, ok := input["config"].(map[string]any); ok {
+				if channel, ok := config["channelId"].(string); ok && channel != "" {
+					public["config"] = map[string]any{"channelId": channel}
+				}
+			}
 		case "plan":
 			keys = []string{"narrationStoryboard", "narrationReferenceLimit"}
 			if video, ok := input["narrationVideoChoice"].(map[string]any); ok {

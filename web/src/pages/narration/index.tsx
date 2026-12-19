@@ -593,11 +593,21 @@ function Episode({
     }, [tab, copyDirty, data, savedCopyShot, shotEdit, busy, editorHash, editorRevision]);
     const copyVideo = project.settings.models.video;
     const copyPreparation = useQuery({
-        queryKey: ["narration", userId, "copy-video-prepare", id, shotEdit?.id, data?.stateHash, copyVideo],
+        queryKey: ["narration", userId, "copy-video-prepare", id, shotEdit?.id, data?.stateHash, copyVideo, project.settings.soundMode],
         queryFn: ({ signal }) =>
             api.prepareNarrationVideo(
                 id,
-                { revision: data!.episode.revision, expectedStateHash: data!.stateHash, kind: "video", targetId: shotEdit!.id, logicalModelId: copyVideo?.logicalModelId, provider: copyVideo?.provider, model: copyVideo?.model, config: copyVideo?.config },
+                {
+                    revision: data!.episode.revision,
+                    expectedStateHash: data!.stateHash,
+                    expectedSoundMode: project.settings.soundMode ?? "silent",
+                    kind: "video",
+                    targetId: shotEdit!.id,
+                    logicalModelId: copyVideo?.logicalModelId,
+                    provider: copyVideo?.provider,
+                    model: copyVideo?.model,
+                    config: copyVideo?.config,
+                },
                 signal,
             ),
         enabled: tab === "文案" && prepareForId === shotEdit?.id && !!userId && !!shotEdit && !!data && !data.needsReview,
@@ -633,6 +643,7 @@ function Episode({
         if (kind === "video" && !shot) throw new Error("镜头已变化，请刷新后重试");
         return api.generateNarrationTask(id, {
             revision: revision!,
+            ...(kind === "video" ? { expectedSoundMode: project.settings.soundMode ?? "silent", expectedStateHash: data?.stateHash } : {}),
             kind,
             targetId,
             logicalModelId: choice.logicalModelId,
@@ -879,6 +890,7 @@ function Episode({
                     videoModelControl={modelSelect("video")}
                     referenceLimit={project.settings.referenceLimit}
                     workflowContinuity={project.settings.videoContinuity}
+                    soundMode={project.settings.soundMode}
                     defaultVideoModel={modelIds.video}
                     promptModel={modelIds.promptText || modelIds.text}
                     storyboard={project.settings.storyboard}

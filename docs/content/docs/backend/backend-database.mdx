@@ -11,6 +11,8 @@ description: 影策后端核心持久化表与状态边界
 
 ## 文案解说（Schema 123–127、130）
 
+作品级 `narration_projects.settings.soundMode` 保存在既有 JSON 字段中。新作品使用 `silent`，旧数据缺少该值时按静音读取，`audible` 表示有声。队列的 `request_json` 保存入队时的 `soundMode`，任务的内部输入快照保留 `narrationSoundMode` 供失败重试使用。缺少快照的旧任务仍按静音处理。内置有声技能使用独立 ID `yingce-narration-audio-dialogue`。本次无需数据库结构迁移。
+
 新作品的 `narration_projects.settings.videoContinuity` 默认采用 `smart`。分集 `state_json.shots[].continuity` 保存用户选择，`frames[].link` 保存镜头衔接标记。每镜 `startState`、`endState` 可记录 `cameraSide` 及 `characters` 中的姓名、实际位置、画面位置、朝向、视线、姿态和持物。均使用原有 JSON 列，不迁移旧作品。
 
 分集状态 JSON 中的生成段使用 `promptBindings` 和 `previousBindings` 保存当前、上一版提示词中手动引用的名称与资产 ID。恢复上一版正文时同步恢复绑定，模型图号按每次实际发送的图片计算。沿用现有状态字段，无需新增表或迁移。

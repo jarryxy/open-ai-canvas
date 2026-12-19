@@ -7,6 +7,7 @@ import type { GenerationTask } from "./task-center";
 export type NarrationModelChoice = { logicalModelId?: string; provider?: string; model?: string; label?: string; config?: Record<string, unknown> };
 export type NarrationModelKey = "text" | "bibleText" | "scriptText" | "promptText" | "image" | "video" | "characterImage" | "sceneImage" | "propImage";
 export type NarrationSettings = {
+    soundMode?: "silent" | "audible";
     storyboard?: NarrationStoryboard;
     worldNotes?: string;
     storyboardRules?: string;
@@ -87,6 +88,7 @@ export type NarrationFinal = { resourceId: string; renderHash: string; savedAt: 
 export type NarrationFinalInput = { resourceId: string; renderHash: string; source: "timeline" | "storyboard"; durationMs: number; expectedStateHash: string };
 export type NarrationDetail = {
     videoRequestSeconds?: Record<string, number>;
+    videoDialogueWarnings?: Record<string, string>;
     videoPredecessors?: Record<string, string>;
     continuityPlan?: Record<string, { mode: "scene_tail" | "reframe" | "restart"; reason: string }>;
     mentionNames?: Record<string, Record<string, string>>;
@@ -191,6 +193,7 @@ export const replaceNarrationSrt = (id: string, input: { revision: number; fileN
 export const deleteNarrationEpisode = (id: string) => http.delete(episodePath(id));
 export const downloadNarrationSrt = (id: string) => http.raw<Blob>({ url: `${episodePath(id)}/srt`, method: "GET", responseType: "blob" }).then((result) => result.data);
 export type NarrationGenerationInput = {
+    expectedSoundMode?: NarrationSettings["soundMode"];
     useCurrentPrompt?: boolean;
     targetIds?: string[];
     includeProtected?: boolean;
@@ -206,7 +209,15 @@ export type NarrationGenerationInput = {
     config?: Record<string, unknown>;
     idempotencyKey: string;
 };
-export type NarrationVideoPreparation = { header?: string; prompt: string; mode: string; config: Record<string, unknown>; choice: NarrationModelChoice; references: { id: string; name?: string; storageKey: string; role?: string }[] };
+export type NarrationVideoPreparation = {
+    header?: string;
+    prompt: string;
+    mode: string;
+    config: Record<string, unknown>;
+    choice: NarrationModelChoice;
+    references: { id: string; name?: string; storageKey: string; role?: string }[];
+    referenceAudios?: { id: string; name: string; storageKey: string; durationMs: number; mimeType: string }[];
+};
 export const prepareNarrationVideo = (id: string, input: Omit<NarrationGenerationInput, "idempotencyKey">, signal?: AbortSignal) => http.post<NarrationVideoPreparation>(`${episodePath(id)}/video-prepare`, input, { signal });
 export const prepareNarrationPromptRewrite = (id: string, input: { revision: number; expectedStateHash: string; targetId: string; rewriteMode?: NarrationRewriteMode }, signal?: AbortSignal) =>
     http.post<{ prompt: string; thinkingLevel: ThinkingRequest }>(`${episodePath(id)}/prompt-rewrite-prepare`, input, { signal });

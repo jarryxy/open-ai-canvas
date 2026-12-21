@@ -115,12 +115,5 @@ func MergeExtractedAssets(catalogue, existing, extracted []Asset) ([]Asset, map[
 			include(a)
 		}
 	}
-	all := make([]Asset, 0, len(pool))
-	for _, a := range pool {
-		all = append(all, a)
-	}
-	if err := ValidateLookCounts(all); err != nil {
-		return nil, nil, err
-	}
 	return out, ids, nil
 }

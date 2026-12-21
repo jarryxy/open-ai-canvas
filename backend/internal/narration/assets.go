@@ -5,25 +5,10 @@ import (
 	"fmt"
 	"reflect"
 	"time"
-	"yingce/backend/internal/production"
 )
 
 var ErrAssetRevision = errors.New("资产已修改，请刷新后重试")
 var ErrAssetLocked = errors.New("资产已锁定，请先解除锁定")
-var ErrAssetLookLimit = errors.New("每个角色最多 6 套造型")
-
-func ValidateLookCounts(assets []Asset) error {
-	counts := map[string]int{}
-	for _, asset := range assets {
-		if asset.ParentID != "" {
-			counts[asset.ParentID]++
-			if counts[asset.ParentID] > production.MaxCharacterLooks {
-				return ErrAssetLookLimit
-			}
-		}
-	}
-	return nil
-}
 
 // VisualAssets excludes audition-only character voices from silent production inputs.
 func VisualAssets(assets []Asset) []Asset {
@@ -94,9 +79,6 @@ func ReconcileAssets(catalogue, before, after []Asset, source, taskID string) ([
 		}
 		after[i] = a
 		changed[a.ID] = a
-	}
-	if err := ValidateLookCounts(catalogue); err != nil {
-		return nil, nil, nil, nil, err
 	}
 	return catalogue, after, changed, visual, nil
 }

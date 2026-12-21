@@ -513,9 +513,6 @@ func (r *Repository) MergeNarrationAsset(user, project string, source, target na
 			}
 			next = append(next, a)
 		}
-		if err := narration.ValidateLookCounts(next); err != nil {
-			return err
-		}
 		var episodes []model.NarrationEpisode
 		if err := tx.Where("project_id = ? AND user_id = ?", project, user).Find(&episodes).Error; err != nil {
 			return err

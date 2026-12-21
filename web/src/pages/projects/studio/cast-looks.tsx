@@ -119,7 +119,7 @@ export function CastLooks({ projectId, character, looks, restyle, onChanged }: {
     const busy = add.isPending || update.isPending || remove.isPending || generate.isPending || upload.isPending;
     return (
         <>
-            <AssetLookList count={looks.length}>
+            <AssetLookList count={looks.length} max={MAX_LOOKS}>
                 {looks.map((look) =>
                     editingId === look.id ? (
                         <LookForm projectId={projectId} key={look.id} initial={look} submitting={update.isPending} onCancel={() => setEditingId(undefined)} onSubmit={(value) => update.mutate({ id: look.id, value })} />

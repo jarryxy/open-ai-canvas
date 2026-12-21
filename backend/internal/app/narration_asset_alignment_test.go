@@ -138,7 +138,7 @@ func TestNarrationDeleteLookRestoresEveryReferenceAndKeepsTimeline(t *testing.T)
 	}
 }
 
-func TestNarrationLookLimitAndParentDependency(t *testing.T) {
+func TestNarrationManyLooksAndParentDependency(t *testing.T) {
 	s, _ := narrationTestService(t)
 	d := narrationTestEpisode(t, s)
 	d, err := s.MutateNarrationAsset("owner", d.Episode.ProjectID, NarrationAssetRequest{Action: "create", EpisodeID: d.Episode.ID, Asset: narration.Asset{Kind: "character", Name: "主角"}})
@@ -146,14 +146,14 @@ func TestNarrationLookLimitAndParentDependency(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := d.Assets[0]
-	for i := 0; i < 6; i++ {
+	for i := 0; i < 8; i++ {
 		d, err = s.MutateNarrationAsset("owner", d.Episode.ProjectID, NarrationAssetRequest{Action: "create", EpisodeID: d.Episode.ID, Asset: narration.Asset{Kind: "character", ParentID: base.ID, Name: fmt.Sprint("造型", i), Description: "礼服"}})
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.MutateNarrationAsset("owner", d.Episode.ProjectID, NarrationAssetRequest{Action: "create", EpisodeID: d.Episode.ID, Asset: narration.Asset{Kind: "character", ParentID: base.ID, Name: "第七套"}}); err == nil {
-		t.Fatal("too many looks accepted")
+	if len(d.Assets) != 9 {
+		t.Fatalf("expected base and eight looks, got %d assets", len(d.Assets))
 	}
 	if narrationImageParentReady(d, d.Assets[1].ID) {
 		t.Fatal("look can run before base image")

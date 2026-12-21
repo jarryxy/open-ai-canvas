@@ -8,7 +8,6 @@ import (
 	"strings"
 	"yingce/backend/internal/model"
 	"yingce/backend/internal/narration"
-	"yingce/backend/internal/production"
 	"yingce/backend/internal/repository"
 )
 
@@ -58,7 +57,6 @@ func (s *Service) validateNarrationAssetEdits(user, project string, assets []nar
 	for _, a := range assets {
 		pool[a.ID] = a
 	}
-	lookCounts := map[string]int{}
 	for _, a := range pool {
 		if strings.TrimSpace(a.Name) == "" || len([]rune(a.Name)) > 120 || len([]rune(a.Category)) > 32 || len(a.Aliases) > 30 || len(a.ImageStyle) > 4000 {
 			return BadAuthRequest("资产名称、分类或风格无效")
@@ -81,10 +79,6 @@ func (s *Service) validateNarrationAssetEdits(user, project string, assets []nar
 			parent, ok := pool[a.ParentID]
 			if !ok || parent.ID == a.ID || parent.Kind != "character" || parent.ParentID != "" || a.Kind != "character" {
 				return BadAuthRequest("造型必须属于本作品的基础角色")
-			}
-			lookCounts[a.ParentID]++
-			if lookCounts[a.ParentID] > production.MaxCharacterLooks {
-				return BadAuthRequest("每个角色最多 6 套造型")
 			}
 		}
 	}

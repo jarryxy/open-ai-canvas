@@ -38,7 +38,7 @@ func TestExtractedLooksResolveIdentityAndPreserveEdits(t *testing.T) {
 	}
 }
 
-func TestExtractedLooksRejectInvalidRelationsAndLimits(t *testing.T) {
+func TestExtractedLooksRejectInvalidRelations(t *testing.T) {
 	base := Asset{ID: "base", Kind: "character", Name: "人物"}
 	for _, input := range [][]Asset{
 		{{ID: "look", Kind: "character", Name: "造型", ParentID: "missing", Description: "礼服"}},
@@ -51,13 +51,17 @@ func TestExtractedLooksRejectInvalidRelationsAndLimits(t *testing.T) {
 			t.Fatalf("accepted invalid input: %+v", input)
 		}
 	}
+}
+
+func TestExtractedLooksAllowMoreThanSix(t *testing.T) {
+	base := Asset{ID: "base", Kind: "character", Name: "人物"}
 	input := []Asset{}
 	for i := 0; i < 7; i++ {
 		name := string(rune('a' + i))
 		input = append(input, Asset{ID: name, Kind: "character", ParentID: "base", Name: name, Description: name})
 	}
-	if _, _, err := MergeExtractedAssets([]Asset{base}, nil, input); err == nil {
-		t.Fatal("accepted seventh look")
+	if _, ids, err := MergeExtractedAssets([]Asset{base}, nil, input); err != nil || len(ids) != len(input) {
+		t.Fatalf("resolved %d looks, err = %v", len(ids), err)
 	}
 }
 

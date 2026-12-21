@@ -638,7 +638,7 @@ export default function NarrationAssets({
                                         actions={<Button type="text" size="small" icon={<Pencil size={14} />} aria-label={`修改造型 ${look.name}`} onClick={() => selectAsset(look)} />}
                                     />
                                 ))}
-                                <Button size="small" icon={<Plus size={14} />} disabled={locked || dirty || looks.length >= 6} onClick={() => onCreate("look", active.id)}>
+                                <Button size="small" icon={<Plus size={14} />} disabled={locked || dirty} onClick={() => onCreate("look", active.id)}>
                                     添加造型
                                 </Button>
                             </AssetLookList>

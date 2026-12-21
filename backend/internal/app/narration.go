@@ -118,9 +118,6 @@ func narrationError(err error) error {
 	if errors.Is(err, narration.ErrAssetLocked) {
 		return &AppError{Status: 409, Code: 409, Reason: "narration_asset_locked", Message: err.Error()}
 	}
-	if errors.Is(err, narration.ErrAssetLookLimit) {
-		return BadAuthRequest(err.Error())
-	}
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return &AppError{Status: 404, Code: 404, Message: "文案解说内容不存在或无权访问", Reason: "not_found"}
 	}

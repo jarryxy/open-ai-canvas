@@ -156,12 +156,12 @@ export function AssetCard({
     );
 }
 
-export function AssetLookList({ count, children }: { count: number; children: ReactNode }) {
+export function AssetLookList({ count, max, children }: { count: number; max?: number; children: ReactNode }) {
     return (
         <div className="drama-field">
             <div className="drama-field-label">
                 <span>造型 · 妆造</span>
-                <small>角色本体即基础造型；额外妆造最多 6 套（{count}/6）</small>
+                <small>角色本体即基础造型；额外妆造{max === undefined ? `共 ${count} 套` : `最多 ${max} 套（${count}/${max}）`}</small>
             </div>
             <div className="drama-looks">{children}</div>
         </div>

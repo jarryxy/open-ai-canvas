@@ -42,7 +42,7 @@ description: 信封、错误码与 OpenAPI
 
 多图续接按模型能力保留尾帧及资产图片，尾帧排第一，总数受模型与作品参考图上限约束。单首帧模式仅发送尾帧。资产提示文字只包含名称、资产标识与描述，不序列化资源、任务和历史版本。已有画布通过“同步提示词与设置”更新提示词和参考连线。
 
-资产提取的文本结果使用扁平 `assets`：基础角色为 `kind: "character"`，额外妆造同为 `character`，通过 `parentId` 关联本体，`name/lookName` 为造型名，`description` 为完整外观及适用剧情。自动提取不保存模型返回的 `imagePrompt`，参考图生成按作品模板编排；用户手动提示词保持优先。每人最多 6 套额外妆造，按所属角色与名称归并，同外观复用，已有设定、锁定与图片不覆盖。临时 ID 归并后同步重映射引用。
+资产提取的文本结果使用扁平 `assets`：基础角色为 `kind: "character"`，额外妆造同为 `character`，通过 `parentId` 关联本体，`name/lookName` 为造型名，`description` 为完整外观及适用剧情。自动提取不保存模型返回的 `imagePrompt`，参考图生成按作品模板编排；用户手动提示词保持优先。每人额外妆造数量不限，按所属角色与名称归并，同外观复用，已有设定、锁定与图片不覆盖。临时 ID 归并后同步重映射引用。
 
 分镜文本结果可补充属于本集已有角色的新造型，不能新增角色本体、场景或道具；新增造型必须有外观描述。`shots[].assetIds` 和 `frames[].assetIds` 选择实际出镜造型，同一镜头不能同时选择一个人的多套造型，本体与其造型同时返回时采用造型。多镜头段保留各帧实际出镜造型集合，SRT 时间合同不变。造型参考图使用角色本体作为身份参考，模板中的角色名称取本体姓名。资产包导入按所属人物与造型名匹配，歧义项跳过。
 
@@ -62,7 +62,7 @@ description: 信封、错误码与 OpenAPI
 ### 作品资产
 
 - `GET /api/narration/projects/:projectId/assets`：返回作品资产、引用集／镜头、生成状态、失败信息、锁定和版本记录。首次将已有分集资产登记到独立作品目录。
-- `POST /api/narration/projects/:projectId/assets`：请求包含 `action`、`episodeId`、`asset`，支持 `create/save/adopt/link/restore/delete/merge`。已有资产携带 `asset.version`；关联使用 `sourceProjectId/sourceAssetId`，恢复使用 `versionId`。`adopt` 仅替换 `resourceId` 并锁定，允许显式替换已锁定图片；普通保存和自动生成仍受锁定保护。造型最多每角色 6 套，删除造型时将段、手动参考和逐镜引用回到角色本体，保留旧媒体并标记视频待更新；基础资产有引用时拒绝删除。`regenerate=true` 在保存或采用后提交受影响镜头，删除造型时提交回到角色本体的待更新镜头，返回 `assetOperation` 中的提交数和逐项失败。
+- `POST /api/narration/projects/:projectId/assets`：请求包含 `action`、`episodeId`、`asset`，支持 `create/save/adopt/link/restore/delete/merge`。已有资产携带 `asset.version`；关联使用 `sourceProjectId/sourceAssetId`，恢复使用 `versionId`。`adopt` 仅替换 `resourceId` 并锁定，允许显式替换已锁定图片；普通保存和自动生成仍受锁定保护。每个角色的造型数量不限，删除造型时将段、手动参考和逐镜引用回到角色本体，保留旧媒体并标记视频待更新；基础资产有引用时拒绝删除。`regenerate=true` 在保存或采用后提交受影响镜头，删除造型时提交回到角色本体的待更新镜头，返回 `assetOperation` 中的提交数和逐项失败。
 
   省略 `episodeId` 时操作作品目录，返回更新后的作品资产列表。指定分集时校验其作品归属并返回分集详情。`action=voice` 使用基础角色当前版本以及 `voice` 字段。该字段接受 `{voiceProfileId}`、`{sampleResourceId, voiceName?}` 或 `{clear:true}`。服务端核对用户、样本类型与资源状态，并把变更同步到引用该角色的分集。保存角色音色不会触发镜头重生成。资产包导入可在分集 PATCH 的 `voiceSamples` 中按角色 ID 指定本次上传的声音样本。
 

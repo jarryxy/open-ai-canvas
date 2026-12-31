@@ -148,6 +148,32 @@ func TestCanvasHistoryCompositeKeyMigration(t *testing.T) {
 	}
 }
 
+func TestUploadChunkMigrationQuotesCompositeCursorForEachDatabase(t *testing.T) {
+	previous := migrationBatchSize
+	migrationBatchSize = 1
+	t.Cleanup(func() { migrationBatchSize = previous })
+	for _, driver := range []string{"sqlite", "postgres"} {
+		t.Run(driver, func(t *testing.T) {
+			source, target := migrationTestDatabases(t, driver)
+			for _, db := range []*gorm.DB{source, target} {
+				if err := db.AutoMigrate(&model.ExternalUploadChunk{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			chunks := []model.ExternalUploadChunk{{UploadID: "b", Index: 1}, {UploadID: "a", Index: 2}, {UploadID: "a", Index: 1}}
+			if err := source.Create(&chunks).Error; err != nil {
+				t.Fatal(err)
+			}
+			table := migrateTable[model.ExternalUploadChunk]("external_upload_chunks")
+			for _, copyRows := range []bool{true, false} {
+				if count, err := table.run(source, target, copyRows); err != nil || count != len(chunks) {
+					t.Fatalf("copy=%v: count=%d err=%v", copyRows, count, err)
+				}
+			}
+		})
+	}
+}
+
 func TestNarrationExportMigrationWithSeededTables(t *testing.T) {
 	open := func() *gorm.DB {
 		t.Helper()

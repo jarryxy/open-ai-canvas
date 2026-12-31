@@ -170,23 +170,29 @@ func migrateTable[T any](name string) tableMigration {
 	return tableMigration{
 		name: name,
 		run: func(source *gorm.DB, target *gorm.DB, copyRows bool) (int, error) {
-			fields, primaryKey, err := primaryKeySchema[T](source)
+			fields, err := primaryKeySchema[T](source)
 			if err != nil {
 				return 0, err
 			}
 			if copyRows {
-				if err := copyMigrationRows[T](source, target, name, primaryKey, fields); err != nil {
+				if err := copyMigrationRows[T](source, target, name, fields); err != nil {
 					return 0, err
 				}
 			}
-			return verifyMigrationRows[T](source, target, primaryKey, fields)
+			return verifyMigrationRows[T](source, target, fields)
 		},
 	}
 }
 
 // readMigrationPage 按主键游标读取一批数据。复合主键用行值比较，避免 OFFSET
 // 分页在大表上的平方级成本。
-func readMigrationPage[T any](db *gorm.DB, primaryKey string, fields []*schema.Field, cursor []any, limit int) ([]T, []any, error) {
+func readMigrationPage[T any](db *gorm.DB, fields []*schema.Field, cursor []any, limit int) ([]T, []any, error) {
+	// 源库和目标库使用不同的标识符引号，排序和游标必须由当前连接生成。
+	columns := make([]string, len(fields))
+	for i, field := range fields {
+		columns[i] = db.Statement.Quote(field.DBName)
+	}
+	primaryKey := strings.Join(columns, ", ")
 	query := db.Order(primaryKey).Limit(limit)
 	if len(cursor) > 0 {
 		if len(cursor) == 1 {
@@ -215,10 +221,10 @@ func readMigrationPage[T any](db *gorm.DB, primaryKey string, fields []*schema.F
 	return rows, next, nil
 }
 
-func copyMigrationRows[T any](source, target *gorm.DB, tableName, primaryKey string, fields []*schema.Field) error {
+func copyMigrationRows[T any](source, target *gorm.DB, tableName string, fields []*schema.Field) error {
 	var cursor []any
 	for {
-		rows, next, err := readMigrationPage[T](source, primaryKey, fields, cursor, migrationBatchSize)
+		rows, next, err := readMigrationPage[T](source, fields, cursor, migrationBatchSize)
 		if err != nil {
 			return err
 		}
@@ -238,15 +244,15 @@ func copyMigrationRows[T any](source, target *gorm.DB, tableName, primaryKey str
 	}
 }
 
-func verifyMigrationRows[T any](source, target *gorm.DB, primaryKey string, fields []*schema.Field) (int, error) {
+func verifyMigrationRows[T any](source, target *gorm.DB, fields []*schema.Field) (int, error) {
 	total := 0
 	var cursor []any
 	for {
-		sourceRows, next, err := readMigrationPage[T](source, primaryKey, fields, cursor, migrationBatchSize)
+		sourceRows, next, err := readMigrationPage[T](source, fields, cursor, migrationBatchSize)
 		if err != nil {
 			return 0, err
 		}
-		targetRows, _, err := readMigrationPage[T](target, primaryKey, fields, cursor, migrationBatchSize)
+		targetRows, _, err := readMigrationPage[T](target, fields, cursor, migrationBatchSize)
 		if err != nil {
 			return 0, err
 		}
@@ -357,20 +363,15 @@ func primaryKeyValue(fields []*schema.Field, rowValue reflect.Value) string {
 	return strings.Join(parts, ",")
 }
 
-func primaryKeySchema[T any](db *gorm.DB) ([]*schema.Field, string, error) {
+func primaryKeySchema[T any](db *gorm.DB) ([]*schema.Field, error) {
 	statement := &gorm.Statement{DB: db}
 	if err := statement.Parse(new(T)); err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if len(statement.Schema.PrimaryFields) == 0 {
-		return nil, "", fmt.Errorf("表 %s 必须有主键", statement.Schema.Table)
+		return nil, fmt.Errorf("表 %s 必须有主键", statement.Schema.Table)
 	}
-	fields := statement.Schema.PrimaryFields
-	columns := make([]string, 0, len(fields))
-	for _, field := range fields {
-		columns = append(columns, statement.Quote(field.DBName))
-	}
-	return fields, strings.Join(columns, ", "), nil
+	return statement.Schema.PrimaryFields, nil
 }
 
 var timeType = reflect.TypeOf(time.Time{})

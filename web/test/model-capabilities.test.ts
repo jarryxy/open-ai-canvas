@@ -143,3 +143,25 @@ test("Kacang protocol selection uses the supplier ratio and reference contracts"
         assert.deepEqual(normalizeImageValue(image, { size: "bad", quality: "high", transparentBackground: "true", count: "4" }), { size: ratio, quality: "1k", transparentBackground: "false", count: "1" });
     }
 });
+
+test("HaryAI video presets match the corresponding models within the gateway resolution limits", () => {
+    for (const [ours, official, model, alias] of [
+        ["haryai-happywan", "dashscope-happywan-video", "happywan", "happywan"],
+        ["haryai-video", "volcengine-ark-seedance-25", "doubao-seedance-2-5-260628", "dreamina-seedance-2-5-260628"],
+        ["haryai-video", "volcengine-ark-seedance-25", "doubao-seedance-2-5-flash-261115", "dreamina-seedance-2-5-flash-261115"],
+        ["haryai-video", "volcengine-ark-video", "doubao-seedance-2-0-260128", "dreamina-seedance-2-0-260128"],
+        ["haryai-video", "volcengine-ark-video", "doubao-seedance-2-0-mini-260615", "dreamina-seedance-2-0-mini-260615"],
+    ] as const) {
+        const preset = defaultModelCapabilityConfig(official, model).video!;
+        const standardSeedance = model === "doubao-seedance-2-5-260628" || model === "doubao-seedance-2-0-260128";
+        // 定制版方舟标准模型开放 4K，HaryAI 插件的分辨率上限为 1080p。
+        if (standardSeedance) assert.deepEqual(preset.resolutions, ["480p", "720p", "1080p", "4k"]);
+        const expected = standardSeedance ? { ...preset, resolutions: ["480p", "720p", "1080p"] } : preset;
+        assert.deepEqual(defaultModelCapabilityConfig(ours, model).video, expected);
+        assert.deepEqual(defaultModelCapabilityConfig(ours, alias).video, expected);
+    }
+    const happywan = defaultModelCapabilityConfig("haryai-happywan", "happywan").video!;
+    assert.equal(happywan.references.maxImages, 50);
+    assert.equal(happywan.references.maxVideos, 10);
+    assert.equal(happywan.duration.max, 45);
+});

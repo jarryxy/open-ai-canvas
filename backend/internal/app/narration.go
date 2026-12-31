@@ -747,7 +747,7 @@ func (s *Service) DeleteNarrationEpisode(user, id string) error {
 		if row.TaskID == "" {
 			return &AppError{Status: 409, Code: 409, Message: "任务提交状态尚待确认，请刷新任务状态后再删除"}
 		}
-		t, err := s.Task(user, row.TaskID)
+		t, err := s.repo.TaskForUser(user, row.TaskID)
 		if err != nil {
 			return err
 		}
@@ -1192,17 +1192,22 @@ func (s *Service) createNarrationTaskFromSnapshot(user string, p *model.Narratio
 			if row.Revision != req.Revision || row.Kind != req.Kind || row.TargetID != req.TargetID || row.RequestHash != requestHash {
 				return nil, BadAuthRequest("幂等标识已用于其他生成请求")
 			}
-			if row.TaskID != "" {
-				return s.Task(user, row.TaskID)
-			}
-			if recovered, recoverErr := s.repo.RecoverNarrationTask(user, id, row.RequestKey); recoverErr == nil {
+			if row.TaskID == "" {
+				recovered, recoverErr := s.repo.RecoverNarrationTask(user, id, row.RequestKey)
+				if recoverErr != nil {
+					return nil, &AppError{Status: 409, Code: 409, Message: "该生成请求正在提交，请稍后刷新"}
+				}
 				row.TaskID = recovered.ID
 				if err = s.repo.BindNarrationTask(row.ID, row.TaskID); err != nil {
 					return nil, err
 				}
-				return s.Task(user, row.TaskID)
 			}
-			return nil, &AppError{Status: 409, Code: 409, Message: "该生成请求正在提交，请稍后刷新"}
+			detail, err := s.repo.TaskForUser(user, row.TaskID)
+			if err != nil {
+				return nil, err
+			}
+			s.hydrateTaskProviderRequestID(detail)
+			return taskForOutput(*detail), nil
 		}
 	}
 	prepared, err := s.prepareNarrationGeneration(user, p, e, state, req)
@@ -1454,7 +1459,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 	if e.Revision != revision || binding.Revision != revision {
 		return nil, narrationError(repository.ErrNarrationRevision)
 	}
-	task, err := s.Task(user, taskID)
+	task, err := s.repo.TaskForUser(user, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -1483,15 +1488,11 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 	if narrationExportKind(binding.Kind) {
 		var snapshot narrationTextSnapshot
 		if binding.Kind != "assets" {
-			raw, readErr := s.repo.TaskForUser(user, taskID)
-			if readErr != nil {
-				return nil, readErr
-			}
-			if raw.InputJSON != "" && json.Unmarshal([]byte(raw.InputJSON), &snapshot) != nil {
+			if task.InputJSON != "" && json.Unmarshal([]byte(task.InputJSON), &snapshot) != nil {
 				return nil, BadAuthRequest("无法核对任务范围")
 			}
-			if binding.Kind == "prompts" && binding.TargetID == "" && snapshot.Targets == nil && snapshot.Bases == nil && raw.InputJSON != "" {
-				snapshot.Targets, err = s.recoverNarrationPromptTargets(raw.Prompt, project, state, cues)
+			if binding.Kind == "prompts" && binding.TargetID == "" && snapshot.Targets == nil && snapshot.Bases == nil && task.InputJSON != "" {
+				snapshot.Targets, err = s.recoverNarrationPromptTargets(task.Prompt, project, state, cues)
 				if err != nil {
 					return nil, err
 				}
@@ -1504,7 +1505,10 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 			return nil, err
 		}
 	} else {
-		resourceID := dramaTaskResource(task)
+		resourceID, err := dramaTaskResource(task)
+		if err != nil {
+			return nil, err
+		}
 		if resourceID == "" {
 			return nil, BadAuthRequest("任务未返回已保存的媒体资源")
 		}
@@ -1518,11 +1522,7 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 					var captured struct {
 						Version *int64 `json:"narrationAssetVersion"`
 					}
-					rawTask, readErr := s.repo.TaskForUser(user, taskID)
-					if readErr != nil {
-						return nil, readErr
-					}
-					if json.Unmarshal([]byte(rawTask.InputJSON), &captured) == nil && captured.Version != nil && *captured.Version != state.Assets[i].Version {
+					if json.Unmarshal([]byte(task.InputJSON), &captured) == nil && captured.Version != nil && *captured.Version != state.Assets[i].Version {
 						return nil, BadAuthRequest("资产已修改，旧任务结果未覆盖当前版本")
 					}
 					project, err := s.narrationOwnedProject(user, e.ProjectID)
@@ -1544,16 +1544,12 @@ func (s *Service) applyNarrationTask(user, id, taskID string, revision int64, re
 		} else {
 			for i := range state.Shots {
 				if state.Shots[i].ID == binding.TargetID {
-					raw, readErr := s.repo.TaskForUser(user, taskID)
-					if readErr != nil {
-						return nil, readErr
-					}
 					var input map[string]any
-					_ = json.Unmarshal([]byte(raw.InputJSON), &input)
+					_ = json.Unmarshal([]byte(task.InputJSON), &input)
 					var captured struct {
 						Versions map[string]int64 `json:"narrationAssetVersions"`
 					}
-					if json.Unmarshal([]byte(raw.InputJSON), &captured) == nil && captured.Versions != nil {
+					if json.Unmarshal([]byte(task.InputJSON), &captured) == nil && captured.Versions != nil {
 						for _, a := range state.Assets {
 							if version, ok := captured.Versions[a.ID]; ok && version != a.Version {
 								return nil, BadAuthRequest("镜头引用的资产已修改，旧视频结果未覆盖当前版本")

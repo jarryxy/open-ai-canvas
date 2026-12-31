@@ -55,7 +55,8 @@ async function clickText(label: string) {
 }
 
 const { App } = await import("antd");
-mock.module("@/lib/drama/cut-caption", () => ({ paintCutCaption: () => {} }));
+const caption = await import("@/lib/drama/cut-caption");
+mock.module("@/lib/drama/cut-caption", () => ({ ...caption, paintCutCaption: () => {} }));
 const { default: NarrationFinalView } = await import("../../src/pages/narration/narration-final-view");
 const cutMedia = await import("../../src/services/drama-cut-media");
 const resources = await import("../../src/services/api/resources");

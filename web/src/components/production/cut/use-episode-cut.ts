@@ -1,9 +1,9 @@
-import { appendEditHistory, travelEditHistory, type EditHistory } from "@/lib/edit-history";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { applyCutEdit, wholeClip, type CutAsset, type CutEdit, type EpisodeCut } from "@/lib/drama/episode-cut";
 import { probeMediaUrlDurationMs } from "@/lib/media-metadata";
-import { assertCurrentUserSession, captureUserSession } from "@/lib/user-scope";
-import { cutAssetUrl, readCutDraft, writeCutDraft } from "@/services/drama-cut-media";
+import { captureUserSession } from "@/lib/user-scope";
+import { useCutHistory } from "@/components/cut/use-cut-history";
+import { cutAssetUrl } from "@/services/drama-cut-media";
 
 export type CutSegment = {
     id: string;
@@ -28,7 +28,6 @@ export type CutEpisode = {
     draftScope: string[];
 };
 
-type History = EditHistory<EpisodeCut>;
 type SourceMetadata = { durationMs: number } | { error: string };
 const reasonText = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason));
 
@@ -45,14 +44,10 @@ export function useEpisodeCut(episode: CutEpisode, mode: "original" | "cut" | "s
     const [metadata, setMetadata] = useState(new Map<string, SourceMetadata>());
     const measured = useRef(new Map<string, number>());
     const [revision, setRevision] = useState(0);
-    const [draftReadAttempt, setDraftReadAttempt] = useState(0);
-    const [ready, setReady] = useState(false);
-    const [history, setHistory] = useState<History | null>(null);
-    const [storageStatus, setStorageStatus] = useState("");
-    const [storageError, setStorageError] = useState("");
-    const serial = useRef(0);
-    const hasDraft = history !== null;
-    const emptyDraft = history?.present.clips.length === 0;
+    const history = useCutHistory(key, session);
+    const { ready, storageStatus, storageError } = history;
+    const hasDraft = !!history.present;
+    const emptyDraft = history.present?.clips.length === 0;
     const seedFinal = mode === "cut" ? final : undefined;
     const candidates = useMemo(() => {
         if (mode === "original" || !ready) return [];
@@ -61,23 +56,6 @@ export function useEpisodeCut(episode: CutEpisode, mode: "original" | "cut" | "s
         return seedFinal ? [seedFinal] : segmentAssets;
     }, [mode, ready, showAssets, emptyDraft, hasDraft, final, seedFinal, segmentAssets]);
     const probeIds = useMemo(() => JSON.stringify([...new Set(candidates.filter((asset) => !asset.durationMs).map((asset) => asset.id))]), [candidates]);
-    useEffect(() => {
-        let active = true;
-        void readCutDraft(key)
-            .then((saved) => {
-                if (!active) return;
-                setHistory(saved ? { past: [], present: saved, future: [] } : null);
-                setStorageStatus(saved ? "已恢复本机草稿" : "");
-                setStorageError("");
-                setReady(true);
-            })
-            .catch((reason) => {
-                if (active) setStorageError(`本机草稿读取失败：${reasonText(reason)}`);
-            });
-        return () => {
-            active = false;
-        };
-    }, [key, draftReadAttempt]);
     useEffect(() => {
         const ids = JSON.parse(probeIds) as string[];
         if (!ids.length) return;
@@ -133,34 +111,10 @@ export function useEpisodeCut(episode: CutEpisode, mode: "original" | "cut" | "s
         const available = measuring || sourceErrors.length ? [] : assets.filter((asset) => asset.segmentIndex !== undefined);
         return cutFromAssets(available);
     }, [assets, seedFinal, sourceErrors, measuring]);
-    const cut = history?.present ?? original;
-    function commit(next: History) {
-        assertCurrentUserSession(session);
-        const ticket = ++serial.current;
-        setHistory(next);
-        setStorageStatus("正在保存…");
-        setStorageError("");
-        void writeCutDraft(key, next.present)
-            .then(() => {
-                if (serial.current === ticket) setStorageStatus("已保存到本机");
-            })
-            .catch((reason) => {
-                if (serial.current === ticket) {
-                    setStorageStatus("");
-                    setStorageError(`本机草稿未保存：${reasonText(reason)}`);
-                }
-            });
-    }
+    const cut = history.present ?? original;
     function change(edit: CutEdit) {
-        if (!ready || (!history && measuring)) return;
-        const next = applyCutEdit(cut, edit);
-        if (next !== cut) commit(appendEditHistory(history ?? { past: [], present: cut, future: [] }, next));
-    }
-    function undo() {
-        if (history?.past.length) commit(travelEditHistory(history, "undo"));
-    }
-    function redo() {
-        if (history?.future.length) commit(travelEditHistory(history, "redo"));
+        if (!ready || (!hasDraft && measuring)) return;
+        history.change(cut, applyCutEdit(cut, edit));
     }
     return {
         key,
@@ -168,7 +122,7 @@ export function useEpisodeCut(episode: CutEpisode, mode: "original" | "cut" | "s
         assets,
         sources,
         cut,
-        ready: ready && (!!history || !measuring),
+        ready: ready && (hasDraft || !measuring),
         readingDraft: !ready && !storageError,
         draftReadFailed: !ready && Boolean(storageError),
         hasDraft,
@@ -177,10 +131,10 @@ export function useEpisodeCut(episode: CutEpisode, mode: "original" | "cut" | "s
         storageStatus,
         storageError,
         change,
-        undo,
-        redo,
-        canUndo: !!history?.past.length,
-        canRedo: !!history?.future.length,
+        undo: history.undo,
+        redo: history.redo,
+        canUndo: history.canUndo,
+        canRedo: history.canRedo,
         async storyboardCut(signal: AbortSignal) {
             await readSourceFiles(
                 segmentAssets.filter((asset) => !asset.durationMs).map((asset) => asset.id),
@@ -194,8 +148,8 @@ export function useEpisodeCut(episode: CutEpisode, mode: "original" | "cut" | "s
             setMetadata(new Map());
             setRevision((current) => current + 1);
         },
-        retryRead: () => setDraftReadAttempt((current) => current + 1),
-        retrySave: () => history && commit(history),
+        retryRead: history.retryRead,
+        retrySave: history.retrySave,
     };
 }
 

@@ -3,7 +3,7 @@ import type { CutClip } from "@/lib/drama/episode-cut";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { App, Button, Input, InputNumber } from "antd";
 import { createStore, useStore } from "zustand";
-import { ArrowDownToLine, ArrowLeft, ArrowRight, FileVideo, Film, PanelLeftClose, PanelLeftOpen, Plus, Ratio, Upload } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft, ArrowRight, FileVideo, Film, PanelLeftClose, PanelLeftOpen, Plus, Ratio, Upload, Frame, Wand2 } from "lucide-react";
 import { CutStoryboardExport } from "@/components/production/cut/cut-storyboard-export";
 import { WorkspaceErrorState, WorkspaceLoadingState } from "@/components/layout/workspace-state";
 import { SegmentedControl } from "@/components/ui/base/segmented-control";
@@ -71,6 +71,7 @@ export function EpisodeCutEditor({
     const duration = layout.at(-1)?.end ?? 0;
     const [head, setHead] = useState(0);
     const [seekSerial, setSeekSerial] = useState(0);
+    const [safeZone, setSafeZone] = useState(false);
     const [playing, setPlaying] = useState(false);
     const [framingPreview, setFramingPreview] = useState<CutFraming | null>(null);
     const [dock, setDock] = useState<"timeline" | "properties">("timeline");
@@ -337,6 +338,18 @@ export function EpisodeCutEditor({
                             </>
                         ) : (
                             <>
+                                <Button
+                                    size="small"
+                                    icon={<Wand2 />}
+                                    title="一键统一全集响度、柔化段间音频接点并裁去尾帧续接余量（支持撤销）"
+                                    disabled={disabled || !cut.clips.length}
+                                    onClick={() => {
+                                        change({ type: "polishDrama" });
+                                        void message.success("已应用一键精修：响度统一、接点柔化与智能呼吸剪点");
+                                    }}
+                                >
+                                    <span className="cut-action-label">一键精修音画</span>
+                                </Button>
                                 <Button size="small" icon={<Upload />} aria-label="导入视频" title="导入视频" disabled={disabled} onClick={() => videoInput.current?.click()}>
                                     <span className="cut-action-label">导入视频</span>
                                 </Button>
@@ -464,6 +477,8 @@ export function EpisodeCutEditor({
                                     nextClip={layout[index + 1]?.clip}
                                     framing={framing}
                                     caption={cue?.text ?? ""}
+                                    captionStyle={cut.captionStyle}
+                                    safeZone={safeZone}
                                     storageKey={editor.key}
                                     ratio={aspectRatio}
                                     position={position}
@@ -503,7 +518,21 @@ export function EpisodeCutEditor({
                                             <small>{CUT_FPS} fps</small>
                                         </span>
                                     }
-                                />
+                                >
+                                    {aspectRatio === "9:16" && (
+                                        <Button
+                                            size="small"
+                                            type={safeZone ? "default" : "text"}
+                                            aria-pressed={safeZone}
+                                            aria-label="竖屏短剧安全区参考线"
+                                            title="显示/隐藏抖音红果等竖屏短剧安全区参考线（不导出进成片）"
+                                            icon={<Frame />}
+                                            onClick={() => setSafeZone((v) => !v)}
+                                        >
+                                            安全区
+                                        </Button>
+                                    )}
+                                </CutTransport>
                             )}
                         </section>
                         {reviewing && (episode.synopsis || episode.finalStale || sampleReview) && (
@@ -587,6 +616,8 @@ export function EpisodeCutEditor({
                                     <CutCueTools
                                         key={`${cueTarget.serial}-${editingCue?.startMs}-${editingCue?.endMs}-${editingCue?.text ?? ""}`}
                                         cues={cues}
+                                        captionStyle={cut.captionStyle}
+                                        onStyleChange={(style) => change({ type: "captionStyle", style })}
                                         target={cueTarget}
                                         duration={duration}
                                         position={position}

@@ -1,5 +1,5 @@
 import { CutHistoryControls, CutZoomControls, CutSnapControl, CutRuler } from "@/components/production/cut-controls";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Button } from "antd";
 import { AudioLines, Captions, Copy, Diamond, Film, Music2, PictureInPicture2, Plus, Trash2 } from "lucide-react";
 import { CUT_FPS, clipOffsetAt, cutInsertionTime, cutTimecode, type cutLayout, type CutAudioLayer, type CutCue, type CutEdit, type CutMusic, type CutOverlay } from "@/lib/drama/episode-cut";
@@ -38,6 +38,7 @@ export function CutTimeline({
     canUndo,
     canRedo,
     disabled,
+    emptyPicture,
 }: {
     storageKey: string;
     layout: Layout;
@@ -65,11 +66,21 @@ export function CutTimeline({
     canUndo: boolean;
     canRedo: boolean;
     disabled: boolean;
+    emptyPicture?: React.ReactNode;
 }) {
     const [zoom, setZoom] = useState(1);
     const [snap, setSnap] = useState(true);
     const [fileOver, setFileOver] = useState("");
     const [waveRequests, setWaveRequests] = useState<string[]>([]);
+    const scroller = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        const view = scroller.current;
+        if (!view || !duration || view.scrollWidth <= view.clientWidth) return;
+        const ruler = view.querySelector<HTMLElement>(".cut-ruler");
+        if (!ruler) return;
+        const x = ruler.offsetLeft + ruler.clientWidth * (position / duration);
+        if (x < view.scrollLeft + ruler.offsetLeft || x > view.scrollLeft + view.clientWidth - 4) view.scrollLeft = x - Math.max(ruler.offsetLeft, view.clientWidth / 3);
+    }, [position, duration, zoom]);
     const anchors = snap ? [0, ...layout.map((row) => row.end), position] : [];
     const insertionTime = active ? cutInsertionTime(active, position) : position;
     function fileDrop(kind: "overlay" | "audio") {
@@ -115,7 +126,7 @@ export function CutTimeline({
                 <CutSplitTools active={active} position={position} disabled={disabled} onSeek={onSeek} onChange={onChange} />
                 <CutTitleCardTool
                     atMs={insertionTime}
-                    disabled={disabled || !active}
+                    disabled={disabled || (!active && !emptyPicture)}
                     crossingAudio={[...(layers ?? []), ...(music ? [music] : [])].some((layer) => layer.volume > 0 && layer.startMs < insertionTime && insertionTime < layer.startMs + layer.asset.durationMs)}
                     crossingOverlay={Boolean(overlay && overlay.startMs < insertionTime && insertionTime < overlay.startMs + overlay.durationMs)}
                     onSeek={onSeek}
@@ -133,7 +144,7 @@ export function CutTimeline({
                 />
                 <CutZoomControls zoom={zoom} onChange={setZoom} />
             </header>
-            <div className="cut-track-scroll thin-scrollbar">
+            <div className="cut-track-scroll thin-scrollbar" ref={scroller}>
                 <div className="cut-tracks" style={{ width: `calc(${zoom * 100}% - ${zoom - 1} * var(--cut-gutter))`, minWidth: `${zoom * (layout.length * 64) + 72}px` }}>
                     <div className="cut-lane-title">时间</div>
                     <CutRuler classPrefix="cut" duration={duration} position={position} zoom={zoom} disabled={disabled} formatTime={formatClock} onSeek={onSeek} />
@@ -141,7 +152,11 @@ export function CutTimeline({
                         <Film />
                         画面
                     </div>
-                    <CutPictureLane layout={layout} activeId={active?.clip.id} storageKey={storageKey} duration={duration} disabled={disabled} anchors={anchors} onSeek={onSeek} onChange={onChange} />
+                    {duration || !emptyPicture ? (
+                        <CutPictureLane layout={layout} activeId={active?.clip.id} storageKey={storageKey} duration={duration} disabled={disabled} anchors={anchors} onSeek={onSeek} onChange={onChange} />
+                    ) : (
+                        <div className="cut-lane cut-picture-lane">{emptyPicture}</div>
+                    )}
                     <div className="cut-lane-title">
                         <AudioLines />
                         原声
@@ -155,13 +170,19 @@ export function CutTimeline({
                                 className="cut-source-wave"
                                 style={{ flexGrow: end - start }}
                                 data-muted={clip.volume === 0}
-                                disabled={disabled}
+                                disabled={disabled || clip.asset.still}
                                 onClick={() => {
                                     onSourceAudio(start);
                                     if (clip.asset.origin === "episode" && !waveRequests.includes(clip.asset.id)) setWaveRequests((current) => [...current, clip.asset.id]);
                                 }}
                             >
-                                {clip.asset.origin === "file" || waveRequests.includes(clip.asset.id) ? <CutWaveform asset={clip.asset} storageKey={storageKey} from={clip.inMs} to={clip.outMs} /> : <span>读取原声波形</span>}
+                                {clip.asset.still ? (
+                                    <span>静帧</span>
+                                ) : clip.asset.origin === "file" || waveRequests.includes(clip.asset.id) ? (
+                                    <CutWaveform asset={clip.asset} storageKey={storageKey} from={clip.inMs} to={clip.outMs} />
+                                ) : (
+                                    <span>读取原声波形</span>
+                                )}
                             </button>
                         ))}
                     </div>
@@ -194,7 +215,7 @@ export function CutTimeline({
                         <PictureInPicture2 />
                         叠加
                     </div>
-                    <div className="cut-aux-lane" data-drop={fileOver === "overlay"} {...fileDrop("overlay")}>
+                    <div className="cut-aux-lane" data-cut-lane="overlay" data-drop={fileOver === "overlay"} {...fileDrop("overlay")}>
                         {overlay && overlay.startMs < duration ? (
                             <CutTimedBlock
                                 className="cut-overlay-block"
@@ -211,9 +232,9 @@ export function CutTimeline({
                                 {overlay.asset.name}
                             </CutTimedBlock>
                         ) : (
-                            <button type="button" className="cut-lane-add" disabled={disabled} onClick={onOverlay}>
+                            <button type="button" className="cut-lane-add" disabled={disabled || !duration} onClick={onOverlay}>
                                 <Plus />
-                                {overlay ? "调整画中画起点" : "拖入视频或添加画中画"}
+                                {overlay ? "调整画中画起点" : emptyPicture ? "拖入图片或视频，添加画中画" : "拖入视频或添加画中画"}
                             </button>
                         )}
                     </div>
@@ -221,9 +242,9 @@ export function CutTimeline({
                         <Captions />
                         字幕
                     </div>
-                    <div className="cut-aux-lane">
+                    <div className="cut-aux-lane" data-cut-lane="captions">
                         {!cues.some((cue) => cue.startMs < duration) && (
-                            <button type="button" className="cut-lane-add" disabled={disabled} onClick={() => onCaption(position)}>
+                            <button type="button" className="cut-lane-add" disabled={disabled || !duration} onClick={() => onCaption(position)}>
                                 <Plus />
                                 添加字幕或导入 SRT
                             </button>
@@ -254,7 +275,7 @@ export function CutTimeline({
                         <Music2 />
                         配乐
                     </div>
-                    <div className="cut-aux-lane" data-drop={fileOver === "audio"} {...fileDrop("audio")}>
+                    <div className="cut-aux-lane" data-cut-lane="audio" data-drop={fileOver === "audio"} {...fileDrop("audio")}>
                         {music && music.startMs < duration ? (
                             <CutTimedBlock
                                 className="cut-music-block"
@@ -272,7 +293,7 @@ export function CutTimeline({
                                 <span>{music.asset.name}</span>
                             </CutTimedBlock>
                         ) : (
-                            <button type="button" className="cut-lane-add" disabled={disabled} onClick={onMusic}>
+                            <button type="button" className="cut-lane-add" disabled={disabled || !duration} onClick={onMusic}>
                                 <Plus />
                                 {music ? "调整配乐起点" : "拖入音频或添加配乐"}
                             </button>
@@ -284,7 +305,7 @@ export function CutTimeline({
                                 <AudioLines />
                                 {layer.role === "voice" ? "配音" : "环境"}
                             </div>
-                            <div className="cut-aux-lane">
+                            <div className="cut-aux-lane" data-cut-lane={layer.role}>
                                 {layer.startMs < duration ? (
                                     <CutTimedBlock
                                         className="cut-music-block"

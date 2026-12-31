@@ -15,6 +15,11 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 		// non-nil Write adapter keeps the registry's write/preview contract
 		// explicit, while advanceCloudAgentTool routes OutsideTransaction first.
 		agenttool.MCPCallTool:             {Read: cloudAgentHandleMCPCall, Write: cloudAgentMCPWriteAdapter, Preview: cloudAgentPreviewMCPCall},
+		agenttool.BridgeListDevices:       {Read: cloudAgentHandleBridgeListDevices},
+		agenttool.BridgeListCapabilities:  {Read: cloudAgentHandleBridgeListCapabilities},
+		agenttool.BridgeSubmitJob:         {Read: cloudAgentHandleBridgeSubmitJob, Write: cloudAgentBridgeWriteAdapter, Preview: cloudAgentPreviewBridgeSubmitJob},
+		agenttool.BridgeGetJob:            {Read: cloudAgentHandleBridgeGetJob},
+		agenttool.BridgeCancelJob:         {Read: cloudAgentHandleBridgeCancelJob, Write: cloudAgentBridgeWriteAdapter, Preview: cloudAgentPreviewBridgeCancelJob},
 		agenttool.PlanUpdate:              {Read: cloudAgentHandlePlanUpdate},
 		agenttool.AskUser:                 {Read: cloudAgentHandleAskUser},
 		agenttool.PrevisSceneRead:         {Read: cloudAgentHandlePrevisSceneRead},
@@ -61,18 +66,18 @@ func cloudAgentToolHandlers() map[string]cloudAgentToolHandler {
 		agenttool.DramaChapterRead:        {Read: cloudAgentHandleDramaChapterRead},
 		agenttool.DramaChapterUpdate:      {PagePreview: previewCloudAgentDramaChapterUpdate, PageWrite: applyCloudAgentDramaChapterUpdate},
 		agenttool.WorkspaceRead:           {Read: cloudAgentWorkspaceRead},
-		agenttool.NarrationStudioRead:     {Read: cloudAgentNarrationRead},
-		agenttool.NarrationShotUpdate:     {PageWrite: applyNarrationAgentShot, PagePreview: previewNarrationAgentShot},
-		agenttool.NarrationSettingsUpdate: {PageWrite: applyNarrationAgentSettings, PagePreview: previewNarrationAgentSettings},
-		agenttool.NarrationAssetUpdate:    {PageWrite: applyNarrationAgentAsset, PagePreview: previewNarrationAgentAsset},
-		agenttool.NarrationOpenView:       {Read: cloudAgentNarrationOpen},
-		agenttool.NarrationModelList:      {Read: cloudAgentNarrationModels},
 		agenttool.WorkspaceOpen:           {Read: cloudAgentWorkspaceOpen},
 		agenttool.WorkspaceControl:        {Read: cloudAgentWorkspaceControl},
 		agenttool.WorkspaceFormAction:     {PagePreview: previewAgentFormAction, PageWrite: applyAgentFormAction},
 		agenttool.WorkspaceCanvasCreate:   {PagePreview: previewAgentCanvasCreate, PageWrite: applyAgentCanvasCreate},
 		agenttool.AdminChannelRead:        {Read: cloudAgentAdminChannelRead},
 		agenttool.AdminChannelUpdate:      {PagePreview: previewAgentChannelUpdate, PageWrite: applyAgentChannelUpdate},
+		agenttool.NarrationStudioRead:     {Read: cloudAgentNarrationRead},
+		agenttool.NarrationShotUpdate:     {PageWrite: applyNarrationAgentShot, PagePreview: previewNarrationAgentShot},
+		agenttool.NarrationSettingsUpdate: {PageWrite: applyNarrationAgentSettings, PagePreview: previewNarrationAgentSettings},
+		agenttool.NarrationAssetUpdate:    {PageWrite: applyNarrationAgentAsset, PagePreview: previewNarrationAgentAsset},
+		agenttool.NarrationOpenView:       {Read: cloudAgentNarrationOpen},
+		agenttool.NarrationModelList:      {Read: cloudAgentNarrationModels},
 	}
 }
 

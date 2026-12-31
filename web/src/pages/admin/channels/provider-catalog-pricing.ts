@@ -49,7 +49,7 @@ export function tierPriceLines(capability: ProviderCatalogModel["capability"], t
 
 const selectorLabels: Record<string, (value: string) => string> = {
     layerDecomposition: (value) => (value === "true" ? "图层拆分" : "普通生图"),
-    operation: (value) => ({ text_to_video: "文生", image_to_video: "图生", text_to_image: "文生图", image_to_image: "图生图" })[value] || value,
+    operation: (value) => ({ text_to_video: "文生", image_to_video: "图生", text_to_image: "文生图", image_to_image: "图生图", layered_generation: "分层生成", layer_decomposition: "拆分已有图" })[value] || value,
     vquality: (value) => value,
     videoSeconds: (value) => `${value}s`,
     quality: (value) => value.toUpperCase(),
